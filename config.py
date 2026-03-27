@@ -60,6 +60,7 @@ DEPLOY_LOCS_FILE = str(_PROJ / "locs" / "deployment_locations.csv")
 # Replace the placeholder values below with hashes of your actual passwords.
 VEHICLE_PASSPHRASE_HASH = "REMOVED"
 MONITOR_PASSPHRASE_HASH = "REMOVED"
+ARCHIVE_PASSPHRASE_HASH = "ce8c1196ed2eeceb1d6ed967566c95be2e418b306e96f13ac3a791c4987f5e3b"
 
 # accent color
 ACCENT_COLOR = "#00CFFF"
