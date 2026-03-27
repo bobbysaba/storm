@@ -64,6 +64,12 @@ MONITOR_PASSPHRASE_HASH = "REMOVED"
 # accent color
 ACCENT_COLOR = "#00CFFF"
 
+# ── Archive mode ───────────────────────────────────────────────────────────────
+# Base URL for the server hosting MQTT archive JSONL files.
+# Files are expected at: {ARCHIVE_MQTT_BASE_URL}/{YYYY-MM-DD}/{topic}.jsonl
+# Leave blank to disable MQTT replay in archive mode.
+ARCHIVE_MQTT_BASE_URL = ""
+
 # home location fallback
 HOME_LAT, HOME_LON = 35.22, -97.44   # Norman, OK
 
