@@ -1,0 +1,15 @@
+# The demo's site block, for the Caddy that already serves the website. Caddy
+# must be on the storm-demo network (demo/README.md).
+demo.bobbysaba.com {
+	# a session: /s/<sid>/... goes to that session's Xpra, with the prefix removed
+	@session path_regexp sess ^/s/([0-9a-f]{16})/
+	handle @session {
+		uri strip_prefix /s/{re.sess.1}
+		reverse_proxy storm-demo-{re.sess.1}:14500
+	}
+
+	# the landing page and its API
+	handle {
+		reverse_proxy storm-demo-manager:8080
+	}
+}

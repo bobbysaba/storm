@@ -111,6 +111,13 @@ def _build_parser() -> argparse.ArgumentParser:
              "its packed data is used before any download, so it opens offline",
     )
 
+    # the hosted demo (demo/README.md): no launch window, updater or case files
+    parser.add_argument(
+        "--demo", action="store_true",
+        help="run as the hosted demo: MONITOR on the demo container's own broker,\n"
+             "with no launch window, updates, case files or recording",
+    )
+
     # performance log for testing on field laptops (core/perf_log.py)
     parser.add_argument(
         "--perf-log", action="store_true",
@@ -450,6 +457,7 @@ def main() -> None:
         lite_mode = args.lite,
         gpu_radar = args.gpu_radar,
         webengine_flags = args.webengine_flags,
+        demo = args.demo,
     )
 
     # finalize flags
@@ -538,6 +546,11 @@ def _run_sessions(app, args, window_class=None) -> int:
             # a case package names its own date; the launch window is skipped
             archive_time = _case_archive_time(args.case)
             case_package = args.case
+        elif first and runtime_flags.FLAGS.demo:
+            # the hosted demo: MONITOR on the container's broker, whose fake
+            # team (demo/fake_team.py) is all it sees
+            monitor, archive_time = True, None
+            config.VEHICLE_ID = "demo-visitor"
         elif restart is not None and not restart.launch_window:
             # a case package for another date: straight to it
             archive_time, case_package = restart.archive_time, restart.case_package
@@ -611,7 +624,11 @@ def _run_sessions(app, args, window_class=None) -> int:
             # set the JS console message handler
             window.map_widget.page().javaScriptConsoleMessage = handle_js_message
 
-        window.show()
+        if runtime_flags.FLAGS.demo:
+            # the demo's display is the visitor's browser tab
+            window.showMaximized()
+        else:
+            window.show()
 
         # if a truck replay file is specified (first session only)
         if first and args.truck_replay_file:

@@ -31,6 +31,7 @@ from PyQt6.QtGui import QAction, QDesktopServices
 from PyQt6.QtWidgets import QFileDialog, QMessageBox
 
 import config
+import runtime_flags
 from core.case_package import PACKAGES_ROOT
 from core.storm_track import parse_track_csv
 from core.workspace import unused_path
@@ -170,16 +171,18 @@ class MainWindowCaseMixin:
         sep = file_menu.addSeparator()
         sep.setVisible(self._archive)
         # MONITOR: write the broker's traffic to [archive] recordings for ARCHIVE
+        # (not the hosted demo, which keeps nothing)
+        demo = runtime_flags.FLAGS.demo
         record = QAction("Record Broker Traffic", self)
         record.setCheckable(True)
-        record.setChecked(self._monitor and QSettings().value("monitor/record", False, type=bool))
-        record.setVisible(self._monitor)
+        record.setChecked(self._monitor and not demo and QSettings().value("monitor/record", False, type=bool))
+        record.setVisible(self._monitor and not demo)
         record.toggled.connect(self._set_recording)
         file_menu.addAction(record)
         self._menu_commands.append(("Record broker traffic", record))
         self._record_action = record
         sep = file_menu.addSeparator()
-        sep.setVisible(self._monitor)
+        sep.setVisible(self._monitor and not demo)
         entry(file_menu, "Save Map Screenshot…", action="screenshot")
 
         edit_menu = bar.addMenu("Edit")

@@ -1,0 +1,16 @@
+# storm.toml for the live demo (demo/entrypoint.sh live): the container's own
+# broker, which demo/fake_team.py fills with a made-up team. The weather
+# layers are the real, current ones.
+
+[mqtt]
+host = "127.0.0.1"
+port = 1883
+tls = "none"
+topic_root = "storm"
+
+# where the fake team drives (keep in step with DEMO_CENTER, demo/fake_team.py)
+[map]
+home_lat = 35.22
+home_lon = -97.44
+zoom = 8
+time_zones = ["America/Chicago"]

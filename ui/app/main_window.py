@@ -179,6 +179,7 @@ class MainWindow(
             f"STORM  v{config.VERSION}"
             + (f"  [ARCHIVE {archive_time.strftime('%Y-%m-%d %H:%MZ')}]"
                if self._archive else "")
+            + ("  [DEMO]" if runtime_flags.FLAGS.demo else "")
         )
         self.setMinimumSize(1024, 680)
         self.resize(1280, 800)
@@ -276,7 +277,9 @@ class MainWindow(
             self._update_gps_indicator()
 
         # in-ops update checker — background, non-blocking, no dialogs
-        self._start_update_check()
+        # (the demo image is rebuilt, not updated)
+        if not runtime_flags.FLAGS.demo:
+            self._start_update_check()
 
         # restore window geometry and dock layout from last session.
         _s = QSettings()
@@ -1031,8 +1034,9 @@ class MainWindow(
         sc.bind("help", self._toggle_shortcut_overlay)
         sc.bind("debug", self._toggle_debug_panel, menu.get("debug"))
         sc.bind("error_log", self._toggle_error_log_panel, menu.get("error_log"))
-        sc.bind("case_open", self._open_case_package, menu.get("case_open"))
-        sc.bind("case_export", self._export_case_package, menu.get("case_export"))
+        if not runtime_flags.FLAGS.demo:     # the demo has no case files to open or keep
+            sc.bind("case_open", self._open_case_package, menu.get("case_open"))
+            sc.bind("case_export", self._export_case_package, menu.get("case_export"))
         sc.bind("studio", self._toggle_studio, menu.get("studio"))
 
         self._shortcut_overlay = ShortcutOverlay(mode, self._map_container)

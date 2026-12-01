@@ -26,6 +26,7 @@ class RuntimeFlags:
     lite_mode: bool = False
     gpu_radar: bool = False
     webengine_flags: str = ""
+    demo: bool = False          # the hosted demo (demo/README.md)
 
 # global flags
 FLAGS = RuntimeFlags()
