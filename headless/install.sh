@@ -9,7 +9,7 @@
 # Options:
 #   --vehicle-id ID     vehicle id shown in STORM (required on first install)
 #   --data-dir DIR      directory the logger writes its daily files into (required on first install)
-#   --icon-type TYPE    car, drone, mesonet, lidar, radar, hailcam (default: car)
+#   --icon-type TYPE    car, drone, mesonet, lidar, radar, hailcam, balloon (default: car)
 #   --host HOST         MQTT broker host (first install; can be set in the config later)
 #   --port PORT         MQTT broker port (default: 8883, or 1883 with --tls none)
 #   --tls MODE          none, server or mutual (default: server); mutual reads

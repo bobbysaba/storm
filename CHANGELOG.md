@@ -7,6 +7,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## Unreleased
 
+### Added
+- `[archive] vehicle_icons`: vehicle ID patterns (`"probe*" = "mesonet"`) to icon types, for vehicles whose data doesn't name an icon. ARCHIVE vehicles known only from logger files (FOFS) were all drawn as cars. The NSSL profile maps its FOFS vehicles (`probe*` and `mg*` mesonet, `dltruck` lidar, `hailcam`, `farfield` and `windsonde*` balloon; `noxp_scout` stays a car); a `storm.toml` copied from it earlier needs the line.
+- A `balloon` vehicle icon, on the map and in VEHICLE mode's icon picker. The headless publisher accepts `icon_type = "balloon"`.
+
 ### Changed
 - The documentation moved to <https://bobbysaba.com/docs/storm/>. `docs/`, `STORM_USER_GUIDE.md` and `providers/nssl/ADDING_A_VEHICLE.md` are gone, the README is the essentials with a link, and `headless/README.md` is a short install note. *Help > STORM User Guide* opens the site, and messages that named a `docs/` file now give its address. The site covers everything they did and adds a "Set up your team" path.
 - `storm.toml` problems no longer cost the whole file. Each table stands alone: one with an invalid value keeps its defaults (a bad `[units]` no longer drops the broker), and a bad `[[sources]]`, `[[auth]]`, `[providers.<name>]` or named `[obs_columns]` layout is left out on its own. Every problem is listed in one startup window and the log, not only the first, and the window now shows under the diagnostic profiles that turn MQTT off too.

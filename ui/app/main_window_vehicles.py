@@ -227,7 +227,11 @@ class MainWindowVehiclesMixin:
         if obs.vehicle_id == config.VEHICLE_ID:
             icon_type = config.VEHICLE_ICON
         else:
-            icon_type = getattr(obs, "icon_type", None) or (existing.icon_type if existing else "car")
+            # data that doesn't say (FOFS files) falls back to [archive] vehicle_icons
+            icon_type = (getattr(obs, "icon_type", None)
+                         or (existing.icon_type if existing else None)
+                         or settings.SETTINGS.archive.vehicle_icon(obs.vehicle_id)
+                         or "car")
         v = self._vehicles.setdefault(
             obs.vehicle_id,
             Vehicle(id=obs.vehicle_id, lat=obs.lat, lon=obs.lon, icon_type=icon_type),

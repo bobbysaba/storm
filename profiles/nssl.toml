@@ -201,6 +201,10 @@ history = [
   "https://data.nssl.noaa.gov/thredds/fileServer/FOFS/STORM/annotations",
   "recordings",
 ]
+# FOFS files don't say which icon a vehicle is, so a vehicle with no
+# recorded traffic that day (or none loaded) is drawn by its folder name;
+# anything not listed is a car
+vehicle_icons = { "probe*" = "mesonet", "mg*" = "mesonet", dltruck = "lidar", hailcam = "hailcam", farfield = "balloon", "windsonde*" = "balloon" }
 
 # The case finder's campaigns:
 [[archive.campaigns]]

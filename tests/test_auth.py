@@ -89,6 +89,14 @@ def test_vehicle_aliases_name_the_files_both_ways(tmp_path):
         tmp_path, '[archive]\nvehicle_aliases = { p1 = "probe1", p9 = "probe1" }\n').error
 
 
+def test_vehicle_icons_take_the_first_matching_pattern(tmp_path):
+    a = _load(tmp_path, '[archive]\nvehicle_icons = { probe9 = "car", "Probe*" = "Mesonet", "*truck" = "lidar" }\n').archive
+    assert a.vehicle_icon("PROBE1") == "mesonet" and a.vehicle_icon("dltruck") == "lidar"
+    assert a.vehicle_icon("probe9") == "car" and a.vehicle_icon("farfield") is None
+    assert "spaceship isn't an icon type" in _load(
+        tmp_path, '[archive]\nvehicle_icons = { probe1 = "spaceship" }\n').error
+
+
 def test_a_folder_source_finds_a_vehicles_files_by_its_alias(tmp_path, monkeypatch):
     from datetime import date
     from archive import vehicle_obs

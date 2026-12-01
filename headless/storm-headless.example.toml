@@ -5,7 +5,7 @@
 # vehicle id as it should appear in STORM (lowercased, [a-z0-9-])
 vehicle_id = "probe1"
 
-# map icon: car, drone, mesonet, lidar, radar, hailcam
+# map icon: car, drone, mesonet, lidar, radar, hailcam, balloon
 icon_type = "car"
 
 # directory the logger writes its daily files into

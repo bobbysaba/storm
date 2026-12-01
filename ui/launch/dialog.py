@@ -250,6 +250,7 @@ class LaunchDialog(QDialog):
         _icons = [
             ("car", "CAR"), ("drone", "DRONE"), ("mesonet", "MESO"),
             ("lidar", "LIDAR"), ("radar", "RADAR"), ("hailcam", "HAIL"),
+            ("balloon", "BALLOON"),
         ]
         for key, label in _icons:
             btn = QToolButton()

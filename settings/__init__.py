@@ -12,6 +12,7 @@ provider's package is loaded by settings/code_providers.py.
 
 import os
 import re
+from fnmatch import fnmatchcase
 import tomllib
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -159,6 +160,9 @@ class ArchiveSettings:
     vehicle_obs_path: str = "{vehicle}/{date}.csv"
     # a vehicle's broker ID -> the name its vehicle-obs files use ("p1" -> "probe1")
     vehicle_aliases: tuple[tuple[str, str], ...] = ()
+    # vehicle ID pattern -> icon type, in order, for vehicles whose data
+    # doesn't say ("probe*" -> "mesonet"): FOFS-style files carry no icon
+    vehicle_icons: tuple[tuple[str, str], ...] = ()
     # field campaigns for the case finder: (name, years)
     campaigns: tuple[tuple[str, tuple[int, ...]], ...] = ()
     # the session window (archive/session.py): hour UTC it starts on its
@@ -175,6 +179,11 @@ class ArchiveSettings:
     def broker_vehicle(self, file_name: str) -> str:
         """The broker ID for a name the files use, else the name."""
         return {f: v for v, f in self.vehicle_aliases}.get(file_name.strip().lower(), file_name)
+
+    def vehicle_icon(self, vehicle_id: str) -> str | None:
+        """The icon type of the first vehicle_icons pattern the ID matches, else None."""
+        vehicle = vehicle_id.strip().lower()
+        return next((icon for pattern, icon in self.vehicle_icons if fnmatchcase(vehicle, pattern)), None)
 
 
 @dataclass(frozen=True)
@@ -286,6 +295,21 @@ def _parse_vehicle_aliases(raw) -> tuple[tuple[str, str], ...]:
     return out
 
 
+# the icons STORM draws (ui/launch/icons.py)
+VEHICLE_ICON_TYPES = ("car", "drone", "mesonet", "lidar", "radar", "hailcam", "balloon")
+
+
+def _parse_vehicle_icons(raw) -> tuple[tuple[str, str], ...]:
+    if not isinstance(raw, dict) or not all(isinstance(v, str) for v in raw.values()):
+        raise SettingsError('[archive] vehicle_icons must map vehicle IDs to icon types, such as { "probe*" = "mesonet" }')
+    out = tuple((k.strip().lower(), v.strip().lower()) for k, v in raw.items())
+    bad = sorted({icon for _, icon in out if icon not in VEHICLE_ICON_TYPES})
+    if bad:
+        raise SettingsError(f"[archive] vehicle_icons: {', '.join(bad)} isn't an icon type "
+                            f"({', '.join(VEHICLE_ICON_TYPES)})")
+    return out
+
+
 def _parse_campaigns(raw, warn: Warn | None = None) -> tuple[tuple[str, tuple[int, ...]], ...]:
     if not isinstance(raw, list) or not all(isinstance(x, dict) for x in raw):
         raise SettingsError("[[archive.campaigns]] must be tables with a name and years")
@@ -306,7 +330,7 @@ def _parse_archive(table, warn: Warn | None = None) -> ArchiveSettings:
     if not isinstance(table, dict):
         raise SettingsError("[archive] must be a table")
     table = check_keys(table, ("recordings", "history", "history_prefix",
-                               "vehicle_obs", "vehicle_obs_path", "vehicle_aliases", "campaigns",
+                               "vehicle_obs", "vehicle_obs_path", "vehicle_aliases", "vehicle_icons", "campaigns",
                                "session_start_utc", "session_hours", "session_activity_after_hours"),
                        "[archive]", SettingsError, warn)
     out = ArchiveSettings()
@@ -338,6 +362,8 @@ def _parse_archive(table, warn: Warn | None = None) -> ArchiveSettings:
         out = replace(out, vehicle_obs_path=raw.strip())
     if "vehicle_aliases" in table:
         out = replace(out, vehicle_aliases=_parse_vehicle_aliases(table["vehicle_aliases"]))
+    if "vehicle_icons" in table:
+        out = replace(out, vehicle_icons=_parse_vehicle_icons(table["vehicle_icons"]))
     if "campaigns" in table:
         out = replace(out, campaigns=_parse_campaigns(table["campaigns"], warn))
     for key, low, high in (("session_start_utc", 0, 23), ("session_hours", 1, 48),

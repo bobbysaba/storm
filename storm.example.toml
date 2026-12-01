@@ -91,6 +91,10 @@ tls = "server"
 # vehicle_obs_path = "{vehicle}/{date}.csv"
 # a logger whose files use another name than the broker ID
 # vehicle_aliases = { p1 = "probe1" }
+# icons for vehicles whose data doesn't name one (logger files don't): vehicle
+# ID patterns (* and ? wildcards), first match wins, else "car". Icon types:
+# car, drone, mesonet, lidar, radar, hailcam, balloon
+# vehicle_icons = { "probe*" = "mesonet", "lidar1" = "lidar" }
 #
 # The session window: from session_start_utc (hour UTC) on the date you pick,
 # at most session_hours long (start + hours <= 48), ended by the day's last

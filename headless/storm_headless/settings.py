@@ -12,7 +12,7 @@ from .mqtt_settings import MQTTSettings, MQTTSettingsError, parse_mqtt
 from .obs_columns import FieldMap, ObsColumnsError, parse_obs_layouts, pick_layout
 
 # the map icons STORM draws (ui/map/map_template.html, the launch window)
-KNOWN_ICON_TYPES = ("car", "drone", "mesonet", "lidar", "radar", "hailcam")
+KNOWN_ICON_TYPES = ("car", "drone", "mesonet", "lidar", "radar", "hailcam", "balloon")
 
 
 class SettingsError(ValueError):

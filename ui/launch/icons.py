@@ -28,6 +28,7 @@ _ICON_SVGS = {
     "lidar":   '<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><rect x="7" y="14" width="10" height="7" fill="{c}"/><line x1="7" y1="14" x2="2" y2="14" stroke="{c}" stroke-width="4" stroke-linecap="square"/><line x1="17" y1="14" x2="22" y2="14" stroke="{c}" stroke-width="4" stroke-linecap="square"/><circle cx="12" cy="11" r="2.5" fill="{c}"/><rect x="11" y="21" width="2" height="3" fill="{c}"/></svg>',
     "radar":   '<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><circle cx="12" cy="9" r="7" fill="{c}"/><rect x="11" y="16" width="2" height="3" fill="{c}"/><rect x="7" y="19" width="10" height="2" rx="1" fill="{c}"/></svg>',
     "hailcam": '<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="M21.5,12 L18.1,15.5 L16.8,20.2 L12,19 L7.2,20.2 L5.9,15.5 L2.5,12 L5.9,8.5 L7.2,3.8 L12,5 L16.8,3.8 L18.1,8.5 Z" fill="{c}"/></svg>',
+    "balloon": '<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="M12 1.5 C16 1.5 18.5 4.6 18.5 7.7 C18.5 11.1 15 13.9 12 14.4 C9 13.9 5.5 11.1 5.5 7.7 C5.5 4.6 8 1.5 12 1.5 Z" fill="{c}"/><path d="M12 14.4 C11 16 13 17.4 12 19" stroke="{c}" stroke-width="1.3" fill="none" stroke-linecap="round"/><rect x="9.6" y="19" width="4.8" height="3.6" rx="0.6" fill="{c}" opacity="0.85"/></svg>',
 }
 
 
