@@ -18,6 +18,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - `archive/recorder.py` logs `storm.toml` problems and records with the rest of the file, instead of exiting.
 
 ### Fixed
+- Turn-by-turn routing failed: openrouteservice shut down `api.openrouteservice.org` (it answers 410 Gone). Routing now uses `api.heigit.org/openrouteservice`, where existing keys work unchanged.
 - An `[archive] vehicle_obs` URL root whose `[[auth]]` key isn't set is skipped (and logged), as `[archive] history` roots already were, instead of being asked without its key.
 
 ## [3.0.0] - 2026-11-22

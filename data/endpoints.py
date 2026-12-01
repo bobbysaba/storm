@@ -68,7 +68,7 @@ OPEN_METEO_HISTORICAL = "https://historical-forecast-api.open-meteo.com/v1/forec
 NOWCOAST_SATELLITE_WMS = "https://nowcoast.noaa.gov/geoserver/satellite/wms"
 
 # ---- routing ---------------------------------------------------------------------------------------
-OPENROUTESERVICE_DRIVING = "https://api.openrouteservice.org/v2/directions/driving-car"
+OPENROUTESERVICE_DRIVING = "https://api.heigit.org/openrouteservice/v2/directions/driving-car"
 NOMINATIM_SEARCH = "https://nominatim.openstreetmap.org/search"
 
 # ---- base maps ------------------------------------------------------------------------------------
