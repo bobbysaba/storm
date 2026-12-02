@@ -92,22 +92,22 @@ def test_a_full_server_turns_browsers_away():
 # --- what the page may be told ------------------------------------------------
 
 def test_the_page_allows_exactly_the_calls_the_server_makes():
-    js = (ROOT / "web" / "static" / "viewer.js").read_text()
+    js = (ROOT / "web" / "static" / "viewer.js").read_text(encoding="utf-8")
     allowed = set(re.findall(r'"(storm\w+)"', re.search(r"var ALLOWED = \[(.*?)\];", js, re.S).group(1)))
     sent = {fn for fn, _ in relay.HAZARD_CALLS.values()} | {"stormAddVehicle", "stormRemoveVehicle"}
     assert allowed == sent
 
 
 def test_every_function_the_viewer_calls_is_in_the_map_page():
-    page = (ROOT / "ui" / "map" / "map_template.html").read_text()
-    js = (ROOT / "web" / "static" / "viewer.js").read_text()
+    page = (ROOT / "ui" / "map" / "map_template.html").read_text(encoding="utf-8")
+    js = (ROOT / "web" / "static" / "viewer.js").read_text(encoding="utf-8")
     for name in set(re.findall(r'"(storm[A-Z]\w+)"', js)):
         assert f"window.{name} = function" in page, name
 
 
 def test_the_shim_has_every_slot_of_the_qt_bridge():
-    slots = set(re.findall(r"@pyqtSlot\([^)]*\)\n    def (on_\w+)", (ROOT / "ui" / "map" / "bridge.py").read_text()))
-    shim = (ROOT / "web" / "static" / "shim.js").read_text()
+    slots = set(re.findall(r"@pyqtSlot\([^)]*\)\n    def (on_\w+)", (ROOT / "ui" / "map" / "bridge.py").read_text(encoding="utf-8")))
+    shim = (ROOT / "web" / "static" / "shim.js").read_text(encoding="utf-8")
     listed = set(re.findall(r'^\s+"(on_\w+)",?$', shim, re.M)) | set(re.findall(r"bridge\.(on_\w+) =", shim))
     assert len(slots) == 29 and listed == slots
 
