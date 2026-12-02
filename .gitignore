@@ -1,10 +1,11 @@
 # list of files/directories to NOT commit to the git repo
 
 # broker certificates and keys: your own (certs/), NSSL team ones
-# (providers/nssl/certs/team/), and the old NSSL location (aws/)
+# (providers/nssl/certs/team/), and the old NSSL locations (aws/, .aws/)
 /certs/
 /providers/nssl/certs/team/
 /aws/
+/.aws/
 
 # a group's own code providers (providers/<name>/) stay out of the repo;
 # only NSSL's ships
