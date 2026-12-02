@@ -64,6 +64,7 @@ class MapWidget(QWidget if SAFE_MAP_MODE else QWebEngineView):
     asos_box_cancelled    = pyqtSignal()                            # Esc / right-click while drawing
     user_dragged          = pyqtSignal()
     satellite_idle        = pyqtSignal()
+    radar_gl_failed       = pyqtSignal(str)   # the WebGL radar layer couldn't draw
     map_pick_for_route    = pyqtSignal(float, float)
 
     def __init__(self, parent=None):
@@ -134,6 +135,7 @@ class MapWidget(QWidget if SAFE_MAP_MODE else QWebEngineView):
         self.bridge.asos_box_cancelled.connect(self.asos_box_cancelled)
         self.bridge.user_dragged.connect(self.user_dragged)
         self.bridge.satellite_idle.connect(self.satellite_idle)
+        self.bridge.radar_gl_failed.connect(self.radar_gl_failed)
         self.bridge.map_pick_for_route.connect(self.map_pick_for_route)
 
         # queue for JS calls that arrive before MapLibre has fully loaded.

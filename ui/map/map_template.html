@@ -4661,11 +4661,13 @@
       }
     };
 
-    // ── GPU radar (prototype) ──────────────────────
+    // ── GPU radar ──────────────────────
     // draws a scan from raw gate codes: per pixel, mercator -> lon/lat -> range and
     // azimuth from the radar -> gate -> colour table.  Mirrors radar_overlay's PNG path.
+    // Live radar uses it with --gpu-radar, archive radar by default (ui/map/radar_gl.py).
     var RADAR_GL_LYR = 'radar-gl';
-    var _radarGL = { meta: null, textures: null, pending: 0, visible: false };
+    // pending counts requests; done is the last one finished (drawn, failed or hidden)
+    var _radarGL = { meta: null, textures: null, pending: 0, done: 0, visible: false };
 
     var _RADAR_GL_VS = [
       'attribute vec2 a_merc;',
@@ -4684,26 +4686,42 @@
       'uniform sampler2D u_data; uniform sampler2D u_az; uniform sampler2D u_lut;',
       'uniform vec3 u_radar;',            // radar lat (radians), tanh(radar mercator y / 2), unused
       'uniform vec4 u_gates;',            // first gate m, gate width m, far edge m, n gates
-      'uniform vec3 u_dims;',             // n azimuths, az texture w, az texture h
+      'uniform vec4 u_dims;',             // n azimuths, az texture w, az texture h, colour table w
+      'uniform vec4 u_sphere;',           // radar lat on the sphere, tanh(its mercator y / 2), c, radius m
+      'uniform vec2 u_code;',             // eccentricity, 1 if codes are 16-bit (R low, G high)
       'uniform float u_opacity;',
-      'const float R = 6371000.0;',
-      'float tanh_small(float x) {',      // |x| < 0.1 here; series error < 1e-12
+      'float tanh_small(float x) {',      // |x| < 0.12 here; series error < 1e-10
       '  float x2 = x * x;',
       '  return x * (1.0 - x2 * (1.0 / 3.0 - x2 * (2.0 / 15.0 - x2 * (17.0 / 315.0))));',
       '}',
-      'void main() {',
-      '  float dlam = v_off.x;',
-      '  float t = tanh_small(0.5 * v_off.y);',
-      '  float tr = u_radar.y;',
+      // latitude offset from a mercator-y offset dy, given tr = tanh(y0 / 2) of the start
+      'float dlat_from_dy(float dy, float tr) {',
+      '  float t = tanh_small(0.5 * dy);',
       '  float T = (tr + t) / (1.0 + tr * t);',
-      '  float dphi = 2.0 * atan(t * (1.0 - tr * tr) / ((1.0 + tr * t) * (1.0 + T * tr)));',
-      '  float lat1 = u_radar.x;',
-      '  float lat = lat1 + dphi;',
-      '  float sp = sin(0.5 * dphi); float sl = sin(0.5 * dlam);',
+      '  return 2.0 * atan(t * (1.0 - tr * tr) / ((1.0 + tr * t) * (1.0 + T * tr)));',
+      '}',
+      'void main() {',
+      // geodetic latitude offset, as Web Mercator places it
+      '  float phi0 = u_radar.x;',
+      '  float dphi = dlat_from_dy(v_off.y, u_radar.y);',
+      // onto the Gauss conformal sphere (radar_gl.earth_params): its mercator y is
+      // c * (y - e atanh(e sin lat)) + const, and its longitude c * lon.  The atanh
+      // difference is taken in one piece so nothing large is subtracted.
+      '  float e = u_code.x;',
+      '  float ds = 2.0 * cos(phi0 + 0.5 * dphi) * sin(0.5 * dphi);',   // sin(lat) - sin(lat0)
+      '  float x0 = e * sin(phi0); float x = x0 + e * ds;',
+      '  float z = e * ds / (1.0 - x * x0);',
+      '  float dq = e * z * (1.0 + z * z / 3.0);',                       // e (atanh x - atanh x0)
+      '  float c = u_sphere.z;',
+      '  float lat1 = u_sphere.x;',
+      '  float dlat = dlat_from_dy(c * (v_off.y - dq), u_sphere.y);',
+      '  float dlam = c * v_off.x;',
+      '  float lat = lat1 + dlat;',
+      '  float sp = sin(0.5 * dlat); float sl = sin(0.5 * dlam);',
       '  float a = clamp(sp * sp + cos(lat1) * cos(lat) * sl * sl, 0.0, 1.0);',
-      '  float range = 2.0 * R * asin(sqrt(a));',
+      '  float range = 2.0 * u_sphere.w * asin(sqrt(a));',
       // cos(lat1)sin(lat) - sin(lat1)cos(lat)cos(dlam), rewritten without cancellation
-      '  float ax = sin(dphi) + 2.0 * sin(lat1) * cos(lat) * sl * sl;',
+      '  float ax = sin(dlat) + 2.0 * sin(lat1) * cos(lat) * sl * sl;',
       '  float az = mod(degrees(atan(sin(dlam) * cos(lat), ax)) + 360.0, 360.0);',
       // same 10 m range bins and 0.01 degree azimuth bins as the CPU lookup tables
       '  float center = (floor(range / 10.0) + 0.5) * 10.0;',
@@ -4715,11 +4733,12 @@
       '  vec4 azt = texture2D(u_az, vec2((bx + 0.5) / u_dims.y, (by + 0.5) / u_dims.z));',
       '  if (azt.b < 0.5) discard;',
       '  float row = floor(azt.r * 255.0 + 0.5) + 256.0 * floor(azt.g * 255.0 + 0.5);',
-      '  float code = floor(texture2D(u_data, vec2((gate + 0.5) / u_gates.w, (row + 0.5) / u_dims.x)).r * 255.0 + 0.5);',
-      '  vec4 c = texture2D(u_lut, vec2((code + 0.5) / 256.0, 0.5));',
-      '  float alpha = c.a * u_opacity;',
+      '  vec4 d = texture2D(u_data, vec2((gate + 0.5) / u_gates.w, (row + 0.5) / u_dims.x));',
+      '  float code = floor(d.r * 255.0 + 0.5) + u_code.y * 256.0 * floor(d.g * 255.0 + 0.5);',
+      '  vec4 col = texture2D(u_lut, vec2((code + 0.5) / u_dims.w, 0.5));',
+      '  float alpha = col.a * u_opacity;',
       '  if (alpha <= 0.0) discard;',
-      '  gl_FragColor = vec4(c.rgb * alpha, alpha);',   // premultiplied, as MapLibre blends
+      '  gl_FragColor = vec4(col.rgb * alpha, alpha);',   // premultiplied, as MapLibre blends
       '}'
     ].join('\n');
 
@@ -4733,6 +4752,14 @@
       var lat = meta.radarLat * Math.PI / 180;
       var yr = Math.log(Math.tan(Math.PI / 4 + lat / 2));
       return [lat, Math.tanh(yr / 2), 0];
+    }
+
+    // the sphere range and azimuth are measured on (radar_gl.earth_params); a live
+    // Level 3 payload without one is on the plain 6371 km sphere
+    function _radarGLUniformSphere(meta) {
+      var E = meta.earth || {chi0: meta.radarLat * Math.PI / 180, c: 1, e: 0, R: 6371000};
+      var y = Math.log(Math.tan(Math.PI / 4 + E.chi0 / 2));
+      return [E.chi0, Math.tanh(y / 2), E.c, E.R];
     }
 
     function _radarGLCompile(gl, type, src) {
@@ -4786,12 +4813,14 @@
           radar: gl.getUniformLocation(prog, 'u_radar'),
           gates: gl.getUniformLocation(prog, 'u_gates'),
           dims: gl.getUniformLocation(prog, 'u_dims'),
+          sphere: gl.getUniformLocation(prog, 'u_sphere'),
+          code: gl.getUniformLocation(prog, 'u_code'),
           opacity: gl.getUniformLocation(prog, 'u_opacity')
         };
       },
       render: function(gl, matrix) {
         var meta = _radarGL.meta, t = _radarGL.textures;
-        if (!_radarGL.visible || !meta || !t) return;
+        if (!_radarGL.visible || !meta || !t || !this.prog) return;
         var b = meta.bounds;
         var nw = maplibregl.MercatorCoordinate.fromLngLat([b[0], b[3]]);
         var se = maplibregl.MercatorCoordinate.fromLngLat([b[2], b[1]]);
@@ -4819,7 +4848,9 @@
         gl.uniform1i(this.loc.lut, 2);
         gl.uniform3fv(this.loc.radar, _radarGLUniformRadar(meta));
         gl.uniform4f(this.loc.gates, meta.firstGateM, meta.gateWidthM, meta.farEdgeM, meta.nGates);
-        gl.uniform3f(this.loc.dims, meta.nAz, meta.azTexW, meta.azTexH);
+        gl.uniform4f(this.loc.dims, meta.nAz, meta.azTexW, meta.azTexH, meta.lutW || 256);
+        gl.uniform4fv(this.loc.sphere, _radarGLUniformSphere(meta));
+        gl.uniform2f(this.loc.code, meta.earth ? meta.earth.e : 0, meta.wide ? 1 : 0);
         gl.uniform1f(this.loc.opacity, window._stormRadarOpacity);
         gl.enable(gl.BLEND);
         gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
@@ -4827,15 +4858,35 @@
       }
     };
 
+    // tell Python the layer can't draw, so it goes back to PNGs (radar_gl.mark_unavailable)
+    function _radarGLFailed(why) {
+      console.error('[STORM] GPU radar unavailable:', why);
+      _radarGL.visible = false;
+      _radarGL.done = _radarGL.pending;
+      if (typeof bridge !== 'undefined' && bridge && bridge.on_radar_gl_failed) bridge.on_radar_gl_failed(String(why));
+    }
+
     window.stormSetRadarGL = function(meta, token) {
       // same slot as the PNG radar layer; onAdd runs inside addLayer and keeps the context
-      if (!map.getLayer(RADAR_GL_LYR)) {
-        try { map.addLayer(_radarGLLayer, 'road-unpaved'); }
-        catch(e) { map.addLayer(_radarGLLayer); }
+      try {
+        if (!map.getLayer(RADAR_GL_LYR)) {
+          try { map.addLayer(_radarGLLayer, 'road-unpaved'); }
+          catch(e) { if (map.getLayer(RADAR_GL_LYR)) throw e; map.addLayer(_radarGLLayer); }
+        }
+        if (!_radarGLLayer.prog) throw new Error('no WebGL program');
+      } catch(e) {
+        _radarGLFailed(e && e.message || e);
+        return;
       }
+      _radarGL.pending++;
       var gl = _radarGLLayer.gl;
+      var maxTex = gl.getParameter(gl.MAX_TEXTURE_SIZE);
+      if (meta.nGates > maxTex || meta.nAz > maxTex || (meta.lutW || 256) > maxTex) {
+        _radarGLFailed('scan larger than the ' + maxTex + ' px texture limit');
+        return;
+      }
       var names = ['data', 'az', 'lut'];
-      var imgs = {}, left = names.length, req = ++_radarGL.pending;
+      var imgs = {}, left = names.length, req = _radarGL.pending;
       names.forEach(function(name) {
         var img = new Image();
         img.crossOrigin = 'anonymous';
@@ -4844,25 +4895,32 @@
           if (--left > 0 || req !== _radarGL.pending) return;   // a newer scan won
           var old = _radarGL.textures;
           _radarGL.textures = {
-            data: _radarGLTexture(gl, imgs.data, gl.LUMINANCE),
+            data: _radarGLTexture(gl, imgs.data, meta.wide ? gl.RGB : gl.LUMINANCE),
             az: _radarGLTexture(gl, imgs.az, gl.RGBA),
             lut: _radarGLTexture(gl, imgs.lut, gl.RGBA)
           };
           if (old) { gl.deleteTexture(old.data); gl.deleteTexture(old.az); gl.deleteTexture(old.lut); }
           _radarGL.meta = meta;
           _radarGL.visible = true;
+          _radarGL.done = req;
           map.triggerRepaint();
         };
-        img.onerror = function() { console.error('[STORM] radar GL texture failed:', name); };
+        img.onerror = function() {
+          console.error('[STORM] radar GL texture failed:', name);
+          if (req === _radarGL.pending) _radarGLFailed('texture ' + name + ' failed to load');
+        };
         img.src = 'storm://app/radar/gl/' + name + '.png?t=' + token;
       });
     };
 
     window.stormHideRadarGL = function() {
-      _radarGL.pending++;
+      _radarGL.done = ++_radarGL.pending;
       _radarGL.visible = false;
       map.triggerRepaint();
     };
+
+    // a scan's textures are still on their way (Video Studio waits for them)
+    window.stormRadarGLLoading = function() { return _radarGL.done !== _radarGL.pending; };
 
     window.stormSetSatelliteVisible = function(visible) {
       _satVisible = !!visible;

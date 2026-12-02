@@ -181,6 +181,7 @@ _on_private_pin_route_requested
 _on_radar_data
 _on_radar_error
 _on_radar_fetch_requested
+_on_radar_gl_failed
 _on_radar_product_availability_changed
 _on_radar_product_changed
 _on_radar_products_available

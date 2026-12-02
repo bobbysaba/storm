@@ -125,12 +125,14 @@ class MapCapture(QObject):
 
     # Once STORM has handed the map everything for this moment, the page
     # watches, each animation frame after a repaint, for every source and
-    # tile to be loaded with the camera still, then lets two more frames pass
-    # for that picture to reach the view. (MapLibre's "idle" would also wait
-    # out its 300 ms label fades after every zoom change.)
+    # tile to be loaded with the camera still (and a GPU radar scan's
+    # textures in), then lets two more frames pass for that picture to reach
+    # the view. (MapLibre's "idle" would also wait out its 300 ms label fades
+    # after every zoom change.)
     _ARM_JS = ("(function(){window.__stormFrameReady=false;"
                "function done(){window.__stormFrameReady=true;}"
-               "function check(){if(map.loaded()&&map.areTilesLoaded()&&!map.isMoving())"
+               "function check(){if(map.loaded()&&map.areTilesLoaded()&&!map.isMoving()"
+               "&&!(window.stormRadarGLLoading&&window.stormRadarGLLoading()))"
                "{requestAnimationFrame(function(){requestAnimationFrame(done);});}"
                "else{requestAnimationFrame(check);}}"
                "map.triggerRepaint();requestAnimationFrame(check);return 0;})()")

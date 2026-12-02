@@ -159,6 +159,8 @@ class MainWindowRadarMixin:
         # wire decoded-scan and render-ready signals (emitted from bg threads → main thread)
         self._scan_decoded.connect(self._on_scan_decoded)
         self._render_ready.connect(self._on_render_ready)
+        # the map couldn't draw radar with WebGL: PNGs from then on
+        self.map_widget.radar_gl_failed.connect(self._on_radar_gl_failed)
         self._radar_decode_failed.connect(
             lambda site, prod: self.status_msg_label.setText(
                 f"Radar decode failed: {site}/{prod}"
@@ -270,6 +272,21 @@ class MainWindowRadarMixin:
             hasattr(self, "radar_controls")
             and self.radar_controls.is_data_enabled()
         )
+
+    def _on_radar_gl_failed(self, reason: str) -> None:
+        """The map couldn't draw radar with WebGL: redraw the scan on screen as a PNG."""
+        from ui.map import radar_gl  # noqa: PLC0415
+        if not radar_gl.mark_unavailable(reason):
+            return
+        scan = getattr(self, "_current_radar_scan", None)
+        if scan is None:
+            return
+        if getattr(self, "_archive", False):
+            self._archive_pending_render_scan = scan
+            self._submit_pending_archive_render()
+        else:
+            self._pending_render_scan = scan
+            self._submit_pending_render()
 
     def _on_radar_fetch_requested(self):
         if not self._radar_data_enabled():

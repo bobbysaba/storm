@@ -198,7 +198,8 @@ def _build_parser() -> argparse.ArgumentParser:
         "--gpu-radar",
         action=argparse.BooleanOptionalAction,
         default=None,
-        help="experimental: draw live reflectivity with WebGL instead of Python (off in safe/lite mode)",
+        help="experimental: draw live reflectivity with WebGL instead of Python; "
+             "--no-gpu-radar also draws archive radar as PNGs (WebGL is off in safe/lite mode)",
     )
     parser.add_argument(
         "--webengine-flags",
@@ -456,6 +457,7 @@ def main() -> None:
         mqtt_no_tls = args.mqtt_no_tls,
         lite_mode = args.lite,
         gpu_radar = args.gpu_radar,
+        gpu_archive_radar = False if args.gpu_radar is False else None,
         webengine_flags = args.webengine_flags,
         demo = args.demo,
     )

@@ -216,17 +216,25 @@ class _Signal:
 class _Timer:
     def __init__(self):
         self.started = 0
+        self.stopped = 0
 
     def start(self):
         self.started += 1
+
+    def stop(self):
+        self.stopped += 1
 
 
 class _Overlay:
     def __init__(self):
         self.injected = []
+        self.injected_gl = []
 
     def inject(self, png, bounds):
         self.injected.append((png, bounds))
+
+    def inject_gl(self, payload):
+        self.injected_gl.append(payload)
 
 
 class _Executor:
@@ -399,3 +407,74 @@ def test_building_the_index_does_not_count_as_a_slow_render(monkeypatch):
     monkeypatch.setattr(ro, "render_scan_to_png", quick_render)
     win._bg_render_archive_superres(3, "KTLX", scan, win.key_for(scan), 4096, 60_000.0)
     assert win._archive_superres_size == 4096
+
+
+# --- frames drawn with WebGL (ui/map/radar_gl.py) ------------------------------------
+
+
+class _LayerStatus:
+    def mark_success(self, _t):
+        pass
+
+    def mark_error(self, _msg):
+        pass
+
+
+@pytest.fixture
+def gl_flags():
+    import runtime_flags as rf
+    from ui.map import radar_gl
+    rf.reset_flags()
+    radar_gl._unavailable = False
+    yield rf
+    rf.reset_flags()
+    radar_gl._unavailable = False
+
+
+def _gl_window(scan):
+    win = _Window(scan)
+    win._archive_superres_pending = None
+    win._archive_render_ready = _Signal()
+    win._archive_render_in_flight = True
+    win._archive_pending_render_scan = None
+    win._layer_status = {"radar": _LayerStatus()}
+    return win
+
+
+def test_archive_frames_go_up_as_webgl_textures(gl_flags):
+    scan = _scan()
+    win = _gl_window(scan)
+    win._bg_render_archive(3, scan, 64)
+    result, = win._archive_render_ready.emitted
+    assert "gl" in result and "png" not in result
+    assert result["gl"]["meta"]["wide"] is True
+
+
+def test_with_webgl_off_archive_frames_are_pngs(gl_flags):
+    gl_flags.FLAGS.gpu_archive_radar = False
+    scan = _scan()
+    win = _gl_window(scan)
+    win._bg_render_archive(3, scan, 64)
+    result, = win._archive_render_ready.emitted
+    assert "png" in result and "gl" not in result
+
+
+def test_a_webgl_frame_is_settled_with_no_sharp_render(gl_flags):
+    scan = _scan()
+    win = _gl_window(scan)
+    win._archive_superres_pending = (3, "KTLX", _scan(minutes=-5))   # left from a PNG frame
+    win._on_archive_render_ready({"gen": 3, "scan": scan, "gl": {"meta": {}}})
+    assert win._radar_overlay.injected_gl == [{"meta": {}}] and not win._radar_overlay.injected
+    assert win._archive_superres_pending is None and win._archive_superres_timer.started == 0
+    assert win._radar_settled_scan is scan
+    win._on_archive_superres_timer_fired()
+    assert not win._archive_superres_executor.submitted
+
+
+def test_a_png_frame_still_waits_for_its_sharp_render(gl_flags):
+    scan = _scan()
+    win = _gl_window(scan)
+    win._on_archive_render_ready({"gen": 3, "scan": scan, "png": b"p", "bounds": []})
+    assert win._radar_overlay.injected == [(b"p", [])]
+    assert win._archive_superres_pending == (3, "KTLX", scan)
+    assert win._archive_superres_timer.started == 1

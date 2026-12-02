@@ -23,6 +23,7 @@ class MapBridge(QObject):
     asos_box_cancelled = pyqtSignal()
     user_dragged          = pyqtSignal()
     satellite_idle        = pyqtSignal()   # CONUS tiles for a new time have loaded
+    radar_gl_failed       = pyqtSignal(str)   # the WebGL radar layer couldn't draw
     map_pick_for_route    = pyqtSignal(float, float)
     annotation_drag_ended = pyqtSignal(str, float, float)  # id, lat, lon
     drawing_drag_ended    = pyqtSignal(str, str)           # id, coords json
@@ -162,6 +163,10 @@ class MapBridge(QObject):
     @pyqtSlot()
     def on_satellite_idle(self):
         self.satellite_idle.emit()
+
+    @pyqtSlot(str)
+    def on_radar_gl_failed(self, reason: str):
+        self.radar_gl_failed.emit(reason)
 
     map_loaded = pyqtSignal()
 

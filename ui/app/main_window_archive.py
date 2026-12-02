@@ -139,7 +139,8 @@ class MainWindowArchiveMixin:
 
         # once the clock has been still for 500 ms, the frame on screen is
         # rendered again sharper, cropped around the radar, on its own pool
-        # so it never holds up the normal render above
+        # so it never holds up the normal render above. Only for PNG frames:
+        # a frame drawn with WebGL (ui/map/radar_gl.py) is sharp already.
         from ui.app.radar_superres_cache import RadarSuperresCache
         from ui.map.radar_overlay import ARCHIVE_SUPERRES_GRID_SIZE
         self._archive_superres_executor = ThreadPoolExecutor(
@@ -475,11 +476,19 @@ class MainWindowArchiveMixin:
 
     def _bg_render_archive(self, gen: int, scan, grid_size: int) -> None:
         """Runs in the archive-render thread pool — NOT on the main thread.
-        Renders scan to PNG then emits _archive_render_ready (auto-queued to main thread)."""
+        Builds the scan's WebGL textures (sharp at any zoom), or where WebGL
+        can't draw it renders a PNG, then emits _archive_render_ready
+        (auto-queued to main thread)."""
         if gen != self._archive_render_generation:
             return
+        from ui.map import radar_gl
         from ui.map.radar_overlay import render_scan_to_png
         try:
+            if radar_gl.archive_enabled() and radar_gl.supports(scan):
+                payload = radar_gl.build_payload(scan)
+                if gen == self._archive_render_generation:
+                    self._archive_render_ready.emit({"gen": gen, "scan": scan, "gl": payload})
+                return
             png, bounds, _ = render_scan_to_png(scan, grid_size)
         except Exception as exc:
             log.error("Archive radar render failed: %s", exc)
@@ -492,7 +501,7 @@ class MainWindowArchiveMixin:
         })
 
     def _on_archive_render_ready(self, result: dict) -> None:
-        """Runs on the main thread — injects the pre-rendered archive PNG into the map."""
+        """Runs on the main thread — puts the rendered archive frame on the map."""
         self._archive_render_in_flight = False
         if result["gen"] == self._archive_render_generation:
             scan = result["scan"]
@@ -501,7 +510,10 @@ class MainWindowArchiveMixin:
                 if hasattr(self, "_archive_status"):
                     self._archive_status.set_radar_status("Radar: render error", error=True)
             else:
-                self._radar_overlay.inject(result["png"], result["bounds"])
+                if "gl" in result:
+                    self._radar_overlay.inject_gl(result["gl"])
+                else:
+                    self._radar_overlay.inject(result["png"], result["bounds"])
                 self._layer_status["radar"].mark_success(scan.scan_time)
                 if hasattr(self, "radar_controls"):
                     self.radar_controls.set_scan_time(scan.scan_time.strftime("%H:%MZ"), scan.scan_time)
@@ -510,11 +522,17 @@ class MainWindowArchiveMixin:
                         f"Radar: {scan.pyart_field} {scan.tilt_deg:.1f}deg "
                         f"{scan.scan_time.strftime('%H:%MZ')}{_velocity_status_tag(scan)}"
                     )
-                # (re)start the wait before this frame's sharp render
-                self._archive_superres_pending = (
-                    self._archive_render_generation, self._archive_radar.station, scan,
-                )
-                self._archive_superres_timer.start()
+                if "gl" in result:
+                    # already sharp at any zoom: no sharp render to wait for
+                    self._archive_superres_timer.stop()
+                    self._archive_superres_pending = None
+                    self._radar_settled_scan = scan
+                else:
+                    # (re)start the wait before this frame's sharp render
+                    self._archive_superres_pending = (
+                        self._archive_render_generation, self._archive_radar.station, scan,
+                    )
+                    self._archive_superres_timer.start()
         if self._archive_pending_render_scan is not None:
             self._submit_pending_archive_render()
 

@@ -2,12 +2,16 @@
 """
 Build a page that checks the WebGL radar shader against the Python PNG renderer.
 
-    python scripts/check_radar_gl_parity.py out.html [noise|gate|row]
+    python scripts/check_radar_gl_parity.py out.html [noise|gate|row|l2 [lat]]
 
 Serve the folder (python -m http.server) and open the page in Chrome or the
 STORM map's Chromium; it prints how many pixels differ.  "gate" data tests the
-range lookup, "row" the azimuth lookup, "noise" both.  Last result on a Mac:
-coverage identical, azimuth exact, about 1.2% of pixels one gate over at gate edges.
+range lookup, "row" the azimuth lookup, "noise" both, all on a Level 3 scan
+(spherical earth, 8-bit codes).  "l2" is a Level 2 velocity scan of float
+noise: WGS84 gates, 16-bit colour-bin codes; lat moves the radar (default
+35.333).  Last results on a Mac: Level 3 coverage identical, azimuth exact,
+about 1.2% of pixels one gate over at gate edges; Level 2 under 0.03% of
+pixels different at 18, 35 and 64.5 N.
 """
 import base64
 import json
@@ -17,6 +21,7 @@ import sys
 from datetime import datetime, timezone
 import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from core.level2_radar_scan import Level2RadarScan
 from core.radar_scan import RadarScan
 from ui.map import radar_overlay as ro
 from ui.map import radar_gl
@@ -31,12 +36,21 @@ if mode == "gate":
     raw = np.broadcast_to((np.arange(n_g) % 200 + 50).astype(np.uint8), (n_az, n_g)).copy()
 elif mode == "row":
     raw = np.broadcast_to((np.arange(n_az) % 200 + 50).astype(np.uint8)[:, None], (n_az, n_g)).copy()
-else:
+elif mode != "l2":
     raw = rng.integers(0, 256, size=(n_az, n_g), dtype=np.uint8)
-# uneven start azimuth like real Level 3 radials
-scan = RadarScan(site="KTLX", product="N0B", scan_time=datetime(2026,1,1,tzinfo=timezone.utc), raw=raw,
-    vmin=-32.0, vmax=90.0, units="dBZ", colormap="nws_ref", radar_lat=35.333, radar_lon=-97.278,
-    azimuths_deg=(0.27 + np.arange(n_az) * 0.5) % 360, first_gate_m=0.0, gate_width_m=250.0, value_table=table)
+if mode == "l2":
+    lat = float(sys.argv[3]) if len(sys.argv) > 3 else 35.333
+    raw = rng.uniform(-80.0, 80.0, size=(n_az, n_g)).astype(np.float16)
+    raw[rng.random((n_az, n_g)) < 0.1] = np.nan
+    scan = Level2RadarScan(site="KTLX", product="VEL", scan_time=datetime(2026,1,1,tzinfo=timezone.utc), raw=raw,
+        vmin=-75.0, vmax=75.0, units="kt", colormap="nws_vel", radar_lat=lat, radar_lon=-97.278,
+        azimuths_deg=(0.27 + np.arange(n_az) * 0.5) % 360, first_gate_m=2125.0, gate_width_m=250.0,
+        tilt_deg=0.5, available_tilts=[0.5], available_products=["velocity"], pyart_field="velocity")
+else:
+    # uneven start azimuth like real Level 3 radials
+    scan = RadarScan(site="KTLX", product="N0B", scan_time=datetime(2026,1,1,tzinfo=timezone.utc), raw=raw,
+        vmin=-32.0, vmax=90.0, units="dBZ", colormap="nws_ref", radar_lat=35.333, radar_lon=-97.278,
+        azimuths_deg=(0.27 + np.arange(n_az) * 0.5) % 360, first_gate_m=0.0, gate_width_m=250.0, value_table=table)
 png, bounds, _ = ro.render_scan_to_png(scan, grid)
 p = radar_gl.build_payload(scan)
 x_min, y_min, x_max, y_max = ro._footprint_merc(scan)
@@ -46,6 +60,9 @@ rx, ry = ro._lonlat_to_merc(np.array(scan.radar_lon), np.array(scan.radar_lat))
 offs = dict(ox0=(x_min - dx/2 - rx)/ro._MERC_R, ox1=(x_max + dx/2 - rx)/ro._MERC_R,
             oyN=(y_max + dy/2 - ry)/ro._MERC_R, oyS=(y_min - dy/2 - ry)/ro._MERC_R)
 lat_r = np.radians(scan.radar_lat); urad = [float(lat_r), float(np.tanh(float(ry)/ro._MERC_R/2)), 0.0]
+E = p["meta"]["earth"]
+usph = [E["chi0"], float(np.tanh(np.log(np.tan(np.pi/4 + E["chi0"]/2))/2)), E["c"], E["R"]]
+ucode = [E["e"], 1.0 if p["meta"]["wide"] else 0.0]
 quad = dict(**{k: float(v) for k, v in offs.items()}, x0=0.5 + (x_min - dx/2)/C, x1=0.5 + (x_max + dx/2)/C, y0=0.5 - (y_max + dy/2)/C, y1=0.5 - (y_min - dy/2)/C)
 html = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "ui", "map", "map_template.html")).read()
 fs = re.search(r"var _RADAR_GL_FS = (\[.*?\]\.join\('\\n'\));", html, re.S).group(1)
@@ -53,7 +70,7 @@ b64 = lambda b: "data:image/png;base64," + base64.b64encode(b).decode()
 page = f"""<!doctype html><meta charset=utf-8><title>parity</title><body style="background:#fff">
 <canvas id=c width={grid} height={grid}></canvas><pre id=o>running</pre><script>
 var FS = {fs};
-var meta = {json.dumps(p['meta'])}, URAD = {json.dumps(urad)}, Q = {json.dumps(quad)}, G = {grid};
+var meta = {json.dumps(p['meta'])}, URAD = {json.dumps(urad)}, USPH = {json.dumps(usph)}, UCODE = {json.dumps(ucode)}, Q = {json.dumps(quad)}, G = {grid};
 var srcs = {{data: "{b64(p['data_png'])}", az: "{b64(p['az_png'])}", lut: "{b64(p['lut_png'])}", cpu: "{b64(png)}"}};
 var imgs = {{}}, left = 4;
 for (var k in srcs) (function(k){{ var i = new Image(); i.onload = function(){{ imgs[k]=i; if(--left==0) run(); }}; i.src = srcs[k]; }})(k);
@@ -75,11 +92,13 @@ function run() {{
   var ac = gl.getAttribLocation(pr,'a_clip'), am = gl.getAttribLocation(pr,'a_off');
   gl.enableVertexAttribArray(ac); gl.vertexAttribPointer(ac,2,gl.FLOAT,false,16,0);
   gl.enableVertexAttribArray(am); gl.vertexAttribPointer(am,2,gl.FLOAT,false,16,8);
-  var T = [tex(gl,imgs.data,gl.LUMINANCE), tex(gl,imgs.az,gl.RGBA), tex(gl,imgs.lut,gl.RGBA)];
+  var T = [tex(gl,imgs.data,meta.wide ? gl.RGB : gl.LUMINANCE), tex(gl,imgs.az,gl.RGBA), tex(gl,imgs.lut,gl.RGBA)];
   ['u_data','u_az','u_lut'].forEach(function(n,i){{ gl.activeTexture(gl.TEXTURE0+i); gl.bindTexture(gl.TEXTURE_2D,T[i]); gl.uniform1i(gl.getUniformLocation(pr,n),i); }});
   gl.uniform3fv(gl.getUniformLocation(pr,'u_radar'), URAD);
   gl.uniform4f(gl.getUniformLocation(pr,'u_gates'), meta.firstGateM, meta.gateWidthM, meta.farEdgeM, meta.nGates);
-  gl.uniform3f(gl.getUniformLocation(pr,'u_dims'), meta.nAz, meta.azTexW, meta.azTexH);
+  gl.uniform4f(gl.getUniformLocation(pr,'u_dims'), meta.nAz, meta.azTexW, meta.azTexH, meta.lutW);
+  gl.uniform4fv(gl.getUniformLocation(pr,'u_sphere'), USPH);
+  gl.uniform2fv(gl.getUniformLocation(pr,'u_code'), UCODE);
   gl.uniform1f(gl.getUniformLocation(pr,'u_opacity'), 1.0);
   gl.clearColor(0,0,0,0); gl.clear(gl.COLOR_BUFFER_BIT); gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
   var px = new Uint8Array(G*G*4); gl.readPixels(0,0,G,G,gl.RGBA,gl.UNSIGNED_BYTE,px);
