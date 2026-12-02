@@ -41,6 +41,9 @@ class MainWindowRadarMixin:
         if getattr(self, "_package_radar_station", None):     # an opened case package names it
             self._apply_radar_station(None)
             return
+        if (getattr(self, "_archive_radar", None) is not None
+                and not getattr(self, "_radar_station_provisional", False)):
+            return      # already picked: from the first one-second track, or by the user
         positions = self._archive_mqtt.vehicle_positions_near(self._archive_time)
         if positions:
             self._finish_radar_station_selection(positions, "MQTT")
@@ -67,6 +70,17 @@ class MainWindowRadarMixin:
             config.HOME_LAT, config.HOME_LON,
         )
         self._apply_radar_station(self._nearest_nexrad(config.HOME_LAT, config.HOME_LON, archive=True))
+
+    def _on_archive_vehicle_track_loaded(self, vehicle_id: str, lat: float, lon: float) -> None:
+        """Pick the station from the first vehicle whose one-second track
+        comes in, instead of waiting for every track (and the recorded MQTT
+        history) to load."""
+        if getattr(self, "_package_radar_station", None) or getattr(self, "_radar_station_user_picked", False):
+            return
+        if self._archive_radar is not None and not getattr(self, "_radar_station_provisional", False):
+            return
+        self._radar_station_awaiting_dense_obs = False
+        self._finish_radar_station_selection([(vehicle_id, lat, lon)], "1-second archive")
 
     def _radar_wait_for_vehicles_timed_out(self) -> None:
         if not self._radar_station_awaiting_dense_obs or self._archive_radar is not None:

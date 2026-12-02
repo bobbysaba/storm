@@ -82,6 +82,10 @@ class UrlSource:
 
 
 USER_AGENT = "Mozilla/5.0 STORM/1.0"
+# seconds a history file's server may go silent (connecting, or between two
+# reads) before the file counts as failed. A server that stops partway
+# through a file never finishes it, and the session's vehicles wait on it.
+HISTORY_STALL_S = 8
 
 
 def fetch_bytes(url: str, kind: str, timeout: float) -> Optional[bytes]:
@@ -100,7 +104,7 @@ def fetch_bytes(url: str, kind: str, timeout: float) -> Optional[bytes]:
 
 def fetch_url(url: str) -> Optional[str]:
     """A history file's text over HTTP(S); None on 404."""
-    data = fetch_bytes(url, "mqtt history", timeout=20)
+    data = fetch_bytes(url, "mqtt history", timeout=HISTORY_STALL_S)
     return None if data is None else data.decode("utf-8", errors="replace")
 
 

@@ -13,6 +13,7 @@ covers. Every key is in https://bobbysaba.com/docs/storm/ref/configuration/.
 from __future__ import annotations
 
 import functools
+import http.client
 import os
 import ssl
 import time
@@ -200,6 +201,27 @@ def urlopen_with_retry(request: Request, *, timeout: float, backoff_s: tuple[flo
             if exc.code not in RETRYABLE_HTTP_CODES or attempt == attempts - 1:
                 raise
         except URLError:
+            if attempt == attempts - 1:
+                raise
+        time.sleep(backoff_s[attempt])
+    raise AssertionError("unreachable")  # pragma: no cover
+
+
+def read_with_retry(request: Request, *, timeout: float, backoff_s: tuple[float, ...] = RETRY_BACKOFF_S) -> bytes:
+    """The whole response body, retried as urlopen_with_retry retries and
+    also when the server goes quiet or cuts off partway through the body
+    (urlopen_with_retry covers only the request and its headers). For
+    files where a stall is usually brief, not files a server always cuts
+    short: those just wait on every attempt."""
+    attempts = len(backoff_s) + 1
+    for attempt in range(attempts):
+        try:
+            with urlopen(request, timeout=timeout, context=ssl_context(request.full_url)) as response:
+                return response.read()
+        except HTTPError as exc:
+            if exc.code not in RETRYABLE_HTTP_CODES or attempt == attempts - 1:
+                raise
+        except (URLError, TimeoutError, ConnectionError, http.client.HTTPException):
             if attempt == attempts - 1:
                 raise
         time.sleep(backoff_s[attempt])

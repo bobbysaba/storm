@@ -42,8 +42,8 @@ _USER_AGENT = "Mozilla/5.0 STORM/1.0"
 # headers, a session cookie, and a 410 for requests without a plausible
 # User-Agent, hence _USER_AGENT). Under a burst of requests it has been
 # observed to soft-throttle with connection timeouts rather than a clean 429,
-# then recover on its own within minutes once traffic quiets down, so NSSL
-# files are fetched with auth.urlopen_with_retry.
+# then recover on its own within minutes once traffic quiets down, or to stall
+# partway through a file, so NSSL files are fetched with auth.read_with_retry.
 
 
 def _daily_url(vehicle_id: str, date_str: str) -> str:
@@ -528,8 +528,8 @@ class FofsVehicleObsSource:
         if raw is None:
             request = Request(url, headers={"User-Agent": _USER_AGENT})
             try:
-                with auth.urlopen_with_retry(request, timeout=30) as response:
-                    raw = response.read()
+                # retried when THREDDS stalls partway through the file too
+                raw = auth.read_with_retry(request, timeout=30)
             except HTTPError as exc:
                 if exc.code in (404, 410):
                     return [], None

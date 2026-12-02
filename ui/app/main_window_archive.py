@@ -176,15 +176,18 @@ class MainWindowArchiveMixin:
             parent=self._map_container,
         )
 
-        # start background fetches; mark tasks done via callbacks.
+        # start background fetches; mark tasks done via callbacks. The
+        # one-second tracks download alongside the recorded MQTT history
+        # rather than after it, and get its roster once it's in.
         self._archive_mqtt.load()
+        self._start_archive_vehicle_obs()
         self._archive_hazard.load_day_data()
 
         # track completion of loading tasks.
         def _check_mqtt_loaded():
             if self._archive_mqtt._loaded:
                 self._archive_loading.set_task_done("vehicle tracks")
-                self._start_archive_vehicle_obs()
+                self._give_archive_vehicle_obs_roster()
                 self._try_auto_select_radar_station()
                 self._update_archive_session_end()
                 if hasattr(self, "trail_controls"):
@@ -258,7 +261,8 @@ class MainWindowArchiveMixin:
     def _start_archive_vehicle_obs(self) -> None:
         """Start the one-second observation sources ([archive] vehicle_obs:
         the user's logger files, or NSSL's FOFS mesonet files); vehicles no
-        source has move on their recorded MQTT positions."""
+        source has move on their recorded MQTT positions. Started before the
+        recorded MQTT history is in (_give_archive_vehicle_obs_roster)."""
         if self._archive_vehicle_obs_started or not hasattr(self, "_archive_mqtt"):
             return
         from archive.fetchers.vehicle_obs_archive_fetcher import ArchiveVehicleObsFetcher
@@ -271,12 +275,6 @@ class MainWindowArchiveMixin:
             return
         self._archive_vehicle_obs_started = True
 
-        # Recorded MQTT vehicles carry icon types; the fetcher adds every
-        # vehicle a source has files for this day, so dates with no MQTT
-        # history still get one-second data.
-        vehicles = self._archive_mqtt.vehicle_metadata()
-        self._archive_vehicle_obs_from_catalog = not vehicles
-
         self._archive_vehicle_obs = fetcher
         self._archive_vehicle_obs.observation_ready.connect(
             self._on_archive_dense_vehicle_position
@@ -285,12 +283,23 @@ class MainWindowArchiveMixin:
             self._on_archive_vehicle_obs_loaded
         )
         self._archive_vehicle_obs.error.connect(self._on_archive_vehicle_obs_error)
+        self._archive_vehicle_obs.vehicle_loaded.connect(self._on_archive_vehicle_track_loaded)
         # MQTT is connected first so its rewind clear/fallback pass happens before
         # dense observations overlay the vehicles they cover.
         self._time_ctrl.time_changed.connect(
             self._archive_vehicle_obs.on_time_changed
         )
-        self._archive_vehicle_obs.load(vehicles)
+        self._archive_vehicle_obs.load()
+
+    def _give_archive_vehicle_obs_roster(self) -> None:
+        """Recorded MQTT vehicles carry icon types; the fetcher adds every
+        vehicle a source has files for this day, so dates with no MQTT
+        history still get one-second data."""
+        if self._archive_vehicle_obs is None:
+            return
+        vehicles = self._archive_mqtt.vehicle_metadata()
+        self._archive_vehicle_obs_from_catalog = not vehicles
+        self._archive_vehicle_obs.set_roster(vehicles)
 
     def _update_archive_session_end(self) -> None:
         """Size the timeline to the day's activity (archive/session.py) once

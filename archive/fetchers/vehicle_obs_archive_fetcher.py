@@ -21,6 +21,9 @@ from core.qt_signals import emit_alive
 log = logging.getLogger(__name__)
 
 _FRESH_SECONDS = 60
+# how long a load started without the recorded MQTT roster waits for it
+# (set_roster) before going on with the vehicles the sources list
+_ROSTER_WAIT_S = 120
 
 
 class ArchiveVehicleObsFetcher(QObject):
@@ -29,12 +32,16 @@ class ArchiveVehicleObsFetcher(QObject):
     observation_ready = pyqtSignal(object)
     vehicles_cleared = pyqtSignal()
     load_finished = pyqtSignal(object)  # set[str] of MQTT vehicle IDs
+    # each vehicle as its track comes in: (vehicle ID, lat, lon) at the fix
+    # nearest the session's start time, before the whole load finishes
+    vehicle_loaded = pyqtSignal(str, float, float)
     error = pyqtSignal(str)
 
     def __init__(self, session_date: datetime, sources: list | None = None, parent=None):
         super().__init__(parent)
         self._date_str = session_date.strftime("%Y%m%d")
         self._session_day = session_date.date()
+        self._session_time = session_date
         self._sources = vehicle_obs.build_sources() if sources is None else list(sources)
         self._observations: dict[str, list[Observation]] = {}
         self._timestamps: dict[str, list[datetime]] = {}
@@ -42,6 +49,10 @@ class ArchiveVehicleObsFetcher(QObject):
         self._last_time: datetime | None = None
         self._loaded = False
         self.roster_size = 0
+        # the recorded MQTT roster, for a load() started without it
+        self._roster: dict[str, str | None] = {}
+        self._roster_ready = threading.Event()
+        self._published: list[tuple[object, set[str] | None]] | None = None
 
     @property
     def has_sources(self) -> bool:
@@ -51,13 +62,24 @@ class ArchiveVehicleObsFetcher(QObject):
     def available_vehicle_ids(self) -> set[str]:
         return set(self._observations)
 
-    def load(self, vehicles: dict[str, str | None]) -> None:
-        """Probe and load daily files for MQTT vehicle IDs in a background thread."""
+    def load(self, vehicles: dict[str, str | None] | None = None) -> None:
+        """Probe and load daily files for MQTT vehicle IDs in a background thread.
+
+        Without *vehicles* the load starts before the recorded MQTT roster is
+        in: the vehicles every source lists are fetched at once, and the
+        roster passed to set_roster() later adds its IDs, icon types and any
+        vehicle the sources didn't list. load_finished waits for the roster."""
         threading.Thread(
             target=self._load_all,
-            args=(dict(vehicles),),
+            args=(None if vehicles is None else dict(vehicles),),
             daemon=True,
         ).start()
+
+    def set_roster(self, vehicles: dict[str, str | None]) -> None:
+        """The recorded MQTT roster (vehicle ID -> icon type) for a load()
+        started without one."""
+        self._roster = dict(vehicles)
+        self._roster_ready.set()
 
     def on_time_changed(self, archive_time: datetime) -> None:
         if not self._loaded:
@@ -92,16 +114,33 @@ class ArchiveVehicleObsFetcher(QObject):
         roster (MQTT IDs -> icon type). A roster taken from recorded MQTT
         history alone misses vehicles that were never connected to STORM."""
         merged = dict(vehicles)
-        for source in self._sources:
-            try:
-                published = source.vehicles(self._session_day)
-            except Exception as exc:  # noqa: BLE001 - the roster just lacks its vehicles
-                log.warning("Vehicle obs: %s couldn't list its vehicles: %s", source.name, exc)
-                continue
+        for source, published in self._published_vehicles():
             for vehicle in sorted(published or ()):
                 if vehicle not in merged and not any(_same_vehicle(source, vehicle, v) for v in merged):
                     merged[vehicle] = None
         return merged
+
+    def _published_vehicles(self) -> list[tuple[object, set[str] | None]]:
+        """Each source with the vehicles it lists for this session (None when
+        it can't tell or couldn't be read). Asked once per load."""
+        if self._published is None:
+            self._published = []
+            for source in self._sources:
+                try:
+                    published = source.vehicles(self._session_day)
+                except Exception as exc:  # noqa: BLE001 - the roster just lacks its vehicles
+                    log.warning("Vehicle obs: %s couldn't list its vehicles: %s", source.name, exc)
+                    published = None
+                self._published.append((source, published))
+        return self._published
+
+    def _roster_id(self, vehicle_id: str, roster: dict[str, str | None]) -> str:
+        """The roster's ID for a vehicle a source listed (a provider's alias
+        of a recorded MQTT ID), or its own."""
+        if vehicle_id in roster:
+            return vehicle_id
+        return next((v for v in roster
+                     if any(_same_vehicle(source, vehicle_id, v) for source in self._sources)), vehicle_id)
 
     def activity_times(self) -> list[datetime]:
         """Each vehicle's last time actually driving -- a mesonet rack left
@@ -149,11 +188,53 @@ class ArchiveVehicleObsFetcher(QObject):
             return -1
         return bisect.bisect_right(timestamps, archive_time) - 1
 
-    def _load_all(self, vehicles: dict[str, str | None]) -> None:
-        vehicles = self._with_published_vehicles(vehicles)
-        self.roster_size = len(vehicles)
+    def _load_all(self, vehicles: dict[str, str | None] | None = None) -> None:
         loaded: dict[str, list[Observation]] = {}
         errors: list[str] = []
+        tried: set[str] = set()
+        if vehicles is None:
+            # start on the vehicles the sources list while the MQTT roster
+            # loads; a source that can't list its own waits for the roster
+            published = self._published_vehicles()
+            if all(listed is not None for _, listed in published):
+                early = self._with_published_vehicles({})
+                self._fetch_vehicles(early, loaded, errors)
+                tried = set(early)
+            if not self._roster_ready.wait(_ROSTER_WAIT_S):
+                log.warning("One-second archive: no MQTT roster after %d s; going on without it",
+                            _ROSTER_WAIT_S)
+            vehicles = self._roster
+        roster = self._with_published_vehicles(vehicles)
+        self.roster_size = len(roster)
+        # what loaded early goes under the roster's IDs, with its icon types
+        for vehicle_id in list(loaded):
+            roster_id = self._roster_id(vehicle_id, roster)
+            icon_type = roster.get(roster_id)
+            observations = loaded.pop(vehicle_id)
+            for obs in observations:
+                obs.vehicle_id = roster_id
+                if icon_type and not obs.icon_type:
+                    obs.icon_type = icon_type
+            loaded[roster_id] = observations
+        tried = {self._roster_id(v, roster) for v in tried}
+        self._fetch_vehicles({v: icon for v, icon in roster.items() if v not in tried}, loaded, errors)
+
+        self._observations = loaded
+        self._timestamps = {
+            vehicle_id: [obs.timestamp for obs in observations]
+            for vehicle_id, observations in loaded.items()
+        }
+        self._loaded = True
+        if errors and not loaded:
+            emit_alive(self, "error", "; ".join(errors))
+        emit_alive(self, "load_finished", set(loaded))
+
+    def _fetch_vehicles(self, vehicles: dict[str, str | None],
+                        loaded: dict[str, list[Observation]], errors: list[str]) -> None:
+        """Fetch these vehicles' tracks into *loaded*, telling vehicle_loaded
+        about each as it comes in."""
+        if not vehicles:
+            return
         with ThreadPoolExecutor(max_workers=4) as executor:
             futures = {
                 executor.submit(self._fetch_vehicle, vehicle_id, icon_type): vehicle_id
@@ -168,16 +249,10 @@ class ArchiveVehicleObsFetcher(QObject):
                 except Exception as exc:
                     log.warning("One-second archive load failed for %s: %s", vehicle_id, exc)
                     errors.append(f"{vehicle_id}: {exc}")
-
-        self._observations = loaded
-        self._timestamps = {
-            vehicle_id: [obs.timestamp for obs in observations]
-            for vehicle_id, observations in loaded.items()
-        }
-        self._loaded = True
-        if errors and not loaded:
-            emit_alive(self, "error", "; ".join(errors))
-        emit_alive(self, "load_finished", set(loaded))
+                    continue
+                if observations:
+                    nearest = min(observations, key=lambda obs: abs(obs.timestamp - self._session_time))
+                    emit_alive(self, "vehicle_loaded", vehicle_id, nearest.lat, nearest.lon)
 
     def _fetch_vehicle(self, vehicle_id: str, icon_type: str | None) -> list[Observation]:
         """The first source with rows for this vehicle in the session, as one
