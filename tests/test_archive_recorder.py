@@ -66,9 +66,9 @@ def test_the_mqtt_client_hands_every_message_to_its_taps():
     import os
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
     from types import SimpleNamespace
-    from network.mqtt_client import MQTTClient
+    from network.broker import BrokerClient
 
-    client = MQTTClient()
+    client = BrokerClient()
     seen = []
     tap = lambda *args: seen.append(args)
     client.add_tap(tap)

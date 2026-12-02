@@ -14,7 +14,7 @@ from core.scan_sector import ScanSector
 from core.storm_cone import StormCone
 from network.annotation_sync import AnnotationSync
 from network.drawing_sync import DrawingSync
-from network.mqtt_client import MQTTClient
+from network.broker import BrokerClient
 from network.scan_sector_sync import ScanSectorSync
 from network.storm_cone_sync import StormConeSync
 
@@ -31,7 +31,7 @@ class _FakePaho:
 
 
 def _client():
-    client = MQTTClient()
+    client = BrokerClient()
     client._client = paho = _FakePaho()
     return client, paho
 

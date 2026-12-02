@@ -301,10 +301,10 @@ class MainWindowStatusMixin:
         self._mqtt_client.connect_failed.connect(self._on_mqtt_connect_failed)
         self._mqtt_client.subscribe_refused.connect(self._on_mqtt_subscribe_refused)
 
-        self._vehicle_sync = VehicleSync(self._mqtt_client, parent=self)
+        self._vehicle_sync = VehicleSync(self._mqtt_client)
         self._vehicle_sync.vehicle_received.connect(self._on_remote_vehicle_obs)
         self._storm_cone_sync = StormConeSync(self._mqtt_client, read_only=self._viewer, parent=self)
-        self._scan_sector_sync = ScanSectorSync(self._mqtt_client, read_only=self._viewer, parent=self)
+        self._scan_sector_sync = ScanSectorSync(self._mqtt_client, read_only=self._viewer)
         self._scan_sector_sync.scan_received.connect(self._recv_remote_scan_sector)
 
         # connect after a short delay so the window is fully painted first
