@@ -1460,7 +1460,7 @@
         if (!e.features || !e.features.length) return;
         var p = e.features[0].properties;
         _trailPopup.setLngLat(e.lngLat)
-          .setHTML('<div class="title">' + p.vehicle + ' <span class="muted">' + p.t + '</span></div>'
+          .setHTML('<div class="title">' + _escHtml(p.vehicle) + ' <span class="muted">' + p.t + '</span></div>'
                    + '<div>' + (p.sr ? 'Storm-relative wind ' : 'Wind ') + '<b>' + Math.round(p.dir) + '° at ' + p.kt + ' kt</b></div>'
                    + _trailRoadLine(e))
           .addTo(map);
@@ -1471,7 +1471,7 @@
         if (map.queryRenderedFeatures(e.point, {layers: ['obs-trails-barbs']}).length) return;
         var p = e.features[0].properties;
         _trailPopup.setLngLat(e.lngLat)
-          .setHTML('<div class="title">' + p.vehicle + ' <span class="muted">' + p.t + '</span></div>'
+          .setHTML('<div class="title">' + _escHtml(p.vehicle) + ' <span class="muted">' + p.t + '</span></div>'
                    + '<div>' + (window._trailLabel ? window._trailLabel + ' ' : '') + '<b>' + Number(p.v).toFixed(1) + ' ' + (window._trailUnits || '') + '</b></div>'
                    + _trailRoadLine(e))
           .addTo(map);
@@ -2806,11 +2806,14 @@
           + '  <rect x="62" y="2" width="11" height="72" rx="5.5"/>'
           + '  <path d="M4,56 C4,82 32,100 32,100 L48,100 C48,100 73,82 73,56 Z"/>'
           + '  <rect x="32" y="98" width="16" height="145" rx="7"/>'
-          + '</svg>'
-          + '<div style="color:#C0C0C0;font-size:22px;font-weight:700;letter-spacing:6px;'
-          + '  font-family:monospace;text-shadow:0 0 12px rgba(192,192,192,0.8);'
-          + '  white-space:nowrap;margin-top:6px;">'
-          + (label || 'FORK').toUpperCase() + '</div>';
+          + '</svg>';
+        // the label comes from the broker: text, never markup
+        var forkName = document.createElement('div');
+        forkName.style.cssText = 'color:#C0C0C0;font-size:22px;font-weight:700;letter-spacing:6px;'
+          + 'font-family:monospace;text-shadow:0 0 12px rgba(192,192,192,0.8);'
+          + 'white-space:nowrap;margin-top:6px;';
+        forkName.textContent = String(label || 'FORK').toUpperCase();
+        forkEl.appendChild(forkName);
         forkEl.addEventListener('click', function(e) {
           e.stopPropagation();
           if (bridge) bridge.on_annotation_click(id);
