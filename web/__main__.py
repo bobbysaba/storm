@@ -1,0 +1,73 @@
+"""python -m web: serve the viewer. Settings come from storm.toml as for the
+desktop app ([mqtt] for the vehicles, [map] for where the map opens)."""
+import argparse
+import logging
+import signal
+import threading
+
+import settings
+from data.hazards.feed import HazardFeed
+from network.broker import BrokerClient
+from network.vehicle_sync import VehicleSync
+from web.hub import Hub
+from web.relay import VehicleBoard, relay_broker, relay_hazards
+from web.server import make_server
+
+log = logging.getLogger("web")
+TICK_S = 5
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(prog="python -m web", description=__doc__)
+    ap.add_argument("--host", default="127.0.0.1")
+    ap.add_argument("--port", type=int, default=8765)
+    ap.add_argument("--public-url", help="where browsers reach this, including any path a "
+                    "proxy adds (default http://HOST:PORT)")
+    ap.add_argument("--max-clients", type=int, default=500)
+    args = ap.parse_args()
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    if not args.public_url and args.host in ("", "0.0.0.0", "::"):
+        ap.error("--public-url is needed when listening on all interfaces: "
+                 "the page links to its assets at the address browsers use")
+    public_url = args.public_url or f"http://{args.host}:{args.port}"
+
+    hub = Hub(max_clients=args.max_clients)
+    feed = HazardFeed()
+    relay_hazards(feed, hub)
+    feed.start()
+
+    board = VehicleBoard(hub, icon_for=settings.SETTINGS.archive.vehicle_icon)
+    broker = settings.SETTINGS.mqtt_for(viewer=True)
+    client = BrokerClient(client_id=broker.client_id("web"), read_only=True,
+                          topic_root=broker.topic_root, daily_reset_utc=broker.daily_reset_utc)
+    sync = VehicleSync(client)
+    sync.vehicle_received.connect(board.on_obs)
+    relay_broker(client, hub, broker.configured)
+    client.connected.connect(lambda: log.info("broker connected"))
+    client.connect_failed.connect(lambda why: log.warning("broker: %s", why))
+    if broker.configured:
+        client.connect_to_broker(broker)
+    else:
+        log.warning("no [mqtt] host in storm.toml: no vehicles")
+
+    stop = threading.Event()
+
+    def tick():
+        while not stop.wait(TICK_S):
+            board.tick()
+    threading.Thread(target=tick, daemon=True).start()
+
+    server = make_server(hub, args.host, args.port, public_url)
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        signal.signal(sig, lambda *_: threading.Thread(target=server.shutdown, daemon=True).start())
+    log.info("serving %s (listening on %s:%d)", public_url, args.host, args.port)
+    try:
+        server.serve_forever()
+    finally:
+        stop.set()
+        feed.stop()
+        client.disconnect()
+
+
+if __name__ == "__main__":
+    main()

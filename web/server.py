@@ -1,0 +1,169 @@
+"""The viewer's HTTP server: the map page, its assets, and /events, a
+server-sent-events stream of the hub's messages.
+
+stdlib only, a thread per connected browser. Meant to sit behind a proxy that
+does TLS and compression.
+"""
+import json
+import logging
+import queue
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import unquote, urlsplit
+
+import config
+from ui import palette as P
+from ui.hazard_legend import NWS_PHENOM_LEGEND, PRODUCT_LEGENDS
+from ui.toolbar_icons import TOOLBAR_SVGS
+from web.hub import Hub
+
+log = logging.getLogger(__name__)
+
+ROOT = Path(__file__).resolve().parents[1]
+STATIC = ROOT / "static"          # MapLibre, glyphs, CWA boundaries (shared with the desktop)
+WEB_STATIC = Path(__file__).parent / "static"
+HEARTBEAT_S = 15
+
+# not the system's table: on Windows it can call .js text/plain, which a
+# browser then refuses to run (nosniff)
+CONTENT_TYPES = {
+    ".js": "text/javascript", ".css": "text/css", ".html": "text/html; charset=utf-8",
+    ".json": "application/json", ".geojson": "application/geo+json",
+    ".pbf": "application/x-protobuf", ".png": "image/png", ".svg": "image/svg+xml",
+}
+
+
+def page_head(base: str) -> str:
+    """The tags that connect the map page to this server (in place of Qt's)."""
+    # the version, icons and legend are the desktop's own
+    cfg = json.dumps({"base": base, "version": config.VERSION,
+                      "icons": {"hazards": TOOLBAR_SVGS["hazards"]},
+                      "legend": PRODUCT_LEGENDS,
+                      "nwsLegend": NWS_PHENOM_LEGEND}).replace("</", "<\\/")
+    return (f'<link href="{base}/web/viewer.css" rel="stylesheet"/>\n'
+            f"  <script>window.STORM_WEB = {cfg};</script>\n"
+            f'  <script src="{base}/web/shim.js"></script>\n'
+            f'  <script src="{base}/web/viewer.js"></script>')
+
+
+def build_page(base: str) -> bytes:
+    from ui.map import html
+    return html.build_map_html(base=base, head=page_head(base), online_basemap=True).encode("utf-8")
+
+
+def stylesheet(path: Path) -> bytes:
+    """web/static CSS names colors as the desktop's stylesheets do ($token,
+    $token@alpha, from ui/palette.py)."""
+    return P.qss(path.read_text(encoding="utf-8")).encode("utf-8")
+
+
+def _file_under(folder: Path, relative: str) -> Path | None:
+    """The file at relative inside folder, or None: no way out of the folder."""
+    try:
+        path = (folder / relative).resolve()
+        path.relative_to(folder.resolve())
+    except (ValueError, OSError):
+        return None
+    return path if path.is_file() else None
+
+
+def make_server(hub: Hub, host: str, port: int, public_url: str) -> ThreadingHTTPServer:
+    """``public_url`` is where browsers reach this server, with any path a proxy
+    adds ("https://example.org/demo/storm"). Requests may come with that path
+    or without it."""
+    base = public_url.rstrip("/")
+    prefix = urlsplit(base).path
+    page = build_page(base)
+
+    class Handler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+        server_version = "storm-web"
+        sys_version = ""
+
+        def log_message(self, fmt, *args):
+            log.debug("%s %s", self.address_string(), fmt % args)
+
+        def do_HEAD(self):
+            self._route(head=True)
+
+        def do_GET(self):
+            self._route(head=False)
+
+        def _route(self, head: bool):
+            path = unquote(urlsplit(self.path).path)
+            if prefix and (path == prefix or path.startswith(prefix + "/")):
+                path = path[len(prefix):] or "/"
+            if path in ("/", "/index.html"):
+                self._send(200, page, "text/html; charset=utf-8", head, cache="no-cache")
+            elif path == "/events":
+                self._events(head)
+            elif path == "/favicon.ico":
+                self.send_response(204)
+                self.send_header("Cache-Control", "public, max-age=86400")
+                self.end_headers()
+            elif path == "/healthz":
+                body = json.dumps({"clients": hub.client_count}).encode()
+                self._send(200, body, "application/json", head, cache="no-store")
+            elif path.startswith("/static/") or path.startswith("/web/"):
+                folder, name = (STATIC, path[8:]) if path.startswith("/static/") else (WEB_STATIC, path[5:])
+                file = _file_under(folder, name)
+                if file is None:
+                    self._send(404, b"not found", "text/plain", head)
+                else:
+                    ctype = CONTENT_TYPES.get(file.suffix.lower(), "application/octet-stream")
+                    themed = folder is WEB_STATIC and file.suffix == ".css"
+                    self._send(200, stylesheet(file) if themed else file.read_bytes(), ctype, head,
+                               cache="public, max-age=300" if folder is STATIC else "no-cache")
+            else:
+                self._send(404, b"not found", "text/plain", head)
+
+        def _send(self, status, body: bytes, ctype: str, head: bool, cache: str = "no-store"):
+            if status >= 400:
+                log.warning("%d %s", status, self.path)
+            self.send_response(status)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", cache)
+            self._security_headers()
+            self.end_headers()
+            if not head:
+                self.wfile.write(body)
+
+        def _security_headers(self):
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("X-Frame-Options", "DENY")
+            self.send_header("Referrer-Policy", "no-referrer")
+
+        def _events(self, head: bool):
+            client = hub.connect()
+            if client is None:
+                self._send(503, b"full", "text/plain", head, cache="no-store")
+                return
+            self.close_connection = True
+            try:
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.send_header("Cache-Control", "no-cache")
+                self.send_header("X-Accel-Buffering", "no")
+                self.send_header("Connection", "close")
+                self._security_headers()
+                self.end_headers()
+                if head:
+                    return
+                while not client.dropped:
+                    try:
+                        msg = client.messages.get(timeout=HEARTBEAT_S)
+                        self.wfile.write(f"data: {msg}\n\n".encode())
+                    except queue.Empty:
+                        self.wfile.write(b": keep-alive\n\n")
+                    self.wfile.flush()
+            except OSError:           # the browser went away
+                pass
+            finally:
+                hub.disconnect(client)
+
+    class Server(ThreadingHTTPServer):
+        daemon_threads = True
+        request_queue_size = 128
+
+    return Server((host, port), Handler)

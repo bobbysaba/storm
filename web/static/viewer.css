@@ -1,0 +1,140 @@
+/* The desktop's chrome in the browser. Values follow ui/theme.py and the
+   widgets it styles; color names are ui/palette.py tokens, filled in by web/server.py. */
+#sv-top, #sv-status {
+  font-family: "Segoe UI", "Helvetica Neue", sans-serif;
+  color: $text;
+  z-index: 5;
+}
+#sv-top button { font-family: inherit; cursor: pointer; white-space: nowrap; }
+#sv-top button:focus-visible { outline: 2px solid $accent; outline-offset: 1px; }
+
+/* toolbar, centred, with its drawers stacked 4px below */
+#sv-top {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  right: 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  pointer-events: none;
+}
+.sv-pill {
+  pointer-events: auto;
+  max-width: 100%;
+  box-sizing: border-box;
+  background: $bg_panel@0.95;
+  border: 1px solid $border_soft@0.55;
+  border-radius: 12px;
+}
+#sv-toolbar { display: flex; gap: 4px; padding: 3px 8px; }
+#sv-toolbar .sv-tool {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 3px 12px;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  color: $text_secondary;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.5px;
+}
+.sv-tool svg { width: 14px; height: 14px; }
+#sv-toolbar .sv-tool:hover { background: $bg_hover; border-color: $border_strong; color: $text_bright; }
+#sv-toolbar .sv-tool.on { background: $accent; border-color: $accent; color: $bg_base; }
+
+/* hazards drawer: mode buttons are tinted blue, not accent-filled */
+#sv-hazards {
+  visibility: hidden;
+  max-height: 0;
+  overflow: hidden;
+  border-width: 0;
+  padding: 0 8px;
+  transition: max-height 180ms ease-in-out, visibility 180ms;
+}
+#sv-hazards.open { visibility: visible; max-height: 240px; border-width: 1px; padding: 5px 8px; }
+.sv-row, .sv-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.sv-row button, .sv-day {
+  box-sizing: border-box;
+  height: 24px;
+  padding: 3px 10px;
+  background: transparent;
+  border: 1px solid $border;
+  border-radius: 6px;
+  color: $text_secondary;
+  font-size: 11px;
+  font-weight: 500;
+}
+.sv-row button:hover { background: $info@0.08; border-color: $info; color: $text_bright; }
+.sv-row button.on { background: $info@0.18; border-color: $info; color: $info; font-weight: 600; }
+.sv-day {
+  min-width: 148px;
+  line-height: 16px;
+  background: $bg_hover@0.62;
+  border-color: $border_soft@0.48;
+  color: $text;
+}
+.sv-sep { align-self: stretch; width: 1px; margin: 4px 2px; background: $border; }
+.sv-legend { gap: 6px; padding: 3px 4px 1px; font-size: 11px; color: $text_secondary; }
+.sv-legend[hidden] { display: none; }
+.sv-entry, .sv-legend .sv-kind { padding: 2px 6px; }
+.sv-swatch {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 4px;
+  background: currentColor;
+}
+.sv-legend .sv-kind { background: transparent; border: 0; border-radius: 3px; font-size: 11px; }
+.sv-legend .sv-kind:hover { background: $white@0.06; }
+.sv-legend .sv-kind.on { background: $white@0.12; font-weight: 600; }
+
+/* status pill, bottom left */
+#sv-status {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  box-sizing: border-box;
+  width: 389px;
+  max-width: calc(100vw - 16px);
+  padding: 5px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  background: $bg_panel@0.88;
+  border: 1px solid $border_soft_2@0.5;
+  border-radius: 8px;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.5px;
+  color: $text_secondary;
+}
+.sv-line { display: flex; align-items: center; gap: 8px; height: 16px; white-space: nowrap; }
+.sv-div { width: 1px; height: 9px; background: $divider; }
+.sv-coords { white-space: pre; font-variant-numeric: tabular-nums; }
+.sv-count { margin-left: auto; }
+.sv-space { flex: 1; }
+#sv-status .sv-badge { font-size: 12px; font-weight: 600; letter-spacing: 1px; }
+.sv-clock { font-size: 12px; font-variant-numeric: tabular-nums; }
+#sv-status .sv-label { color: $text_label; overflow: hidden; text-overflow: ellipsis; }
+#sv-status .muted { color: $text_muted; }
+#sv-status .ok { color: $ok; }
+#sv-status .warn { color: $warn; }
+#sv-status .error { color: $error_soft; }
+#sv-status .off { color: $text_disabled; }
+#sv-status .mode_viewer { color: $mode_viewer; }
+
+@media (prefers-reduced-motion: reduce) { #sv-hazards { transition: none; } }
+
+/* a phone: clear of the map's attribution, zoom and legend buttons */
+@media (max-width: 640px) {
+  #sv-top { top: 40px; }
+  #sv-status { bottom: 40px; width: calc(100vw - 64px); }
+  .sv-line { flex-wrap: wrap; height: auto; row-gap: 2px; }
+  .sv-div, .sv-space { display: none; }
+  .sv-count { margin-left: 0; }
+}

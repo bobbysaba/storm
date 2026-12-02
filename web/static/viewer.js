@@ -1,0 +1,306 @@
+// The viewer: receives the server's map calls over /events and runs them on
+// the page, and gives each visitor their own choice of layers.
+(function () {
+  var cfg = window.STORM_WEB;
+  var EMPTY = '{"type":"FeatureCollection","features":[]}';
+
+  // The only page functions a server message may call (web/relay.py sends
+  // these); anything else is ignored. A test keeps this list and the server's
+  // in step.
+  var ALLOWED = [
+    "stormSetSpcGeoJSON",
+    "stormSetNwsWarningsGeoJSON",
+    "stormSetSpcWatchesGeoJSON",
+    "stormSetSpcMdsGeoJSON",
+    "stormAddVehicle",
+    "stormRemoveVehicle"
+  ];
+
+  var EMPTY_LAYERS = { stormSetSpcGeoJSON: 6, stormSetNwsWarningsGeoJSON: 1,
+                       stormSetSpcWatchesGeoJSON: 1, stormSetSpcMdsGeoJSON: 1 };
+  var vehicles = {};
+  var broker = "";          // "ok", "offline" or "none", from the server
+  var linked = false;       // is the event stream open
+  var els = {};
+
+  function call(fn, args) {
+    if (typeof window[fn] === "function") window[fn].apply(null, args);
+  }
+
+  // a new connection starts from nothing: what the server sends next is the
+  // whole current picture
+  function reset() {
+    Object.keys(vehicles).forEach(function (id) { call("stormRemoveVehicle", [id]); });
+    vehicles = {};
+    Object.keys(EMPTY_LAYERS).forEach(function (fn) {
+      var args = [];
+      for (var i = 0; i < EMPTY_LAYERS[fn]; i++) args.push(EMPTY);
+      call(fn, args);
+    });
+    broker = "";
+    setWarnings(EMPTY);
+    updateStatus();
+  }
+
+  function handle(msg) {
+    if (msg.reset) { reset(); return; }
+    if (typeof msg.broker === "string") { broker = msg.broker; updateStatus(); return; }
+    if (ALLOWED.indexOf(msg.fn) < 0 || !Array.isArray(msg.args)) return;
+    if (msg.fn === "stormAddVehicle") vehicles[msg.args[0]] = true;
+    if (msg.fn === "stormRemoveVehicle") delete vehicles[msg.args[0]];
+    if (msg.fn === "stormSetNwsWarningsGeoJSON") setWarnings(msg.args[0]);
+    else call(msg.fn, msg.args);
+    updateStatus();
+  }
+
+  function el(tag, cls, text) {
+    var node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+
+  function button(label, onClick, cls) {
+    var b = el("button", cls, label);
+    b.type = "button";
+    b.addEventListener("click", onClick);
+    return b;
+  }
+
+  function press(b, on) {
+    b.classList.toggle("on", on);
+    b.setAttribute("aria-pressed", on ? "true" : "false");
+  }
+
+  // --- warnings: kept, so the legend can hide a kind of warning -------------
+  var warnings = EMPTY, hidden = {};
+
+  function features(json) {
+    try { return JSON.parse(json).features || []; } catch (e) { return []; }
+  }
+
+  function phenom(f) {
+    return String((f.properties || {}).phenom || "").toUpperCase();
+  }
+
+  function drawWarnings() {
+    var shown = warnings;
+    if (Object.keys(hidden).length) {
+      shown = JSON.stringify({ type: "FeatureCollection",
+        features: features(warnings).filter(function (f) { return !hidden[phenom(f)]; }) });
+    }
+    call("stormSetNwsWarningsGeoJSON", [shown]);
+  }
+
+  function setWarnings(json) {
+    warnings = json;
+    drawWarnings();
+    updateLegend();
+  }
+
+  // --- toolbar and hazards drawer, laid out as the desktop's ----------------
+  // one SPC product at a time, and the rest on or off
+  var SPC_PRODUCTS = [["outlook", "OUTLOOK"], ["tor", "TOR"], ["wind", "WIND"], ["hail", "HAIL"]];
+  var CATEGORIES = ["MRGL", "SLGHT", "ENH", "MDT", "HIGH"];
+  var PRODUCT_KEYS = ["tor", "wind", "hail", "prob", "sig"];
+  // key, label, page function, and its legend entry
+  var TOGGLES = [
+    ["watches", "WATCHES", "stormSetSpcWatchesVisible", "spc-watches"],
+    ["mds", "MDs", "stormSetSpcMdsVisible", "spc-mds"],
+    ["warnings", "NWS WARNINGS", "stormSetNwsWarningsVisible", null],
+    ["cwa", "NWS CWA", "stormSetCwaVisible", null]
+  ];
+  var mode = "outlook";
+  var on = { warnings: true };
+
+  function setSpcMode(next) {
+    mode = next;
+    CATEGORIES.forEach(function (k) { call("stormSetSpcCategoryVisible", [k, mode === "outlook"]); });
+    PRODUCT_KEYS.forEach(function (k) { call("stormSetSpcProductVisible", [k, mode === k]); });
+  }
+
+  function swatch(color, label) {
+    var box = el("span", "sv-swatch");
+    box.style.color = color;
+    return [box, document.createTextNode(label)];
+  }
+
+  function updateLegend() {
+    var row = els.legend;
+    if (!row) return;
+    row.textContent = "";
+    var keys = mode ? [mode === "outlook" ? "spc-cat" : "spc-" + mode] : [];
+    TOGGLES.forEach(function (t) { if (t[3] && on[t[0]]) keys.push(t[3]); });
+    keys.forEach(function (key) {
+      (cfg.legend[key] || []).forEach(function (entry) {
+        var item = el("span", "sv-entry");
+        item.append.apply(item, swatch(entry[0], entry[1]));
+        row.appendChild(item);
+      });
+    });
+    if (on.warnings) {
+      var present = {};
+      features(warnings).forEach(function (f) { present[phenom(f)] = true; });
+      var kinds = cfg.nwsLegend.filter(function (k) { return present[k[0]]; });
+      if (kinds.length && row.children.length) row.appendChild(el("span", "sv-sep"));
+      kinds.forEach(function (k) {
+        var b = button("", function () {
+          if (hidden[k[0]]) delete hidden[k[0]]; else hidden[k[0]] = true;
+          drawWarnings();
+          updateLegend();
+        }, "sv-kind");
+        b.append.apply(b, swatch(k[1], k[2]));
+        b.style.color = k[1];
+        b.title = "Toggle " + k[2] + " (click to show/hide)";
+        press(b, !hidden[k[0]]);
+        row.appendChild(b);
+      });
+    }
+    row.hidden = !row.children.length;
+  }
+
+  function buildDrawer() {
+    var drawer = el("div", "sv-pill");
+    drawer.id = "sv-hazards";
+    var row = el("div", "sv-row");
+
+    var day = el("span", "sv-day", "Day 1");
+    day.title = "The browser viewer shows the Day 1 outlook";
+    row.appendChild(day);
+    row.appendChild(el("span", "sv-sep"));
+
+    var spcButtons = {};
+    SPC_PRODUCTS.forEach(function (p) {
+      var b = spcButtons[p[0]] = button(p[1], function () {
+        setSpcMode(mode === p[0] ? "" : p[0]);      // click again to turn it off
+        Object.keys(spcButtons).forEach(function (k) { press(spcButtons[k], k === mode); });
+        updateLegend();
+      });
+      press(b, p[0] === mode);
+      row.appendChild(b);
+    });
+
+    TOGGLES.forEach(function (t) {
+      if (t[0] === "watches" || t[0] === "warnings") row.appendChild(el("span", "sv-sep"));
+      var b = button(t[1], function () {
+        on[t[0]] = !on[t[0]];
+        press(b, on[t[0]]);
+        call(t[2], [on[t[0]]]);
+        updateLegend();
+      });
+      press(b, !!on[t[0]]);
+      call(t[2], [!!on[t[0]]]);
+      row.appendChild(b);
+    });
+
+    drawer.appendChild(row);
+    els.legend = el("div", "sv-legend");
+    drawer.appendChild(els.legend);
+    return drawer;
+  }
+
+  function buildToolbar() {
+    var top = el("div");
+    top.id = "sv-top";
+    var bar = el("div", "sv-pill");
+    bar.id = "sv-toolbar";
+    var drawer = buildDrawer();
+    var open = false;
+    var hazards = button("", function () {
+      open = !open;
+      press(hazards, open);
+      drawer.classList.toggle("open", open);
+    }, "sv-tool");
+    hazards.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" ' +
+      'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + cfg.icons.hazards + "</svg>";
+    hazards.appendChild(document.createTextNode("HAZARDS"));
+    hazards.title = "HAZARDS: Show/hide SPC and NWS hazard overlays";
+    press(hazards, false);
+    bar.appendChild(hazards);
+    top.appendChild(bar);
+    top.appendChild(drawer);
+    document.body.appendChild(top);
+    setSpcMode(mode);
+    updateLegend();
+  }
+
+  // --- status pill, bottom left, as the desktop's in VIEWER ------------------
+  function line(parts) {
+    var row = el("div", "sv-line");
+    parts.forEach(function (p) { row.appendChild(p); });
+    return row;
+  }
+
+  function divider() { return el("span", "sv-div"); }
+
+  function buildStatus() {
+    var pill = el("div");
+    pill.id = "sv-status";
+    els.message = el("span", "sv-label");
+    els.coords = el("span", "sv-coords", "LAT: ---.----  LON: ---.----");
+    els.count = el("span", "sv-count");
+    els.mqtt = el("span", "sv-badge");
+    els.net = el("span", "sv-badge");
+    els.date = el("span");
+    els.clock = el("span", "sv-clock");
+    var space = el("span", "sv-space");
+    pill.appendChild(line([el("span", "muted", "STORM v" + cfg.version), els.message]));
+    pill.appendChild(line([el("span", "sv-badge mode_viewer", "● VIEWER"), divider(),
+                           els.coords, divider(), els.count]));
+    pill.appendChild(line([els.mqtt, divider(), els.net, space, els.date, divider(), els.clock]));
+    document.body.appendChild(pill);
+    tickClock();
+    setInterval(tickClock, 1000);
+    updateStatus();
+  }
+
+  var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+  function tickClock() {
+    var now = new Date();
+    els.date.textContent = now.getUTCDate() + " " + MONTHS[now.getUTCMonth()] + " " + now.getUTCFullYear();
+    els.clock.textContent = now.toISOString().slice(11, 19) + " UTC";
+  }
+
+  function badge(node, text, cls) {
+    node.textContent = "● " + text;
+    node.className = "sv-badge " + cls;
+  }
+
+  function updateStatus() {
+    if (!els.count) return;
+    els.count.textContent = "VEHICLES: " + Object.keys(vehicles).length;
+    // what the server last said about its broker is stale while we can't hear it
+    if (!linked || !broker) badge(els.mqtt, "MQTT —", "off");
+    else if (broker === "ok") badge(els.mqtt, "MQTT OK", "ok");
+    else if (broker === "none") badge(els.mqtt, "NO BROKER", "off");
+    else badge(els.mqtt, "MQTT OFFLINE", "error");
+    if (linked) badge(els.net, "NET OK", "ok");
+    else badge(els.net, "RECONNECTING", "warn");
+  }
+
+  // right-padded as the desktop's "{lat:>9.4f}", so it doesn't jitter
+  function pad(value, width) { return value.toFixed(4).padStart(width, " "); }
+
+  function pointer(lat, lon) {
+    if (els.coords) els.coords.textContent = "LAT: " + pad(lat, 9) + "  LON: " + pad(lon, 10);
+  }
+
+  var started = false;
+  function start() {
+    if (started) return;
+    started = true;
+    buildToolbar();
+    buildStatus();
+    var source = new EventSource(cfg.base + "/events");
+    source.onopen = function () { linked = true; updateStatus(); };
+    source.onmessage = function (e) {
+      try { handle(JSON.parse(e.data)); } catch (err) { console.error("viewer: bad message", err); }
+    };
+    // EventSource reconnects by itself; the server then starts with a reset
+    source.onerror = function () { linked = false; updateStatus(); };
+  }
+
+  window.StormViewer = { start: start, pointer: pointer };
+  if (window._stormMapReady) start();
+})();

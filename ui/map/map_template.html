@@ -5,7 +5,7 @@
   <title>STORM</title>
   <script src="__STORM_BASE__/static/maplibre-gl.js"></script>
   <link href="__STORM_BASE__/static/maplibre-gl.css" rel="stylesheet"/>
-  <script src="qrc:///qtwebchannel/qwebchannel.js"></script>
+  __STORM_HEAD__
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
     html, body { width: 100%; height: 100%; background: #0A0A0F; overflow: hidden; }
@@ -1967,7 +1967,7 @@
         var src = map.getSource('cwa');
         if (visible && src && !window._cwaDataRequested) {
           window._cwaDataRequested = true;
-          src.setData('storm://app/static/cwa_boundaries.geojson');
+          src.setData('__STORM_BASE__/static/cwa_boundaries.geojson');
         }
         ['cwa-fill','cwa-line','cwa-label'].forEach(function(lid) { if (map.getLayer(lid)) map.setLayoutProperty(lid, 'visibility', v); });
         if (!visible) { var tip = document.getElementById('hazard-tooltip'); if (tip) tip.style.display = 'none'; }
@@ -4025,7 +4025,7 @@
           img.onerror = function() {
             done();
           };
-          img.src = 'storm://app/plots/' + encodeURIComponent(d.id) + '.png?v=' + d.generation;
+          img.src = '__STORM_BASE__/plots/' + encodeURIComponent(d.id) + '.png?v=' + d.generation;
         })(item);
       }
     }
@@ -4909,7 +4909,7 @@
           console.error('[STORM] radar GL texture failed:', name);
           if (req === _radarGL.pending) _radarGLFailed('texture ' + name + ' failed to load');
         };
-        img.src = 'storm://app/radar/gl/' + name + '.png?t=' + token;
+        img.src = '__STORM_BASE__/radar/gl/' + name + '.png?t=' + token;
       });
     };
 

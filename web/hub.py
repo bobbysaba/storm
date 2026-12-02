@@ -1,0 +1,86 @@
+"""What the server tells browsers: map calls, and the latest of each, kept for
+whoever connects next.
+
+A message is one call of a ``storm*`` function in the map page, ``{"fn": name,
+"args": [...]}``, as JSON. Never script text: the page only runs the names it
+allows (web/static/viewer.js), so data from a feed or the broker can't run code.
+"""
+import json
+import queue
+import threading
+
+RESET = json.dumps({"reset": True})
+
+
+class Client:
+    """One browser's queue of messages. Full means it isn't keeping up."""
+
+    def __init__(self, size: int):
+        self.messages: queue.Queue = queue.Queue(maxsize=size)
+        self.dropped = False
+
+
+class Hub:
+    def __init__(self, max_clients: int = 500, queue_size: int = 256):
+        self._lock = threading.Lock()
+        self._clients: set[Client] = set()
+        self._state: dict[str, str] = {}        # key -> the message that sets it
+        self._max_clients = max_clients
+        self._queue_size = queue_size
+
+    @property
+    def client_count(self) -> int:
+        return len(self._clients)
+
+    @staticmethod
+    def message(fn: str, args: list) -> str:
+        return json.dumps({"fn": fn, "args": args}, separators=(",", ":"))
+
+    def publish(self, fn: str, args: list, key: str | None = None) -> None:
+        """Send a call to every browser. With a key, it is also what a browser
+        that connects later is sent for that key, until the key is replaced or
+        dropped."""
+        msg = self.message(fn, args)
+        with self._lock:
+            if key is not None:
+                self._state[key] = msg
+            self._send_locked(msg)
+
+    def status(self, name: str, value: str) -> None:
+        """Tell every browser, now and when it connects, something about the
+        server itself: {name: value}, not a call on the page."""
+        msg = json.dumps({name: value}, separators=(",", ":"))
+        with self._lock:
+            self._state[f"status:{name}"] = msg
+            self._send_locked(msg)
+
+    def drop(self, key: str, fn: str, args: list) -> None:
+        """Forget a key, and send the call that takes it off the map."""
+        with self._lock:
+            if self._state.pop(key, None) is not None:
+                self._send_locked(self.message(fn, args))
+
+    def connect(self) -> Client | None:
+        """A new browser, sent a reset and then the current state; None if the
+        server is full."""
+        with self._lock:
+            if len(self._clients) >= self._max_clients:
+                return None
+            client = Client(self._queue_size + len(self._state) + 1)
+            client.messages.put_nowait(RESET)
+            for msg in self._state.values():
+                client.messages.put_nowait(msg)
+            self._clients.add(client)
+            return client
+
+    def disconnect(self, client: Client) -> None:
+        with self._lock:
+            self._clients.discard(client)
+
+    def _send_locked(self, msg: str) -> None:
+        for client in list(self._clients):
+            try:
+                client.messages.put_nowait(msg)
+            except queue.Full:
+                client.dropped = True
+                self._clients.discard(client)

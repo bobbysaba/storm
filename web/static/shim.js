@@ -1,0 +1,53 @@
+// Stands in for the Qt side of the page's bridge to Python (QWebChannel), so
+// the one map page runs in a browser. The page calls bridge.on_* when the
+// user clicks, drags or moves the map; the viewer is read-only for now, so
+// those do nothing. Every slot of ui/map/bridge.py is listed (a test keeps the
+// two in step), because the page tests for some of them.
+(function () {
+  var NOOP_SLOTS = [
+    "on_map_click",
+      "on_feature_click",
+    "on_annotation_click",
+    "on_annotation_drag_end",
+    "on_drawing_drag_end",
+    "on_storm_cone_drag_end",
+    "on_storm_cone_place_drag_end",
+    "on_private_pin_route",
+    "on_context_menu",
+    "on_track_point_add",
+    "on_track_point_select",
+    "on_track_point_move",
+    "on_storm_cone_click",
+    "on_map_dblclick",
+    "on_drawing_click",
+    "on_radar_station_click",
+    "on_lidar_location_click",
+    "on_js_console",
+    "on_sounding_click",
+    "on_obs_station_click",
+    "on_asos_bbox",
+    "on_asos_box_cancelled",
+    "on_user_drag",
+    "on_satellite_idle",
+    "on_radar_gl_failed",
+    "on_map_pick_for_route"
+  ];
+  var bridge = {};
+  NOOP_SLOTS.forEach(function (name) { bridge[name] = function () {}; });
+
+  // the page is ready: every storm* function is defined and the map is built
+  bridge.on_map_loaded = function () {
+    window._stormMapReady = true;
+    if (window.StormViewer) window.StormViewer.start();
+  };
+  // the pointer's position, for the status pill
+  bridge.on_map_move = function (lat, lon) {
+    if (window.StormViewer) window.StormViewer.pointer(lat, lon);
+  };
+  bridge.on_private_pin_copy = function (text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text);
+  };
+
+  window.qt = { webChannelTransport: {} };
+  window.QWebChannel = function (transport, ready) { ready({ objects: { bridge: bridge } }); };
+})();
