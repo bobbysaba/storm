@@ -15,14 +15,15 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def test_live_fetcher_urls_are_unchanged():
-    from data.fetchers import (hazard_fetcher, radar_fetcher, surface_fetcher, vad_fetcher)
+    from data.fetchers import (radar_fetcher, surface_fetcher, vad_fetcher)
+    from data.hazards import feed as hazard_feed
     assert surface_fetcher.IEM_CURRENTS_URL == "https://mesonet.agron.iastate.edu/api/1/currents.json"
     assert radar_fetcher.THREDDS_CATALOG_ROOT == "https://thredds.ucar.edu/thredds/catalog/nexrad/level3"
     assert radar_fetcher.THREDDS_FILESERVER_ROOT == "https://thredds.ucar.edu/thredds/fileServer"
     assert vad_fetcher.THREDDS_FILE == "https://thredds.ucar.edu/thredds/fileServer/nexrad/level3/NVW"
-    assert hazard_fetcher.WWA_WARNINGS_URL.startswith(
+    assert hazard_feed.WWA_WARNINGS_URL.startswith(
         "https://mapservices.weather.noaa.gov/eventdriven/rest/services/WWA/watch_warn_adv/MapServer/0/query?")
-    assert hazard_fetcher.SPC_MD_URL.startswith(
+    assert hazard_feed.SPC_MD_URL.startswith(
         "https://mapservices.weather.noaa.gov/vector/rest/services/outlooks/spc_mesoscale_discussion/MapServer/0/query?")
 
 

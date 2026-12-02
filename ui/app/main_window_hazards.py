@@ -3,14 +3,15 @@
 import json
 import threading
 from PyQt6.QtCore import QSettings
-from data import endpoints
 from data.fetchers.hazard_fetcher import HazardFetcher
+from data.hazards import discussion
 
 
 class MainWindowHazardsMixin:
 
     def _init_hazards(self):
         self._hazard_fetcher = HazardFetcher(parent=self)
+        self._hazard_feed = self._hazard_fetcher.feed
         self.hazard_controls.spc_day_changed.connect(self._on_spc_day_changed)
         self.hazard_controls.spc_mode_changed.connect(self._on_spc_mode_changed)
         self.hazard_controls.spc_watches_toggled.connect(self._on_spc_watches_toggled)
@@ -44,7 +45,7 @@ class MainWindowHazardsMixin:
         except Exception:
             pass
 
-        self._hazard_fetcher.start()
+        self._hazard_feed.start()
 
     def _on_hazard_error(self, msg: str):
         self._layer_status["hazards"].mark_error(msg)
@@ -97,17 +98,17 @@ class MainWindowHazardsMixin:
     def _on_hazard_fetch_requested(self):
         self.status_msg_label.setText("Refreshing hazards…")
         self._layout_overlays()
-        self._hazard_fetcher.fetch_now()
+        self._hazard_feed.fetch_now()
 
     def _on_nws_filter_changed(self, codes: set[str] | None):
         """Apply user-selected NWS phenom filter (codes: set of uppercase phenom strings).
 
         Also persist selection to QSettings so it survives restarts.
         """
-        if not hasattr(self, "_hazard_fetcher"):
+        if not hasattr(self, "_hazard_feed"):
             return
         # none or empty set => no filter (show all)
-        self._hazard_fetcher.set_nws_filter(codes if codes else None)
+        self._hazard_feed.set_nws_filter(codes if codes else None)
         # persist to settings as comma-separated string (or empty to clear)
         try:
             s = QSettings()
@@ -118,27 +119,27 @@ class MainWindowHazardsMixin:
         except Exception:
             pass
         # re-emit or fetch to update the map immediately.
-        if self._hazard_fetcher.is_nws_fresh():
-            self._hazard_fetcher.emit_cached_nws()
+        if self._hazard_feed.is_nws_fresh():
+            self._hazard_feed.emit_cached_nws()
         else:
-            self._hazard_fetcher.fetch_now()
+            self._hazard_feed.fetch_now()
 
     def _on_spc_mds_toggled(self, enabled: bool):
         self._set_layer_active("spc_mds", enabled)
-        self._hazard_fetcher.set_spc_mds_enabled(enabled)
+        self._hazard_feed.set_spc_mds_enabled(enabled)
         self.map_widget.set_spc_mds_visible(enabled)
         if enabled:
-            if self._hazard_fetcher.is_mds_fresh():
-                self._hazard_fetcher.emit_cached_mds()
+            if self._hazard_feed.is_mds_fresh():
+                self._hazard_feed.emit_cached_mds()
             else:
                 self.status_msg_label.setText("Fetching SPC MDs…")
                 self._layout_overlays()
-                self._hazard_fetcher.fetch_now()
+                self._hazard_feed.fetch_now()
         self._update_hazard_legend()
 
     def _update_hazard_legend(self):
         """Recompute which hazard layers are active and update the pill legend."""
-        if not hasattr(self, "_hazard_fetcher"):
+        if not hasattr(self, "_hazard_feed"):
             # archive mode: derive active layers from hazard_controls button states.
             hc = self.hazard_controls
             active = []
@@ -155,71 +156,23 @@ class MainWindowHazardsMixin:
             hc.update_legend(active, nws_phenoms=self._nws_active_phenoms)
             self._request_layout()
             return
-        fc = self._hazard_fetcher
-        active = []
-        if any(fc._spc_categories.values()):
-            active.append("spc-cat")
-        for k in ("tor", "wind", "hail", "prob", "sig"):
-            if fc._spc_products.get(k):
-                active.append(f"spc-{k}")
-        if fc._spc_watches_enabled:
-            active.append("spc-watches")
-        if fc._spc_mds_enabled:
-            active.append("spc-mds")
-        if fc._nws_enabled:
-            active.append("nws-warnings")
+        active = self._hazard_feed.active_layers()
         self.hazard_controls.update_legend(active, nws_phenoms=self._nws_active_phenoms)
         self._request_layout()
 
     def _on_spc_feature_clicked(self, payload: str):
         """Handle a click on one or more overlapping hazard polygons."""
-        import re as _re
         try:
             raw = json.loads(payload)
         except (json.JSONDecodeError, ValueError):
             return
 
-        # js sends a list of all unique features under the click point.
-        items = raw if isinstance(raw, list) else [raw]
-
-        fetch_targets: list[tuple[str, str, str | None]] = []  # (title, kind, identifier)
-        for data in items:
-            source = data.get("source", "")
-            props = data.get("properties", {})
-
-            # for archive mode, encode the current archive time into identifiers
-            _archive_ts = (
-                self._time_ctrl.current_time.strftime("%Y-%m-%dT%H:%M:%SZ")
-                if self._archive and hasattr(self, "_time_ctrl") else None
-            )
-
-            if source in ("spc-cat", "spc-tor", "spc-wind", "spc-hail", "spc-prob", "spc-sig"):
-                day = int(props.get("spc_day") or getattr(self.hazard_controls, "current_spc_day", lambda: 1)())
-                title = "DAY 4-8 CONVECTIVE OUTLOOK" if day >= 4 else f"DAY {day} CONVECTIVE OUTLOOK"
-                ident = f"{day}|{_archive_ts}" if _archive_ts else str(day)
-                fetch_targets.append((title, "swo", ident))
-            elif source == "spc-mds":
-                name = str(props.get("name", "")).strip()
-                _m = _re.search(r'\d+', name)
-                num = _m.group().zfill(4) if _m else "0000"
-                fetch_targets.append((f"MESOSCALE DISCUSSION {num}", "mcd", num))
-            elif source == "spc-watches":
-                watch_num = str(props.get("watch_num", "")).strip()
-                if not watch_num:
-                    continue
-                event_label = str(props.get("event", "Watch")).upper()
-                # append archive timestamp so text fetch targets the correct date.
-                ident = f"{watch_num}|{_archive_ts}" if _archive_ts else watch_num
-                fetch_targets.append((f"{event_label} {watch_num}", "watch", ident))
-            elif source == "nws-warnings":
-                warning_url = str(props.get("warning_url", "")).strip()
-                if not warning_url:
-                    continue
-                prod_type = str(props.get("prod_type", "Warning")).title()
-                wfo = str(props.get("wfo", "")).strip()
-                title = f"{prod_type} — {wfo}" if wfo else prod_type
-                fetch_targets.append((title, "warning", warning_url))
-
+        # in ARCHIVE the text has to come from the archive time, not now
+        archive_ts = (
+            self._time_ctrl.current_time.strftime("%Y-%m-%dT%H:%M:%SZ")
+            if self._archive and hasattr(self, "_time_ctrl") else None
+        )
+        fetch_targets = discussion.targets(raw, self.hazard_controls.current_spc_day(), archive_ts)
         if not fetch_targets:
             return
 
@@ -235,133 +188,8 @@ class MainWindowHazardsMixin:
             ).start()
 
     def _fetch_outlook_text(self, generation: int, title: str, kind: str, identifier: str | None):
-        """Fetch SPC discussion text in a background thread.
-
-        Sources:
-          SPC Outlooks: IEM Mesonet AFOS API (PIL: SWODY1/SWODY2/SWODY3/SWOD48)
-          MDs:           SPC direct .txt URL    (https://www.spc.noaa.gov/products/md/md{nnnn}.txt)
-
-        IEM rejects the SPCMCD{nnnn} PIL as too long, so MDs are fetched
-        directly from SPC's own text product archive instead.
-        """
-        from urllib.request import Request, urlopen
-
-        HEADERS = {
-            "User-Agent": "STORM/1.0 (contact: support)",
-            "Accept": "application/geo+json, application/ld+json, application/json, text/plain",
-        }
-
-        def _fetch(url: str) -> str:
-            import time as _time
-            last_exc = None
-            for attempt in range(3):
-                if attempt:
-                    _time.sleep(0.8)
-                try:
-                    req = Request(url, headers=HEADERS)
-                    with urlopen(req, timeout=15) as resp:
-                        raw = resp.read().decode("utf-8", errors="replace")
-                    return raw.strip("\x01\x02\x03\r\n").strip()
-                except Exception as _e:
-                    last_exc = _e
-            raise last_exc
-
-        try:
-            if kind == "swo":
-                day = 1
-                archive_identifier = None
-                if identifier:
-                    parts = str(identifier).split("|", 1)
-                    try:
-                        day = int(parts[0])
-                    except (TypeError, ValueError):
-                        day = 1
-                    archive_identifier = parts[1] if len(parts) > 1 else None
-                pil = "SWOD48" if day >= 4 else f"SWODY{max(1, min(3, day))}"
-                # archive_identifier is an ISO archive timestamp in archive mode.
-                if archive_identifier:
-                    from datetime import datetime as _dt2, timedelta as _td2
-                    ts = _dt2.strptime(archive_identifier, "%Y-%m-%dT%H:%M:%SZ")
-                    # iem AFOS ignores after/before in ISO format; sdate/edate (date-only)
-                    sdate = ts.strftime("%Y-%m-%d")
-                    edate = (ts + _td2(days=1)).strftime("%Y-%m-%d")
-                    url = (
-                        f"{endpoints.IEM_AFOS}"
-                        f"?pil={pil}&limit=1&fmt=text&sdate={sdate}&edate={edate}"
-                    )
-                else:
-                    url = f"{endpoints.IEM_AFOS}?pil={pil}&limit=1&fmt=text"
-                text = _fetch(url)
-            elif kind == "mcd":
-                url = endpoints.spc_md_text(identifier)
-                text = _fetch(url)
-            elif kind == "watch":
-                # identifier is "NNNN" in live mode or "NNNN|ISO_TS" in archive mode.
-                watch_num = identifier
-                archive_ts = None
-                if identifier and "|" in identifier:
-                    watch_num, archive_ts = identifier.split("|", 1)
-                sel_digit = str(int(watch_num) % 10)
-                if archive_ts:
-                    from datetime import datetime as _dt2, timedelta as _td2
-                    ts = _dt2.strptime(archive_ts, "%Y-%m-%dT%H:%M:%SZ")
-                    sdate = (ts - _td2(days=1)).strftime("%Y-%m-%d")
-                    edate = (ts + _td2(days=1)).strftime("%Y-%m-%d")
-                    url = (
-                        f"{endpoints.IEM_AFOS}"
-                        f"?pil=SEL{sel_digit}&limit=1&fmt=text&sdate={sdate}&edate={edate}"
-                    )
-                else:
-                    url = f"{endpoints.IEM_AFOS}?pil=SEL{sel_digit}&limit=1&fmt=text"
-                text = _fetch(url)
-            elif kind == "warning":
-                if not identifier:
-                    text = "(No warning URL available)"
-                elif self._archive:
-                    # archive mode: identifier is the IEM VTEC viewer URL with query params:
-                    from urllib.parse import urlparse as _urlparse, parse_qs as _parse_qs
-                    import json as _json
-                    _p = _urlparse(identifier)
-                    _q = _parse_qs(_p.query)
-                    year     = (_q.get("year",         [None])[0])
-                    wfo      = (_q.get("wfo",           [None])[0])
-                    phenom   = (_q.get("phenomena",     [None])[0])
-                    sig      = (_q.get("significance",  [None])[0])
-                    etn_raw  = (_q.get("eventid",       [None])[0])
-                    if year and wfo and phenom and sig and etn_raw:
-                        etn_int = int(etn_raw.lstrip("0") or "0")
-                        api_url = (
-                            f"{endpoints.IEM_VTEC_EVENT}"
-                            f"?wfo={wfo}&year={year}&phenomena={phenom}"
-                            f"&significance={sig}&etn={etn_int}"
-                        )
-                        raw = _fetch(api_url)
-                        data = _json.loads(raw)
-                        if data.get("event_exists"):
-                            text = (data.get("report") or {}).get("text", "") or "(No text in archive)"
-                        else:
-                            text = "(Warning event not found in IEM archive)"
-                    else:
-                        text = "(Could not parse VTEC parameters from warning URL)"
-                else:
-                    import json as _json
-                    raw = _fetch(identifier)
-                    try:
-                        raw_json = _json.loads(raw)
-                        wp = raw_json.get("properties", {})
-                        headline = wp.get("headline", "")
-                        description = wp.get("description", "")
-                        instruction = wp.get("instruction", "")
-                        text = "\n\n".join(x for x in [headline, description, instruction] if x)
-                    except _json.JSONDecodeError:
-                        text = "(Warning text unavailable)"
-            else:
-                text = ""
-            if not text:
-                text = "(No discussion text found)"
-        except Exception as exc:
-            text = f"Failed to load discussion:\n{exc}"
-
+        """Runs in a background thread; the text reaches the panel by signal."""
+        text = discussion.fetch_text(kind, identifier, archive=self._archive)
         self._panel_text_ready.emit(generation, title, text)
 
     def _on_panel_text_ready(self, generation: int, title: str, text: str):
@@ -369,7 +197,7 @@ class MainWindowHazardsMixin:
             self.outlook_panel.show_text(title, text)
 
     def _on_spc_day_changed(self, day: int):
-        self._hazard_fetcher.set_spc_day(day)
+        self._hazard_feed.set_spc_day(day)
 
     def _on_spc_mode_changed(self, mode: str):
         self._set_layer_active("spc_outlook", mode == "outlook")
@@ -380,12 +208,12 @@ class MainWindowHazardsMixin:
         self._set_layer_active("spc_sig",     mode == "sig")
         outlook_on = mode == "outlook"
         for key in ("MRGL", "SLGHT", "ENH", "MDT", "HIGH"):
-            self._hazard_fetcher.set_spc_category_enabled(key, outlook_on)
+            self._hazard_feed.set_spc_category_enabled(key, outlook_on)
             self.map_widget.set_spc_category_visible(key, outlook_on)
 
         for key in ("tor", "wind", "hail", "prob", "sig"):
             on = mode == key
-            self._hazard_fetcher.set_spc_product_enabled(key, on)
+            self._hazard_feed.set_spc_product_enabled(key, on)
             self.map_widget.set_spc_product_visible(key, on)
 
         if mode:
@@ -397,46 +225,46 @@ class MainWindowHazardsMixin:
             _fetch_label = f"Fetching {_spc_labels.get(mode, 'SPC')}…"
             needs_refresh = False
             if mode == "outlook":
-                needs_refresh = not self._hazard_fetcher.spc_category_cached()
+                needs_refresh = not self._hazard_feed.spc_category_cached()
             elif mode in ("tor", "wind", "hail", "prob", "sig"):
-                needs_refresh = not self._hazard_fetcher.spc_product_cached(mode)
+                needs_refresh = not self._hazard_feed.spc_product_cached(mode)
             if needs_refresh:
-                self._hazard_fetcher.force_spc_refresh()
+                self._hazard_feed.force_spc_refresh()
                 self.status_msg_label.setText(_fetch_label)
                 self._layout_overlays()
-                self._hazard_fetcher.fetch_now()
-            elif self._hazard_fetcher.is_spc_fresh():
-                self._hazard_fetcher.emit_cached_spc()
+                self._hazard_feed.fetch_now()
+            elif self._hazard_feed.is_spc_fresh():
+                self._hazard_feed.emit_cached_spc()
             else:
                 self.status_msg_label.setText(_fetch_label)
                 self._layout_overlays()
-                self._hazard_fetcher.fetch_now()
+                self._hazard_feed.fetch_now()
         self._update_hazard_legend()
 
     def _on_spc_watches_toggled(self, enabled: bool):
         self._set_layer_active("spc_watches", enabled)
-        self._hazard_fetcher.set_spc_watches_enabled(enabled)
+        self._hazard_feed.set_spc_watches_enabled(enabled)
         self.map_widget.set_spc_watches_visible(enabled)
         if enabled:
-            if self._hazard_fetcher.is_watches_fresh():
-                self._hazard_fetcher.emit_cached_watches()
+            if self._hazard_feed.is_watches_fresh():
+                self._hazard_feed.emit_cached_watches()
             else:
                 self.status_msg_label.setText("Fetching SPC watches…")
                 self._layout_overlays()
-                self._hazard_fetcher.fetch_now()
+                self._hazard_feed.fetch_now()
         self._update_hazard_legend()
 
     def _on_nws_warnings_toggled(self, enabled: bool):
         self._set_layer_active("nws_warnings", enabled)
-        self._hazard_fetcher.set_nws_enabled(enabled)
+        self._hazard_feed.set_nws_enabled(enabled)
         self.map_widget.set_nws_warnings_visible(enabled)
         if enabled:
-            if self._hazard_fetcher.is_nws_fresh():
-                self._hazard_fetcher.emit_cached_nws()
+            if self._hazard_feed.is_nws_fresh():
+                self._hazard_feed.emit_cached_nws()
             else:
                 self.status_msg_label.setText("Fetching NWS warnings…")
                 self._layout_overlays()
-                self._hazard_fetcher.fetch_now()
+                self._hazard_feed.fetch_now()
         self._update_hazard_legend()
 
     def _on_cwa_toggled(self, enabled: bool):

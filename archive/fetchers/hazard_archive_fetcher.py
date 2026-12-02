@@ -10,7 +10,7 @@ from archive.fetchers import spc_shapefiles
 from core import package_sources
 from core.qt_signals import emit_alive
 from data import endpoints
-from data.fetchers.hazard_fetcher import (
+from data.hazards.feed import (
     _spc_cat_key,
     _spc_prob_label,
     _nws_color_for_phenom,
