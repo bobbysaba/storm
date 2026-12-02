@@ -27,7 +27,6 @@ class MainWindowHazardsMixin:
         self._hazard_fetcher.spc_watches_received.connect(self._on_spc_watches_received)
         self._hazard_fetcher.spc_mds_received.connect(self._on_spc_mds_received)
         self._hazard_fetcher.fetch_error.connect(self._on_hazard_error)
-        self._hazard_fetcher.connectivity_changed.connect(self._on_hazard_connectivity)
 
         self.map_widget.feature_clicked.connect(self._on_spc_feature_clicked)
 
@@ -49,10 +48,6 @@ class MainWindowHazardsMixin:
 
     def _on_hazard_error(self, msg: str):
         self._layer_status["hazards"].mark_error(msg)
-
-    def _on_hazard_connectivity(self, online: bool):
-        self.hazard_indicator.setVisible(not online)
-        self._layout_overlays()
 
     def _on_spc_received(
         self,

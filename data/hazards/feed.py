@@ -104,12 +104,12 @@ def _spc_prob_label(props: dict[str, Any]) -> str | None:
     lbl2 = (props.get("label2") or props.get("LABEL2") or props.get("Label2"))
     if lbl2:
         s2 = str(lbl2).strip().upper()
-        if s2 in ("SIGN", "CIG1", "CIG2", "CIG3"):
+        if s2 in _SIG_LABELS:
             return s2
     lbl_raw = props.get("LABEL") or props.get("label") or props.get("Label")
     if lbl_raw:
         s = str(lbl_raw).strip().upper()
-        if s in ("SIGN", "CIG1", "CIG2", "CIG3"):
+        if s in _SIG_LABELS:
             return s
     dn = props.get("dn")
     if dn is None:
@@ -149,8 +149,12 @@ def _label_significant(props: dict) -> None:
     props["LABEL"] = _spc_prob_label(props) or "SIGN"
 
 
+# significant area (legacy), and SPC's conditional intensity groups
+_SIG_LABELS = ("SIGN", "CIG1", "CIG2", "CIG3")
+
+
 def _is_sig(feat: dict) -> bool:
-    return (feat.get("properties") or {}).get("LABEL") == "SIGN"
+    return (feat.get("properties") or {}).get("LABEL") in _SIG_LABELS
 
 
 def _sig_features(fc_str: str) -> list:
@@ -229,15 +233,16 @@ class HazardFeed:
         self._nws_cache: str | None = None
         self._nws_cache_time: float = 0.0
 
-        # per-URL SHA-256 hashes for change detection — skip map push when unchanged
+        # per-use-and-URL SHA-256 hashes for change detection — skip map push when unchanged
         self._response_hashes: dict[str, str] = {}
 
-        # etag conditional-request support — store server ETag per URL
+        # etag conditional-request support — store server ETag per use and URL
         self._etags: dict[str, str] = {}
 
         # connectivity tracking — go offline after 2 consecutive failed poll cycles
         self._consecutive_failures = 0
         self._is_offline = False
+        self._reached_server = False    # any reply this cycle, 304s included
 
 
     def set_spc_category_enabled(self, key: str, enabled: bool):
@@ -409,6 +414,7 @@ class HazardFeed:
             need_mds     = self._spc_mds_enabled
             need_nws     = self._nws_enabled
 
+            self._reached_server = False
             with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
                 spc_f     = pool.submit(self._fetch_spc)            if spc_due      else None
                 mds_f     = pool.submit(self._fetch_spc_mds)        if need_mds     else None
@@ -421,11 +427,9 @@ class HazardFeed:
                         ("watches", watches_f), ("nws", nws_f),
                     ] if f is not None
                 ]
-                any_success = False
                 for label, f in futures:
                     try:
                         f.result(timeout=REQUEST_TIMEOUT_SECONDS + 5)
-                        any_success = True
                     except concurrent.futures.TimeoutError:
                         log.warning("Hazard fetch timed out for %s", label)
                         self.fetch_error.emit(f"Hazard fetch timed out ({label})")
@@ -434,7 +438,8 @@ class HazardFeed:
                         self.fetch_error.emit(f"Hazard fetch failed ({label}): {exc}")
 
                 if futures:
-                    if any_success:
+                    # each fetch reports its own errors, so a result isn't a success
+                    if self._reached_server:
                         self._record_success()
                     else:
                         self._record_failure()
@@ -444,21 +449,23 @@ class HazardFeed:
             self.fetch_error.emit(f"Hazard fetch failed: {exc}")
 
 
-    def _get_raw(self, url: str) -> tuple[bytes, bool]:
+    def _get_raw(self, url: str, use: str = "") -> tuple[bytes, bool]:
         """Fetch URL with gzip + ETag conditional-request support.
 
         Returns (bytes, changed).  changed=False means the response is
         byte-for-byte identical to the previous fetch (HTTP 304 from the server
         or a local SHA-256 match); callers must skip parsing, as bytes are
-        empty after a 304.
+        empty after a 304.  Callers that share a URL pass their own ``use``, so
+        one's fetch doesn't make the data look unchanged to the other.
         """
+        key = f"{use} {url}"
         headers = {
             "User-Agent": "STORM/1.0 (contact: support)",
             "Accept": "application/geo+json, application/json",
             "Accept-Encoding": "gzip",
         }
-        if url in self._etags:
-            headers["If-None-Match"] = self._etags[url]
+        if key in self._etags:
+            headers["If-None-Match"] = self._etags[key]
 
         req = Request(url, headers=headers)
         try:
@@ -468,17 +475,19 @@ class HazardFeed:
                     raw = gzip.decompress(raw)
                 new_etag = resp.headers.get("ETag")
                 if new_etag:
-                    self._etags[url] = new_etag
+                    self._etags[key] = new_etag
         except HTTPError as exc:
             if exc.code == 304:
+                self._reached_server = True
                 # server confirms nothing changed — callers skip parsing, so no bytes needed.
                 return b"", False
             raise
 
+        self._reached_server = True
         h = hashlib.sha256(raw).hexdigest()
-        changed = self._response_hashes.get(url) != h
+        changed = self._response_hashes.get(key) != h
         if changed:
-            self._response_hashes[url] = h
+            self._response_hashes[key] = h
         return raw, changed
 
 
@@ -556,7 +565,7 @@ class HazardFeed:
     def _spc_features(self, layer_id: int, day: int, product: str, label) -> list | None:
         """The layer's features tagged with day and product, or None if it hasn't
         changed. ``label(props)`` adds to the properties; False drops the feature."""
-        raw, changed = self._get_raw(_spc_layer_url(layer_id))
+        raw, changed = self._get_raw(_spc_layer_url(layer_id), use=product)
         if not changed:
             return None
         feats = []
@@ -596,7 +605,7 @@ class HazardFeed:
                     fcs[key] = _fc_json(feats)
                     any_changed = True
 
-            # significant layer: merge into the same product as LABEL="SIGN"
+            # significant layer: merge into the same product
             sig_layer_id = layers.get("sig" if key == "prob" else f"{key}_sig")
             if sig_layer_id is None:
                 continue

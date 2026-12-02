@@ -60,10 +60,6 @@ class MainWindowStatusMixin:
         self.clock_label = QLabel("--:--:-- UTC")
         self.clock_label.setProperty("pillRole", "clock")
 
-        # keep hazard_indicator as a hidden member so existing callers don't break
-        self.hazard_indicator = QLabel("● DATA OFFLINE")
-        self.hazard_indicator.setVisible(False)
-
         if self._archive:
             self._init_archive_status()
         else:

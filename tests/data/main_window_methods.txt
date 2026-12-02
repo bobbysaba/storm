@@ -149,7 +149,6 @@ _on_drawing_click
 _on_drawing_clicked
 _on_drawing_drag_end
 _on_escape_pressed
-_on_hazard_connectivity
 _on_hazard_data_received
 _on_hazard_error
 _on_hazard_fetch_requested

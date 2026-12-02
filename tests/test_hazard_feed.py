@@ -5,7 +5,7 @@ import sys
 from email.message import Message
 from pathlib import Path
 from unittest import mock
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 
 import pytest
 
@@ -127,3 +127,68 @@ def test_a_deleted_fetcher_is_ignored():
     feed = fetcher.feed
     sip.delete(fetcher)
     feed.fetch_error.emit("late")
+
+
+def _serve(pages):
+    """urlopen answering with the features of the query's layer, by layer id."""
+    def opened(req, timeout):
+        labels = pages[int(req.full_url.split("/query")[0].rsplit("/", 1)[1])]
+        return _Resp(json.dumps({"features": [
+            {"type": "Feature", "geometry": None, "properties": {"LABEL": x}} for x in labels]}).encode())
+    return mock.patch.object(hf, "urlopen", side_effect=opened)
+
+
+def _labels(feed, key):
+    fc = feed._spc_cache_by_day[feed._spc_day][hf.SPC_KEYS.index(key)]
+    return [f["properties"]["LABEL"] for f in json.loads(fc)["features"]]
+
+
+@pytest.mark.parametrize("first, second", [("prob", "sig"), ("sig", "prob")])
+def test_day_3_prob_and_sig_share_a_layer(first, second):
+    f = hf.HazardFeed()
+    f.set_spc_day(3)
+    with _serve({19: ["15"], 18: ["SIGN"]}):
+        f.set_spc_product_enabled(first, True)
+        f._fetch_spc()
+        f.set_spc_product_enabled(first, False)
+        f.set_spc_product_enabled(second, True)
+        f._fetch_spc()
+    assert _labels(f, "prob") == ["15", "SIGN"]
+    assert _labels(f, "sig") == ["SIGN"]
+
+
+@pytest.mark.parametrize("sig", ["SIGN", "CIG1", "CIG2", "CIG3"])
+def test_significant_area_survives_new_probabilities(sig):
+    f = hf.HazardFeed()
+    f.set_spc_product_enabled("wind", True)
+    for prob in ("15", "30"):
+        with _serve({7: [prob], 6: [sig]}):
+            f._fetch_spc()
+        assert _labels(f, "wind") == [prob, sig]
+
+
+def test_new_significant_area_replaces_the_old():
+    f = hf.HazardFeed()
+    f.set_spc_product_enabled("wind", True)
+    for sig in ("CIG1", "CIG2"):
+        with _serve({7: ["15"], 6: [sig]}):
+            f._fetch_spc()
+    assert _labels(f, "wind") == ["15", "CIG2"]
+
+
+def test_offline_after_two_failed_cycles_and_back():
+    f = hf.HazardFeed()
+    got = []
+    f.connectivity_changed.connect(got.append)
+    f.set_nws_enabled(True)
+    f.set_spc_mds_enabled(True)
+    with mock.patch.object(hf, "urlopen", side_effect=URLError("down")):
+        f._fetch_cycle()
+        assert got == []
+        f._fetch_cycle()
+        f._fetch_cycle()
+    assert got == [False]
+    not_modified = HTTPError("u", 304, "Not Modified", Message(), None)
+    with mock.patch.object(hf, "urlopen", side_effect=not_modified):
+        f._fetch_cycle()
+    assert got == [False, True]
