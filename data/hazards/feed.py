@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import concurrent.futures
+import contextlib
 import gzip
 import hashlib
 import json
@@ -26,19 +27,6 @@ SPC_CACHE_TTL         = 900   # in-memory cache TTL (aligned with outlook poll i
 # arrive as e.g. -89.58000000034633 and roughly double every payload.
 _SPC_WX_BASE = endpoints.NWS_SPC_OUTLOOK_LAYERS
 _SPC_QUERY_SUFFIX = "where=1%3D1&outFields=*&returnGeometry=true&f=geojson&outSR=4326&geometryPrecision=4"
-SPC_URLS = {
-    "cat":  f"{_SPC_WX_BASE}/1/query?{_SPC_QUERY_SUFFIX}",
-    "tor":  f"{_SPC_WX_BASE}/3/query?{_SPC_QUERY_SUFFIX}",
-    "hail": f"{_SPC_WX_BASE}/5/query?{_SPC_QUERY_SUFFIX}",
-    "wind": f"{_SPC_WX_BASE}/7/query?{_SPC_QUERY_SUFFIX}",
-}
-
-SPC_SIG_URLS = {
-    "tor":  f"{_SPC_WX_BASE}/2/query?{_SPC_QUERY_SUFFIX}",
-    "hail": f"{_SPC_WX_BASE}/4/query?{_SPC_QUERY_SUFFIX}",
-    "wind": f"{_SPC_WX_BASE}/6/query?{_SPC_QUERY_SUFFIX}",
-}
-
 SPC_DAY_LAYER_IDS: dict[int, dict[str, int]] = {
     1: {"cat": 1, "tor": 3, "hail": 5, "wind": 7, "tor_sig": 2, "hail_sig": 4, "wind_sig": 6},
     2: {"cat": 9, "tor": 11, "hail": 13, "wind": 15, "tor_sig": 10, "hail_sig": 12, "wind_sig": 14},
@@ -55,15 +43,13 @@ def _spc_layer_url(layer_id: int) -> str:
     return f"{_SPC_WX_BASE}/{layer_id}/query?{_SPC_QUERY_SUFFIX}"
 
 
+# order of an SPC payload
+SPC_KEYS = ("cat", "wind", "hail", "tor", "prob", "sig")
+
+
 def _empty_spc_payload() -> tuple[str, str, str, str, str, str]:
-    return (
-        _EMPTY_FC_STR,
-        _EMPTY_FC_STR,
-        _EMPTY_FC_STR,
-        _EMPTY_FC_STR,
-        _EMPTY_FC_STR,
-        _EMPTY_FC_STR,
-    )
+    return (_EMPTY_FC_STR,) * len(SPC_KEYS)
+
 
 SPC_MD_URL = (
     f"{endpoints.NWS_SPC_MD_LAYERS}/0/query"
@@ -146,6 +132,43 @@ def _spc_prob_label(props: dict[str, Any]) -> str | None:
 
 def _fc_has_features(fc_str: str) -> bool:
     return bool(fc_str and fc_str != _EMPTY_FC_STR)
+
+
+def _label_category(props: dict) -> bool:
+    props["cat"] = _spc_cat_key(props)
+    return bool(props["cat"])
+
+
+def _label_probability(props: dict) -> None:
+    label = _spc_prob_label(props)
+    if label is not None:
+        props["LABEL"] = label
+
+
+def _label_significant(props: dict) -> None:
+    props["LABEL"] = _spc_prob_label(props) or "SIGN"
+
+
+def _is_sig(feat: dict) -> bool:
+    return (feat.get("properties") or {}).get("LABEL") == "SIGN"
+
+
+def _sig_features(fc_str: str) -> list:
+    return [f for f in json.loads(fc_str)["features"] if _is_sig(f)]
+
+
+def _with_sig(fc_str: str, sig_feats: list) -> str:
+    """The FeatureCollection with its significant area replaced."""
+    return _fc_json([f for f in json.loads(fc_str)["features"] if not _is_sig(f)] + sig_feats)
+
+
+def _filter_phenoms(feats: list, allowed: set[str]) -> list:
+    return [f for f in feats if str((f.get("properties") or {}).get("phenom", "")).upper() in allowed]
+
+
+def _phenoms(feats: list) -> set[str]:
+    found = {str((f.get("properties") or {}).get("phenom") or "").upper() for f in feats}
+    return found - {""}
 
 
 class HazardFeed:
@@ -291,26 +314,14 @@ class HazardFeed:
         cached = self._spc_cache_by_day.get(self._spc_day)
         if not cached:
             return False
-        cat_str, _, _, _, _, _ = cached
-        return _fc_has_features(cat_str)
+        return _fc_has_features(cached[0])
 
     def spc_product_cached(self, key: str) -> bool:
         cached = self._spc_cache_by_day.get(self._spc_day)
         if not cached:
             return False
-        _, wind_str, hail_str, tor_str, prob_str, sig_str = cached
         k = key.strip().lower()
-        if k == "wind":
-            return _fc_has_features(wind_str)
-        if k == "hail":
-            return _fc_has_features(hail_str)
-        if k == "tor":
-            return _fc_has_features(tor_str)
-        if k == "prob":
-            return _fc_has_features(prob_str)
-        if k == "sig":
-            return _fc_has_features(sig_str)
-        return False
+        return k in SPC_KEYS[1:] and _fc_has_features(cached[SPC_KEYS.index(k)])
 
     def force_spc_refresh(self):
         self._spc_last_poll_by_day[self._spc_day] = 0
@@ -327,15 +338,10 @@ class HazardFeed:
         if self._nws_cache is None:
             return
         # _nws_cache always stores raw (unfiltered) data; apply filter at emit time.
-        _filt = getattr(self, "_nws_filter", None)
-        if _filt:
+        if self._nws_filter:
             try:
-                data = json.loads(self._nws_cache)
-                feats = [
-                    f for f in (data.get("features") or [])
-                    if str((f.get("properties") or {}).get("phenom", "")).upper() in _filt
-                ]
-                self.nws_received.emit(_fc_json(feats))
+                feats = json.loads(self._nws_cache).get("features") or []
+                self.nws_received.emit(_fc_json(_filter_phenoms(feats, self._nws_filter)))
                 return
             except Exception:
                 pass
@@ -509,11 +515,7 @@ class HazardFeed:
             self._nws_cache = _fc_json(active)
             self._nws_cache_time = now
             # emit updated raw phenoms
-            raw_phenoms = {
-                str((f.get("properties") or {}).get("phenom", "")).upper()
-                for f in active if (f.get("properties") or {}).get("phenom")
-            }
-            self.nws_raw_phenoms_received.emit(raw_phenoms)
+            self.nws_raw_phenoms_received.emit(_phenoms(active))
             # emit with phenom filter applied
             self.emit_cached_nws()
         except Exception as exc:
@@ -542,199 +544,84 @@ class HazardFeed:
             log.warning("_filter_expired failed for %s: %s", cache_attr, exc)
 
 
+    @contextlib.contextmanager
+    def _reporting(self, what: str):
+        """Report a recoverable failure fetching ``what``, and carry on."""
+        try:
+            yield
+        except (HTTPError, URLError, TimeoutError, json.JSONDecodeError) as exc:
+            log.warning("%s fetch failed: %s", what, exc)
+            self.fetch_error.emit(f"{what} fetch failed: {exc}")
+
+    def _spc_features(self, layer_id: int, day: int, product: str, label) -> list | None:
+        """The layer's features tagged with day and product, or None if it hasn't
+        changed. ``label(props)`` adds to the properties; False drops the feature."""
+        raw, changed = self._get_raw(_spc_layer_url(layer_id))
+        if not changed:
+            return None
+        feats = []
+        for f in json.loads(raw.decode("utf-8", errors="replace")).get("features", []):
+            props = dict(f.get("properties") or {})
+            if label(props) is False:
+                continue
+            props["spc_day"] = day
+            props["spc_product"] = product
+            feats.append({"type": "Feature", "geometry": f.get("geometry"), "properties": props})
+        return feats
+
     def _fetch_spc(self):
         now = time.time()
         day = self._spc_day
         layers = SPC_DAY_LAYER_IDS.get(day, SPC_DAY_LAYER_IDS[1])
         self._spc_last_poll_by_day[day] = now  # mark polled immediately — prevents retry spam on failure
 
-        # seed from existing cache strings; non-enabled products keep their cached value.
-        cat_str, wind_str, hail_str, tor_str, prob_str, sig_str = self._spc_cache_by_day.get(
-            day,
-            _empty_spc_payload(),
-        )
+        # products that aren't enabled keep their cached strings
+        before = dict(zip(SPC_KEYS, self._spc_cache_by_day.get(day, _empty_spc_payload())))
+        fcs = dict(before)
         any_changed = False
 
-        prev_prob_strings = {
-            "wind": wind_str,
-            "hail": hail_str,
-            "tor": tor_str,
-            "prob": prob_str,
-        }
-
-        # categorical outlook
         if any(self._spc_categories.values()) and "cat" in layers:
-            try:
-                raw, changed = self._get_raw(_spc_layer_url(layers["cat"]))
-                if changed:
-                    data = json.loads(raw.decode("utf-8", errors="replace"))
-                    feats = []
-                    for f in data.get("features", []):
-                        props = dict(f.get("properties") or {})
-                        cat = _spc_cat_key(props)
-                        if not cat:
-                            continue
-                        props["cat"] = cat
-                        props["spc_day"] = day
-                        props["spc_product"] = "outlook"
-                        feats.append({
-                            "type": "Feature",
-                            "geometry": f.get("geometry"),
-                            "properties": props,
-                        })
-                    cat_str = _fc_json(feats)
+            with self._reporting("SPC categorical"):
+                feats = self._spc_features(layers["cat"], day, "outlook", _label_category)
+                if feats is not None:
+                    fcs["cat"] = _fc_json(feats)
                     any_changed = True
-            except (HTTPError, URLError, TimeoutError, json.JSONDecodeError) as exc:
-                log.warning("SPC categorical fetch failed: %s", exc)
-                self.fetch_error.emit(f"SPC categorical fetch failed: {exc}")
 
-        # probability products — only enabled ones; disabled keep their cached string
         for key in ("wind", "hail", "tor", "prob"):
             if not self._spc_products.get(key, False) or key not in layers:
                 continue
-            try:
-                raw, changed = self._get_raw(_spc_layer_url(layers[key]))
-                if changed:
-                    data = json.loads(raw.decode("utf-8", errors="replace"))
-                    feats = []
-                    for f in data.get("features", []):
-                        props = dict(f.get("properties") or {})
-                        label = _spc_prob_label(props)
-                        if label is not None:
-                            props["LABEL"] = label
-                        props["spc_day"] = day
-                        props["spc_product"] = key
-                        feats.append({
-                            "type": "Feature",
-                            "geometry": f.get("geometry"),
-                            "properties": props,
-                        })
-                    s = _fc_json(feats)
-                    if key == "wind":
-                        wind_str = s
-                    elif key == "hail":
-                        hail_str = s
-                    elif key == "tor":
-                        tor_str = s
-                    else:
-                        prob_str = s
+            with self._reporting(f"SPC {key}"):
+                feats = self._spc_features(layers[key], day, key, _label_probability)
+                if feats is not None:
+                    fcs[key] = _fc_json(feats)
                     any_changed = True
-            except (HTTPError, URLError, TimeoutError, json.JSONDecodeError) as exc:
-                log.warning("SPC %s fetch failed: %s", key, exc)
-                self.fetch_error.emit(f"SPC {key} fetch failed: {exc}")
 
             # significant layer: merge into the same product as LABEL="SIGN"
-            sig_key = f"{key}_sig"
-            sig_layer_id = layers.get(sig_key)
-            if key == "prob" and sig_layer_id is None:
-                sig_layer_id = layers.get("sig")
-            if self._spc_products.get(key, False) and sig_layer_id is not None:
-                try:
-                    raw, changed = self._get_raw(_spc_layer_url(sig_layer_id))
-                    if changed:
-                        data = json.loads(raw.decode("utf-8", errors="replace"))
-                        sig_feats = []
-                        for f in data.get("features", []):
-                            props = dict(f.get("properties") or {})
-                            props["LABEL"] = _spc_prob_label(props) or "SIGN"
-                            props["spc_day"] = day
-                            props["spc_product"] = key
-                            sig_feats.append({
-                                "type": "Feature",
-                                "geometry": f.get("geometry"),
-                                "properties": props,
-                            })
-
-                        current_str = (
-                            wind_str if key == "wind"
-                            else hail_str if key == "hail"
-                            else tor_str if key == "tor"
-                            else prob_str
-                        )
-                        base = json.loads(current_str or _EMPTY_FC_STR)
-                        base_feats = list(base.get("features") or [])
-                        # replace any existing SIGN features to avoid duplicates or stale sig areas.
-                        base_feats = [
-                            bf for bf in base_feats
-                            if (bf.get("properties") or {}).get("LABEL") != "SIGN"
-                        ]
-                        base_feats.extend(sig_feats)
-                        merged = _fc_json(base_feats)
-                        if key == "wind":
-                            wind_str = merged
-                        elif key == "hail":
-                            hail_str = merged
-                        elif key == "tor":
-                            tor_str = merged
-                        else:
-                            prob_str = merged
-                        any_changed = True
-                    elif prev_prob_strings[key] != (
-                        wind_str if key == "wind"
-                        else hail_str if key == "hail"
-                        else tor_str if key == "tor"
-                        else prob_str
-                    ):
-                        base = json.loads(
-                            (
-                                wind_str if key == "wind"
-                                else hail_str if key == "hail"
-                                else tor_str if key == "tor"
-                                else prob_str
-                            )
-                            or _EMPTY_FC_STR
-                        )
-                        prev_base = json.loads(prev_prob_strings[key] or _EMPTY_FC_STR)
-                        sig_feats = [
-                            bf for bf in (prev_base.get("features") or [])
-                            if (bf.get("properties") or {}).get("LABEL") == "SIGN"
-                        ]
-                        if sig_feats:
-                            base_feats = [
-                                bf for bf in (base.get("features") or [])
-                                if (bf.get("properties") or {}).get("LABEL") != "SIGN"
-                            ]
-                            base_feats.extend(sig_feats)
-                            merged = _fc_json(base_feats)
-                            if key == "wind":
-                                wind_str = merged
-                            elif key == "hail":
-                                hail_str = merged
-                            elif key == "tor":
-                                tor_str = merged
-                            else:
-                                prob_str = merged
-                except (HTTPError, URLError, TimeoutError, json.JSONDecodeError) as exc:
-                    log.warning("SPC %s significant fetch failed: %s", key, exc)
-                    self.fetch_error.emit(f"SPC {key} significant fetch failed: {exc}")
+            sig_layer_id = layers.get("sig" if key == "prob" else f"{key}_sig")
+            if sig_layer_id is None:
+                continue
+            with self._reporting(f"SPC {key} significant"):
+                sig_feats = self._spc_features(sig_layer_id, day, key, _label_significant)
+                if sig_feats is not None:
+                    fcs[key] = _with_sig(fcs[key], sig_feats)
+                    any_changed = True
+                elif fcs[key] != before[key]:
+                    # new probabilities, same significant area: carry it over
+                    sig_feats = _sig_features(before[key])
+                    if sig_feats:
+                        fcs[key] = _with_sig(fcs[key], sig_feats)
 
         if self._spc_products.get("sig", False) and "sig" in layers:
-            try:
-                raw, changed = self._get_raw(_spc_layer_url(layers["sig"]))
-                if changed:
-                    data = json.loads(raw.decode("utf-8", errors="replace"))
-                    sig_feats = []
-                    for f in data.get("features", []):
-                        props = dict(f.get("properties") or {})
-                        props["LABEL"] = _spc_prob_label(props) or "SIGN"
-                        props["spc_day"] = day
-                        props["spc_product"] = "sig"
-                        sig_feats.append({
-                            "type": "Feature",
-                            "geometry": f.get("geometry"),
-                            "properties": props,
-                        })
-                    sig_str = _fc_json(sig_feats)
+            with self._reporting("SPC significant"):
+                feats = self._spc_features(layers["sig"], day, "sig", _label_significant)
+                if feats is not None:
+                    fcs["sig"] = _fc_json(feats)
                     any_changed = True
-            except (HTTPError, URLError, TimeoutError, json.JSONDecodeError) as exc:
-                log.warning("SPC day %s significant fetch failed: %s", day, exc)
-                self.fetch_error.emit(f"SPC significant fetch failed: {exc}")
 
-        # always update cache (preserves cached strings for non-enabled products)
-        self._spc_cache_by_day[day] = (cat_str, wind_str, hail_str, tor_str, prob_str, sig_str)
+        self._spc_cache_by_day[day] = tuple(fcs[k] for k in SPC_KEYS)
         self._spc_cache_time_by_day[day] = now
         if any_changed:
-            self.spc_received.emit(cat_str, wind_str, hail_str, tor_str, prob_str, sig_str)
+            self.spc_received.emit(*self._spc_cache_by_day[day])
 
     def _fetch_nws_warnings(self):
         """Fetch active NWS warnings from the NOAA WWA MapServer (Layer 0).
@@ -771,22 +658,8 @@ class HazardFeed:
         self._nws_cache      = raw_str
         self._nws_cache_time = now
         # emit raw phenoms for legend button tracking (always unfiltered)
-        raw_phenoms = {
-            str((f.get("properties") or {}).get("phenom", "")).upper()
-            for f in feats
-            if (f.get("properties") or {}).get("phenom")
-        }
-        self.nws_raw_phenoms_received.emit(raw_phenoms)
-        # apply filter at emit time (not at cache time)
-        _filt = getattr(self, "_nws_filter", None)
-        if _filt:
-            emit_feats = [
-                f for f in feats
-                if str((f.get("properties") or {}).get("phenom", "")).upper() in _filt
-            ]
-            self.nws_received.emit(_fc_json(emit_feats))
-        else:
-            self.nws_received.emit(raw_str)
+        self.nws_raw_phenoms_received.emit(_phenoms(feats))
+        self.emit_cached_nws()
 
     def _fetch_spc_watches(self):
         """Fetch active SPC tornado/severe-thunderstorm watch polygons from the

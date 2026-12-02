@@ -15,8 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 @pytest.mark.parametrize("url", [
-    hf.SPC_URLS["cat"],
-    hf.SPC_SIG_URLS["tor"],
+    hf._spc_layer_url(1),
     hf._spc_layer_url(19),
     hf.SPC_MD_URL,
     hf.WWA_WARNINGS_URL,
