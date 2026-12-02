@@ -5,9 +5,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
-## Unreleased
+## [3.1.0] - 2026-12-01
+ARCHIVE radar is drawn on the GPU, sharp at every zoom for a fraction of the memory, and Level-2 volumes are read with STORM's own lean reader; ARCHIVE starts about three times faster; trails follow the vehicle selection.
 
 ### Added
+- ARCHIVE observation trails follow the VEHICLES panel selection: with one or more vehicles selected (click their names), only they have trails; with none selected, every vehicle does, as before.
 - `[archive] vehicle_icons`: vehicle ID patterns (`"probe*" = "mesonet"`) to icon types, for vehicles whose data doesn't name an icon. ARCHIVE vehicles known only from logger files (FOFS) were all drawn as cars. The NSSL profile maps its FOFS vehicles (`probe*` and `mg*` mesonet, `dltruck` lidar, `hailcam`, `farfield` and `windsonde*` balloon; `noxp_scout` stays a car); a `storm.toml` copied from it earlier needs the line.
 - A `balloon` vehicle icon, on the map and in VEHICLE mode's icon picker. The headless publisher accepts `icon_type = "balloon"`.
 
@@ -16,9 +18,16 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - `storm.toml` problems no longer cost the whole file. Each table stands alone: one with an invalid value keeps its defaults (a bad `[units]` no longer drops the broker), and a bad `[[sources]]`, `[[auth]]`, `[providers.<name>]` or named `[obs_columns]` layout is left out on its own. Every problem is listed in one startup window and the log, not only the first, and the window now shows under the diagnostic profiles that turn MQTT off too.
 - An unknown table (a misspelled `[unit]`, which was silently ignored) or key is skipped with a suggestion: "unknown key pasword (did you mean password?)". The headless publisher's `--check` gives the same suggestions.
 - `archive/recorder.py` logs `storm.toml` problems and records with the rest of the file, instead of exiting.
+- ARCHIVE radar opens Level-2 volumes with its own reader (`archive/fetchers/level2_reader.py`) instead of MetPy. It decompresses only as far as the tilts asked for and keeps the raw gate codes, converting just the drawn sweep: a kept volume is 15-95 MB where MetPy's whole parse was 465-840 MB, and the first frame comes sooner. Legacy (Message 1) volumes still go to MetPy.
+- ARCHIVE radar is drawn on the GPU (WebGL) from the scan's gate values, so it is sharp at every zoom, while playing as well as paused, and costs a few MB instead of a 4096 px image made in Python on every pause (about 300 MB at its peak). Colors and gate placement match the old drawing: gates are placed on the WGS84 ellipsoid to within 0.1 m. Safe and lite modes, `--no-gpu-radar`, and a map that can't start WebGL (STORM switches on its own) keep the image drawing and its sharp render on pause. Live radar still draws with WebGL only with `--gpu-radar`.
+- ARCHIVE starts up faster (about 30 s to about 10 s for 2026-05-17 on NSSL's THREDDS). The one-second vehicle tracks download alongside the recorded MQTT history instead of after it. The radar station is picked from the first track that comes in, not once every track has loaded. A history file whose server goes quiet for 8 s counts as failed, where it used to be 20 s: THREDDS stops partway through some files and never finishes them.
 
 ### Fixed
 - Turn-by-turn routing failed: openrouteservice shut down `api.openrouteservice.org` (it answers 410 Gone). Routing now uses `api.heigit.org/openrouteservice`, where existing keys work unchanged.
+- ARCHIVE one-second vehicle tracks from NSSL's FOFS files are retried when THREDDS stalls partway through a file. The retry only covered the request itself, so a stall dropped the vehicle ("The read operation timed out").
+- An ARCHIVE radar station picked before the recorded vehicles finished loading was replaced by the automatic pick once they did.
+- ARCHIVE observation trails stayed on the map for vehicles hidden by a drawer's VEHICLES switch.
+- Hovering an ARCHIVE observation trail along a road showed the road name on top of the trail's readout. The road name is now the readout's last line.
 - An `[archive] vehicle_obs` URL root whose `[[auth]]` key isn't set is skipped (and logged), as `[archive] history` roots already were, instead of being asked without its key.
 
 ## [3.0.0] - 2026-11-22
