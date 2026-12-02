@@ -12,8 +12,10 @@ web/run_demo.sh                    # the same on a broker of its own and the dem
 ```
 
 `web/run_demo.sh` needs `mosquitto`. To look at a server's viewer from your own
-computer without opening a port, tunnel to it:
-`ssh -L 8765:127.0.0.1:8765 you@server`, then open http://127.0.0.1:8765.
+computer without opening a port, tunnel to it with the same port on both ends:
+`ssh -L 8765:127.0.0.1:8765 you@server`, then open http://127.0.0.1:8765. The
+page links to its assets at the address the server was given (`--public-url`,
+by default `http://HOST:PORT`), so a tunnel on another port loads a blank map.
 
 Behind a proxy that adds a path, say where browsers reach it:
 `python -m web --public-url https://example.org/demo/storm`. Requests may come

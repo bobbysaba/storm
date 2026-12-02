@@ -26,6 +26,9 @@ def main() -> None:
     ap.add_argument("--max-clients", type=int, default=500)
     args = ap.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    if not args.public_url and args.host in ("", "0.0.0.0", "::"):
+        ap.error("--public-url is needed when listening on all interfaces: "
+                 "the page links to its assets at the address browsers use")
     public_url = args.public_url or f"http://{args.host}:{args.port}"
 
     hub = Hub(max_clients=args.max_clients)

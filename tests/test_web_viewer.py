@@ -318,3 +318,9 @@ def test_the_viewer_runs_without_qt():
             "from web.server import build_page\n"
             "assert b'viewer.js' in build_page('http://x')\n")
     subprocess.run([sys.executable, "-c", code], cwd=ROOT, check=True)
+
+
+def test_listening_on_all_interfaces_needs_a_public_url():
+    done = subprocess.run([sys.executable, "-m", "web", "--host", "0.0.0.0"], cwd=ROOT,
+                          capture_output=True, text=True, timeout=60)
+    assert done.returncode == 2 and "--public-url is needed" in done.stderr
