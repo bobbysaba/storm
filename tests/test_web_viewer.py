@@ -433,7 +433,7 @@ def test_shared_items_are_sent_as_the_desktop_draws_them():
     board.on_annotation(a, NOW)
     board.on_drawing(d, NOW)
     board.on_cone(c, NOW)
-    got = dict(_calls(_drain(hub.connect()))[1:])
+    got = dict(c for c in _calls(_drain(hub.connect()))[1:] if isinstance(c, tuple))
     assert got["stormAddAnnotation"] == [a.id, 35.0, -97.0, "flooded", "low water"]
     assert got["stormAddDrawing"][0] == d.id and json.loads(got["stormAddDrawing"][1]) == d.to_dict()
     assert got["stormAddStormCone"][0] == "c1" and got["stormAddStormCone"][2:] == [35.0, -97.0]
@@ -479,6 +479,25 @@ def test_items_from_the_broker_reach_the_board():
     client = BrokerClient()
     board.listen(AnnotationSync(client, True), DrawingSync(client, True), StormConeSync(client, True))
     client.message_received.emit(f"storm/annotations/{a.id}", json.dumps(a.to_dict()).encode())
-    assert [f for f, _ in _calls(_drain(hub.connect()))[1:]] == ["stormAddAnnotation"]
+    assert [c[0] for c in _calls(_drain(hub.connect()))[1:] if isinstance(c, tuple)] == ["stormAddAnnotation"]
     client.message_received.emit(f"storm/annotations/{a.id}", b"")
     assert _calls(_drain(hub.connect())) == [{"reset": True}]
+
+
+def _info(messages):
+    return {m["item"]["kind"]: m["item"] for m in map(json.loads, messages) if "item" in m}
+
+
+def test_a_click_is_told_what_the_desktops_dialog_shows():
+    hub, board, a, d, c = _item_board()
+    board.on_annotation(a, NOW)
+    board.on_drawing(d, NOW)
+    board.on_cone(c, NOW)
+    got = _info(_drain(hub.connect()))
+    assert (got["annotation"]["title"], got["annotation"]["fields"]) == ("Flooded Road", [["Note", "low water"]])
+    assert got["annotation"]["place"] == "LAT 35.0000   LON -97.0000"
+    assert (got["drawing"]["title"], got["drawing"]["fields"]) == ("Dryline", [])      # a front has no title
+    assert got["cone"]["fields"] == [["Speed", "25 kts"], ["Heading", "240°"]]
+    board.remove("annotation", a.id)
+    assert "annotation" not in _info(_drain(hub.connect()))
+

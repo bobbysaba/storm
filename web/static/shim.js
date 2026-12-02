@@ -12,12 +12,12 @@
     "on_drawing_drag_end",
     "on_storm_cone_drag_end",
     "on_storm_cone_place_drag_end",
+    "on_storm_cone_click",
     "on_private_pin_route",
     "on_context_menu",
     "on_track_point_add",
     "on_track_point_select",
     "on_track_point_move",
-    "on_storm_cone_click",
     "on_map_dblclick",
     "on_drawing_click",
     "on_radar_station_click",
@@ -34,6 +34,14 @@
   ];
   var bridge = {};
   NOOP_SLOTS.forEach(function (name) { bridge[name] = function () {}; });
+
+  // a click on a shared item shows its details
+  [["on_annotation_click", "annotation"], ["on_drawing_click", "drawing"],
+   ["on_storm_cone_click", "cone"]].forEach(function (slot) {
+    bridge[slot[0]] = function (id) {
+      if (window.StormViewer) window.StormViewer.item(slot[1], id);
+    };
+  });
 
   // the page is ready: every storm* function is defined and the map is built
   bridge.on_map_loaded = function () {

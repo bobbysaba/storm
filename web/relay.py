@@ -6,6 +6,8 @@ import threading
 from datetime import datetime, timedelta, timezone
 
 from core import live_vehicles, units
+from core.annotation import ANNOTATION_TYPE_MAP
+from core.drawing import DRAWING_TYPE_MAP, FRONT_TYPE_KEYS
 from core.live_vehicles import LiveVehicles
 from core.vehicle_history import VehicleHistoryStore
 from network.expiry import seconds_until_reset
@@ -142,6 +144,26 @@ ITEM_CALLS = {
 CONE_LIFE = timedelta(hours=1)          # as on the desktop
 
 
+# what a click on a shared item shows: what its dialog on the desktop does
+def _annotation_details(a) -> dict:
+    meta = ANNOTATION_TYPE_MAP.get(a.type_key, {"symbol": "?", "label": str(a.type_key), "color": P.ACCENT})
+    return {"symbol": meta["symbol"], "color": meta["color"], "title": meta["label"],
+            "place": f"LAT {float(a.lat):.4f}   LON {float(a.lon):.4f}",
+            "fields": [["Note", str(a.label or "") or "--"]]}
+
+
+def _drawing_details(d) -> dict:
+    meta = DRAWING_TYPE_MAP.get(d.drawing_type, {"label": str(d.drawing_type), "color": P.ACCENT})
+    fields = [] if d.drawing_type in FRONT_TYPE_KEYS else [["Title", str(d.title or "") or "--"]]
+    return {"symbol": "", "color": meta["color"], "title": meta["label"], "fields": fields}
+
+
+def _cone_details(c) -> dict:
+    return {"symbol": "⟶", "color": P.ACCENT, "title": "Storm Motion Cone",
+            "hint": "Heading is the direction the storm is coming from.",
+            "fields": [["Speed", f"{float(c.speed_kts):.0f} kts"], ["Heading", f"{int(c.heading)}°"]]}
+
+
 class ItemBoard:
     """The team's annotations, drawings and storm cones, read only.
 
@@ -170,10 +192,10 @@ class ItemBoard:
             self.remove("annotation", a.id)
             return
         self._add("annotation", a.id, [a.id, float(a.lat), float(a.lon), str(a.type_key), str(a.label or "")],
-                  self._next_reset(now))
+                  _annotation_details(a), self._next_reset(now))
 
     def on_drawing(self, d, now: datetime | None = None) -> None:
-        self._add("drawing", d.id, [d.id, json.dumps(d.to_dict())], self._next_reset(now))
+        self._add("drawing", d.id, [d.id, json.dumps(d.to_dict())], _drawing_details(d), self._next_reset(now))
 
     def on_cone(self, c, now: datetime | None = None) -> None:
         made = c.created_at if c.created_at.tzinfo else c.created_at.replace(tzinfo=timezone.utc)
@@ -181,7 +203,7 @@ class ItemBoard:
             self.remove("cone", c.id)
             return
         self._add("cone", c.id, [c.id, json.dumps(c.build_geojson()), float(c.lat), float(c.lon)],
-                  made + CONE_LIFE)
+                  _cone_details(c), made + CONE_LIFE)
 
     def tick(self, now: datetime | None = None) -> None:
         now = now or datetime.now(timezone.utc)
@@ -197,11 +219,13 @@ class ItemBoard:
         now = now or datetime.now(timezone.utc)
         return now + timedelta(seconds=seconds_until_reset(self._reset_hour, now))
 
-    def _add(self, kind: str, item_id: str, args: list, until: datetime) -> None:
+    def _add(self, kind: str, item_id: str, args: list, details: dict, until: datetime) -> None:
         with self._lock:
             self._expires[kind, item_id] = until
             self._hub.publish(ITEM_CALLS[kind][0], args, key=f"{kind}:{item_id}")
+            self._hub.status("item", {"kind": kind, "id": item_id, **details}, key=f"info:{kind}:{item_id}")
 
     def _remove_locked(self, kind: str, item_id: str) -> None:
         self._expires.pop((kind, item_id), None)
+        self._hub.forget(f"info:{kind}:{item_id}")
         self._hub.drop(f"{kind}:{item_id}", ITEM_CALLS[kind][1], [item_id])

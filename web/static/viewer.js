@@ -27,12 +27,16 @@
     stormAddDrawing: "stormRemoveDrawing",
     stormAddStormCone: "stormRemoveStormCone"
   };
+  var KINDS = { stormRemoveAnnotation: "annotation", stormRemoveDrawing: "drawing",
+                stormRemoveStormCone: "cone" };
 
   var EMPTY_LAYERS = { stormSetSpcGeoJSON: 6, stormSetNwsWarningsGeoJSON: 1,
                        stormSetSpcWatchesGeoJSON: 1, stormSetSpcMdsGeoJSON: 1 };
   var vehicles = {};        // on the map, by id
   var details = {};         // what the panel shows for each
   var items = {};           // shared items on the map: [removing call, id]
+  var info = {};            // what a click on each shared item shows
+  var opened = "";          // the one on screen: "kind id"
   var selected = [];        // ids, in the order they were picked
   var panelOpen = false;
   var broker = "";          // "ok", "offline" or "none", from the server
@@ -53,6 +57,8 @@
     // one deleted while we weren't listening won't be sent again: clear them all
     Object.keys(items).forEach(function (k) { call(items[k][0], [items[k][1]]); });
     items = {};
+    info = {};
+    closeItem();
     Object.keys(EMPTY_LAYERS).forEach(function (fn) {
       var args = [];
       for (var i = 0; i < EMPTY_LAYERS[fn]; i++) args.push(EMPTY);
@@ -67,9 +73,20 @@
     if (msg.reset) { reset(); return; }
     if (typeof msg.broker === "string") { broker = msg.broker; updateStatus(); return; }
     if (msg.vehicle) { details[msg.vehicle.id] = msg.vehicle; updateVehicles(); return; }
+    if (msg.item) {
+      var key = msg.item.kind + " " + msg.item.id;
+      info[key] = msg.item;
+      if (key === opened) fillItem(msg.item);
+      return;
+    }
     if (ALLOWED.indexOf(msg.fn) < 0 || !Array.isArray(msg.args)) return;
     if (ITEMS[msg.fn]) items[ITEMS[msg.fn] + " " + msg.args[0]] = [ITEMS[msg.fn], msg.args[0]];
     delete items[msg.fn + " " + msg.args[0]];
+    if (KINDS[msg.fn]) {
+      var gone = KINDS[msg.fn] + " " + msg.args[0];
+      delete info[gone];
+      if (gone === opened) closeItem();
+    }
     if (msg.fn === "stormAddVehicle") vehicles[msg.args[0]] = true;
     if (msg.fn === "stormRemoveVehicle") {
       delete vehicles[msg.args[0]];
@@ -364,6 +381,60 @@
     updateVehicles();
   }
 
+  // --- a shared item's details, as the desktop's dialog, read only -------------
+  function fillItem(item) {
+    var box = els.item;
+    box.textContent = "";
+    var head = el("div", "sv-item-head");
+    if (item.symbol) {
+      var symbol = el("span", "sv-symbol", item.symbol);
+      symbol.style.color = item.color;
+      head.appendChild(symbol);
+    }
+    var title = el("h2", "", item.title);
+    title.id = "sv-item-title";
+    if (!item.symbol) title.style.color = item.color;
+    head.appendChild(title);
+    box.appendChild(head);
+    if (item.place) box.appendChild(el("div", "sv-place", item.place));
+    if (item.hint) box.appendChild(el("div", "sv-hint", item.hint));
+    if (item.fields.length) {
+      var list = el("dl");
+      item.fields.forEach(function (f) { list.append(el("dt", "", f[0]), el("dd", "", f[1])); });
+      box.appendChild(list);
+    }
+    var close = button("Close", closeItem, "sv-close");
+    close.autofocus = true;
+    box.appendChild(close);
+  }
+
+  function showItem(kind, id) {
+    var item = info[kind + " " + id];
+    if (!item || !els.item) return;
+    opened = kind + " " + id;
+    fillItem(item);
+    if (!els.item.open) els.item.showModal();
+  }
+
+  function closeItem() {
+    opened = "";
+    if (els.item && els.item.open) els.item.close();
+  }
+
+  function buildItem() {
+    els.item = el("dialog");
+    els.item.id = "sv-item";
+    els.item.setAttribute("aria-labelledby", "sv-item-title");
+    // Esc closes it too; a click on the dimmed map around it does the same
+    els.item.addEventListener("close", function () { if (!els.item.open) opened = ""; });
+    els.item.addEventListener("click", function (e) {
+      var r = els.item.getBoundingClientRect();
+      if (e.target === els.item && (e.clientX < r.left || e.clientX > r.right ||
+                                    e.clientY < r.top || e.clientY > r.bottom)) closeItem();
+    });
+    document.body.appendChild(els.item);
+  }
+
   // --- status pill, bottom left, as the desktop's in VIEWER ------------------
   function line(parts) {
     var row = el("div", "sv-line");
@@ -432,6 +503,7 @@
     started = true;
     buildToolbar();
     buildStatus();
+    buildItem();
     var source = new EventSource(cfg.base + "/events");
     source.onopen = function () { linked = true; updateStatus(); };
     source.onmessage = function (e) {
@@ -441,6 +513,6 @@
     source.onerror = function () { linked = false; updateStatus(); };
   }
 
-  window.StormViewer = { start: start, pointer: pointer };
+  window.StormViewer = { start: start, pointer: pointer, item: showItem };
   if (window._stormMapReady) start();
 })();

@@ -3,7 +3,7 @@
 A server that runs STORM's headless core and shows what it learns on the same
 map page the desktop window uses (`ui/map/map_template.html`). Read-only so
 far: the SPC outlooks, watches, MDs and NWS warnings, the team's vehicles, and
-its annotations, drawings and storm cones.
+its annotations, drawings and storm cones (click one for its details).
 It is the start of the hosted demo, and of a browser version of STORM.
 
 ```bash

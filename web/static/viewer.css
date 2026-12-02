@@ -198,6 +198,52 @@
 #sv-status .off { color: $text_disabled; }
 #sv-status .mode_viewer { color: $mode_viewer; }
 
+/* a shared item's details, as the desktop's dialog */
+#sv-item {
+  margin: auto;                 /* the map page resets margins, which un-centres it */
+  box-sizing: border-box;
+  width: 320px;
+  max-width: calc(100vw - 32px);
+  max-height: calc(100vh - 32px);
+  padding: 20px;
+  background: $bg_base;
+  border: 1px solid $border;
+  border-radius: 12px;
+  font-family: "Segoe UI", "Helvetica Neue", sans-serif;
+  font-size: 11px;
+  color: $text;
+  overflow-wrap: anywhere;
+}
+#sv-item[open] { display: flex; flex-direction: column; gap: 12px; }
+#sv-item::backdrop { background: $bg_base@0.45; }
+.sv-item-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  background: $bg_elevated;
+  border-radius: 8px;
+}
+.sv-symbol { font-size: 24px; line-height: 1; }
+#sv-item h2 { margin: 0; font-size: 14px; font-weight: 700; }
+.sv-place { white-space: pre-wrap; font-size: 10px; color: $text_muted; }
+.sv-hint { font-size: 10px; color: $text_muted; }
+#sv-item dl { display: grid; grid-template-columns: auto 1fr; gap: 8px 12px; margin: 0; }
+#sv-item dt { color: $text_muted; }
+#sv-item dd { margin: 0; white-space: pre-wrap; }
+#sv-item .sv-close {
+  align-self: flex-end;
+  padding: 5px 14px;
+  background: $bg_elevated;
+  border: 1px solid $border;
+  border-radius: 6px;
+  color: $text;
+  font: inherit;
+  cursor: pointer;
+}
+#sv-item .sv-close:hover { border-color: $border_strong; background: $bg_hover; }
+#sv-item .sv-close:focus-visible { outline: 2px solid $accent; outline-offset: 1px; }
+
 @media (prefers-reduced-motion: reduce) { #sv-hazards { transition: none; } }
 
 /* a phone: clear of the map's attribution, zoom and legend buttons */
