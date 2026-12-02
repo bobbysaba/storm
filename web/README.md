@@ -1,0 +1,44 @@
+# STORM in a browser
+
+A server that runs STORM's headless core and shows what it learns on the same
+map page the desktop window uses (`ui/map/map_template.html`). Read-only so
+far: the SPC outlooks, watches, MDs and NWS warnings, and the team's vehicles.
+It is the start of the hosted demo, and of a browser version of STORM.
+
+```bash
+conda activate storm
+python -m web                      # http://127.0.0.1:8765, vehicles from [mqtt] in storm.toml
+web/run_demo.sh                    # the same on a broker of its own and the demo's made-up team
+```
+
+`web/run_demo.sh` needs `mosquitto`. To look at a server's viewer from your own
+computer without opening a port, tunnel to it:
+`ssh -L 8765:127.0.0.1:8765 you@server`, then open http://127.0.0.1:8765.
+
+Behind a proxy that adds a path, say where browsers reach it:
+`python -m web --public-url https://example.org/demo/storm`. Requests may come
+with that path or without it.
+
+## How it works
+
+- `hub.py` holds the latest of each map call and the queue of each connected
+  browser. A browser that connects (or reconnects) is sent a reset and then the
+  current picture.
+- `relay.py` feeds it: the hazard feed (`data/hazards/feed.py`) and the
+  vehicles (`network/broker.py`, `core/live_vehicles.py`). The server fetches
+  every hazard layer once, whoever is looking; which layers a visitor sees is
+  their own choice, made in the page.
+- `server.py` serves the page, its assets and `/events`, a stream of
+  server-sent events. A thread per browser; it needs only the standard library.
+- `static/viewer.js` runs the server's calls on the page and has the toolbar.
+  `static/shim.js` stands in for the Qt bridge the page expects.
+
+A message is `{"fn": "stormAddVehicle", "args": [...]}`, never script text, and
+the page runs only the names in `viewer.js`'s allow list. Don't pass a browser's
+input into a fetch or a file path on the server.
+
+## What isn't here yet
+
+Radar, satellite, surface observations, annotations and the other shared items,
+the hazard legend and discussion text, station plots, the loop and ARCHIVE.
+MONITOR first; the order is in the pull request that added this.

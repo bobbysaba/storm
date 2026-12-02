@@ -1,0 +1,34 @@
+#sv-bar {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  z-index: 5;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  max-width: calc(100vw - 80px);
+  padding: 6px 8px;
+  background: rgba(15, 15, 26, 0.92);
+  border: 1px solid #2A3045;
+  border-radius: 6px;
+  font: 12px/1.2 "Segoe UI", system-ui, sans-serif;
+  color: #E8EAF0;
+}
+#sv-bar .sv-group { display: flex; gap: 4px; align-items: center; }
+#sv-bar .sv-group + .sv-group { padding-left: 8px; border-left: 1px solid #2A3045; }
+#sv-bar .sv-label { color: #808A9F; margin-right: 2px; }
+#sv-bar button {
+  font: inherit;
+  color: #C8D0DE;
+  background: #1E2433;
+  border: 1px solid #2A3045;
+  border-radius: 4px;
+  padding: 4px 9px;
+  cursor: pointer;
+}
+#sv-bar button:hover { background: #252D42; }
+#sv-bar button.on { color: #EFF3FF; background: #0D1A2E; border-color: #00CFFF; }
+#sv-bar .sv-status { padding-left: 8px; border-left: 1px solid #2A3045; color: #808A9F; }
+#sv-bar .sv-status.ok { color: #39D98A; }
+#sv-bar .sv-status.warn { color: #FFB020; }
