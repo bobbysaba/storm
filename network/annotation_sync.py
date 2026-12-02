@@ -1,5 +1,4 @@
-from PyQt6.QtCore import pyqtSignal
-
+from core.events import Event
 from core.annotation import Annotation
 from network import topics
 from network.item_sync import ItemSync
@@ -11,11 +10,10 @@ class AnnotationSync(ItemSync):
     CATEGORY = topics.ANNOTATIONS
     ITEM = Annotation
 
-    # emitted when a remote annotation arrives (create or update)
-    annotation_received = pyqtSignal(object)   # Annotation instance
-
-    # emitted when a remote delete arrives
-    annotation_deleted = pyqtSignal(str, str)   # annotation_id, deleted_at (ISO or "")
+    def __init__(self, mqtt_client, read_only: bool = False):
+        self.annotation_received = Event()   # Annotation instance
+        self.annotation_deleted = Event()   # annotation_id, deleted_at (ISO or "")
+        super().__init__(mqtt_client, read_only)
 
     def _received(self, item):
         self.annotation_received.emit(item)

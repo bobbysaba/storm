@@ -8,7 +8,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ## [Unreleased]
 
 ### Added
-- A read-only browser viewer, `python -m web`: the team's vehicles, with a vehicle panel and details, and the SPC outlooks, watches, MDs and NWS warnings on STORM's map in a web browser. See `web/README.md`.
+- A read-only browser viewer, `python -m web`: the team's vehicles, with a vehicle panel and details, its annotations, drawings and storm cones (click one for its details), and the SPC outlooks, watches, MDs and NWS warnings on STORM's map in a web browser. See `web/README.md`.
 
 ### Fixed
 - The Day 3 significant outlook no longer comes up empty after viewing the probability outlook.

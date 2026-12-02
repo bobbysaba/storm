@@ -1,5 +1,4 @@
-from PyQt6.QtCore import pyqtSignal
-
+from core.events import Event
 from core.drawing import DrawingAnnotation
 from network import topics
 from network.item_sync import ItemSync
@@ -11,8 +10,10 @@ class DrawingSync(ItemSync):
     CATEGORY = topics.DRAWINGS
     ITEM = DrawingAnnotation
 
-    drawing_received = pyqtSignal(object)   # DrawingAnnotation instance
-    drawing_deleted  = pyqtSignal(str)       # drawing_id
+    def __init__(self, mqtt_client, read_only: bool = False):
+        self.drawing_received = Event()   # DrawingAnnotation instance
+        self.drawing_deleted = Event()   # drawing_id
+        super().__init__(mqtt_client, read_only)
 
     def _received(self, item):
         self.drawing_received.emit(item)

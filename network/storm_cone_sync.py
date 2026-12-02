@@ -1,5 +1,4 @@
-from PyQt6.QtCore import pyqtSignal
-
+from core.events import Event
 from core.storm_cone import StormCone
 from network import topics
 from network.item_sync import ItemSync
@@ -11,11 +10,10 @@ class StormConeSync(ItemSync):
     CATEGORY = topics.CONES
     ITEM = StormCone
 
-    # emitted when a remote cone arrives (create or update)
-    cone_received = pyqtSignal(object)   # StormCone instance
-
-    # emitted when a remote delete arrives
-    cone_deleted = pyqtSignal(str)        # cone_id
+    def __init__(self, mqtt_client, read_only: bool = False):
+        self.cone_received = Event()   # StormCone instance
+        self.cone_deleted = Event()   # cone_id
+        super().__init__(mqtt_client, read_only)
 
     def _expiry(self) -> int:
         return 3600   # cones expire after an hour, not at the daily reset

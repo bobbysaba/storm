@@ -7,10 +7,13 @@ import threading
 
 import settings
 from data.hazards.feed import HazardFeed
+from network.annotation_sync import AnnotationSync
 from network.broker import BrokerClient
+from network.drawing_sync import DrawingSync
+from network.storm_cone_sync import StormConeSync
 from network.vehicle_sync import VehicleSync
 from web.hub import Hub
-from web.relay import VehicleBoard, relay_broker, relay_hazards
+from web.relay import ItemBoard, VehicleBoard, relay_broker, relay_hazards
 from web.server import make_server
 
 log = logging.getLogger("web")
@@ -42,6 +45,9 @@ def main() -> None:
                           topic_root=broker.topic_root, daily_reset_utc=broker.daily_reset_utc)
     sync = VehicleSync(client)
     sync.vehicle_received.connect(board.on_obs)
+    items = ItemBoard(hub, broker.daily_reset_utc)
+    items.listen(AnnotationSync(client, read_only=True), DrawingSync(client, read_only=True),
+                 StormConeSync(client, read_only=True))
     relay_broker(client, hub, broker.configured)
     client.connected.connect(lambda: log.info("broker connected"))
     client.connect_failed.connect(lambda why: log.warning("broker: %s", why))
@@ -55,6 +61,7 @@ def main() -> None:
     def tick():
         while not stop.wait(TICK_S):
             board.tick()
+            items.tick()
     threading.Thread(target=tick, daemon=True).start()
 
     server = make_server(hub, args.host, args.port, public_url)

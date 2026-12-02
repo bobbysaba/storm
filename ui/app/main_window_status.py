@@ -13,7 +13,7 @@ from ui.theme import set_pill_status
 from data.endpoints import DOCS_URL
 from data.update_checker import UpdateWorker
 from network.mqtt_client import MQTTClient
-from network.storm_cone_sync import StormConeSync
+from network.qt_item_sync import QtStormConeSync
 from network.scan_sector_sync import ScanSectorSync
 from network.vehicle_sync import VehicleSync
 from ui.app.main_window_util import _NetChecker
@@ -303,7 +303,7 @@ class MainWindowStatusMixin:
 
         self._vehicle_sync = VehicleSync(self._mqtt_client)
         self._vehicle_sync.vehicle_received.connect(self._on_remote_vehicle_obs)
-        self._storm_cone_sync = StormConeSync(self._mqtt_client, read_only=self._viewer, parent=self)
+        self._storm_cone_sync = QtStormConeSync(self._mqtt_client, read_only=self._viewer, parent=self)
         self._scan_sector_sync = ScanSectorSync(self._mqtt_client, read_only=self._viewer)
         self._scan_sector_sync.scan_received.connect(self._recv_remote_scan_sector)
 
