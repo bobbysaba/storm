@@ -46,13 +46,18 @@ class Hub:
                 self._state[key] = msg
             self._send_locked(msg)
 
-    def status(self, name: str, value: str) -> None:
-        """Tell every browser, now and when it connects, something about the
-        server itself: {name: value}, not a call on the page."""
+    def status(self, name: str, value, key: str | None = None) -> None:
+        """Tell every browser, now and when it connects, something that isn't a
+        call on the page: {name: value}. The latest for a key replaces it."""
         msg = json.dumps({name: value}, separators=(",", ":"))
         with self._lock:
-            self._state[f"status:{name}"] = msg
+            self._state[key or f"status:{name}"] = msg
             self._send_locked(msg)
+
+    def forget(self, key: str) -> None:
+        """Stop sending a key to browsers that connect from now on."""
+        with self._lock:
+            self._state.pop(key, None)
 
     def drop(self, key: str, fn: str, args: list) -> None:
         """Forget a key, and send the call that takes it off the map."""

@@ -93,6 +93,76 @@
 .sv-legend .sv-kind:hover { background: $white@0.06; }
 .sv-legend .sv-kind.on { background: $white@0.12; font-weight: 600; }
 
+.sv-group { width: 1px; margin: 4px -2.5px; background: $divider; }
+
+/* vehicle panel and details */
+#sv-vehicles, #sv-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px;
+  min-width: min(340px, 100%);
+  max-height: 40vh;
+  overflow: auto;
+  border-color: $border_soft@0.6;
+  color: $text_secondary;
+}
+#sv-vehicles[hidden], #sv-detail[hidden], .sv-empty[hidden] { display: none; }
+#sv-vehicles { background: $bg_menu@0.98; }
+#sv-detail { background: $bg_menu_2@0.98; margin-top: 2px; font-size: 13px; }
+.sv-head { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+.sv-title { font-size: 11px; font-weight: 700; letter-spacing: 0.8px; color: $text; }
+#sv-vehicles .sv-title { letter-spacing: 1.3px; color: $info; }
+.sv-total {
+  padding: 1px 8px;
+  border-radius: 8px;
+  background: $info@0.16;
+  color: $info;
+  font-size: 11px;
+  font-weight: 700;
+}
+.sv-empty {
+  padding: 6px 0;
+  text-align: center;
+  color: $text_disabled;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.5px;
+}
+.sv-columns { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 14px; }
+.sv-column { display: flex; flex-direction: column; width: 180px; }
+.sv-type { padding: 0 0 4px 4px; color: $text_muted; font-size: 11px; font-weight: 700; }
+#sv-top .sv-vehicle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 29px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid $border_3;
+  color: $text_secondary;
+  font-size: 11px;
+  text-align: left;
+}
+#sv-top .sv-vehicle.on { background: $info@0.08; }
+.sv-vehicle .sv-name { min-width: 51px; overflow: hidden; text-overflow: ellipsis; }
+.sv-vehicle:hover .sv-name { color: $info; }
+.sv-mid { color: $text_muted; }
+.sv-dot { width: 12px; font-size: 12px; }
+.sv-name { color: $text; font-weight: 600; }
+.sv-value { color: $text; }
+.sv-section {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 0;
+  border-bottom: 1px solid $border_3;
+}
+.sv-section .sv-space { min-width: 12px; }
+.sv-time { font-size: 11px; }
+.sv-grid { display: grid; grid-template-columns: repeat(4, minmax(85px, auto)); gap: 2px 10px; }
+
 /* status pill, bottom left */
 #sv-status {
   position: absolute;
@@ -137,4 +207,6 @@
   .sv-line { flex-wrap: wrap; height: auto; row-gap: 2px; }
   .sv-div, .sv-space { display: none; }
   .sv-count { margin-left: 0; }
+  #sv-detail .sv-head { flex-wrap: wrap; white-space: normal; }
+  .sv-grid { grid-template-columns: repeat(2, auto); }
 }

@@ -37,7 +37,7 @@ def page_head(base: str) -> str:
     """The tags that connect the map page to this server (in place of Qt's)."""
     # the version, icons and legend are the desktop's own
     cfg = json.dumps({"base": base, "version": config.VERSION,
-                      "icons": {"hazards": TOOLBAR_SVGS["hazards"]},
+                      "icons": {k: TOOLBAR_SVGS[k] for k in ("hazards", "vehicles")},
                       "legend": PRODUCT_LEGENDS,
                       "nwsLegend": NWS_PHENOM_LEGEND}).replace("</", "<\\/")
     return (f'<link href="{base}/web/viewer.css" rel="stylesheet"/>\n'

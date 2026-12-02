@@ -33,7 +33,7 @@ with that path or without it.
 - `server.py` serves the page, its assets and `/events`, a stream of
   server-sent events. A thread per browser; it needs only the standard library.
 - `static/viewer.js` runs the server's calls on the page and has the toolbar,
-  hazards drawer and status pill. `static/shim.js` stands in for the Qt bridge
+  hazards drawer, vehicle panel and status pill. `static/shim.js` stands in for the Qt bridge
   the page expects.
 
 ## Looking like the desktop
@@ -51,5 +51,5 @@ input into a fetch or a file path on the server.
 ## What isn't here yet
 
 Radar, satellite, surface observations, annotations and the other shared items,
-the discussion text, the vehicle panel, layers pill and settings, station plots, the loop and ARCHIVE.
+the discussion text, station plots and timeseries, the layers pill and settings, station plots, the loop and ARCHIVE.
 MONITOR first; the order is in the pull request that added this.

@@ -4,7 +4,7 @@ import logging
 import threading
 from datetime import datetime, timezone
 
-from core import live_vehicles
+from core import live_vehicles, units
 from core.live_vehicles import LiveVehicles
 from core.vehicle_history import VehicleHistoryStore
 from ui import palette as P
@@ -51,16 +51,32 @@ def relay_broker(client, hub: Hub, configured: bool) -> None:
     client.connect_failed.connect(lambda _why: hub.status("broker", "offline"))
 
 
+def describe(v, age_min: float) -> dict:
+    """What the vehicle panel shows for one vehicle, worded and in the units the
+    desktop uses (ui/app/main_window_vehicles.py)."""
+    obs = v.latest_obs
+    temp = lambda c: "--" if c is None else f"{units.temp(c):.0f}{units.temp_label()}"
+    wind = (f"{obs.wind_speed_ms * 1.94384:.0f}kt @ {obs.wind_dir_deg:.0f}°"
+            if obs.wind_speed_ms is not None and obs.wind_dir_deg is not None else "--")
+    tier = live_vehicles.age_tier(age_min)
+    return {"id": v.id, "type": v.icon_type, "tier": tier, "color": AGE_COLORS[tier],
+            "age": live_vehicles.age_label(age_min), "lat": v.lat, "lon": v.lon,
+            "time": obs.timestamp.astimezone(timezone.utc).strftime("%d %b %Y %H%M UTC"),
+            "temp": temp(obs.temperature_c), "dew": temp(obs.dewpoint_c), "wind": wind,
+            "pres": "--" if obs.pressure_mb is None else f"{obs.pressure_mb:.1f}mb"}
+
+
 class VehicleBoard:
     """The team's vehicles, kept like the desktop's and sent to the hub: a
-    marker per vehicle, recolored as its data ages, gone after
+    marker and a panel entry per vehicle, recolored as its data ages, gone after
     live_vehicles.HIDE_AFTER_MIN. Safe to call from any thread."""
 
     def __init__(self, hub: Hub, icon_for=lambda vid: None):
         self._hub = hub
         self._lock = threading.Lock()
         self._live = LiveVehicles(VehicleHistoryStore(), icon_for=icon_for)
-        self._tier: dict[str, int] = {}
+        self._shown: dict[str, str] = {}        # the age each one was last sent with
+        self._sent_age: dict[str, float] = {}
 
     @staticmethod
     def _key(vehicle_id: str) -> str:
@@ -75,11 +91,8 @@ class VehicleBoard:
                 self._forget(obs.vehicle_id)
                 return
             v, _ = self._live.update(obs)
-            tier = self._tier[v.id] = live_vehicles.age_tier(age)
-            self._hub.publish(
-                "stormAddVehicle",
-                [v.id, v.lat, v.lon, AGE_COLORS[tier], v.icon_type, v.id, False],
-                key=self._key(v.id))
+            self._marker(v, age)
+            self._entry(v, age)
 
     def tick(self, now: datetime | None = None) -> None:
         """Recolor the vehicles whose data has aged into another tier, and
@@ -91,15 +104,28 @@ class VehicleBoard:
                 if age > live_vehicles.HIDE_AFTER_MIN:
                     self._forget(v.id)
                     continue
-                tier = live_vehicles.age_tier(age)
-                if tier != self._tier.get(v.id):
-                    self._tier[v.id] = tier
-                    self._hub.publish(
-                        "stormAddVehicle",
-                        [v.id, v.lat, v.lon, AGE_COLORS[tier], v.icon_type, v.id, False],
-                        key=self._key(v.id))
+                # the age text changes every minute, the marker's color less
+                # often, and not on the same beat: "3m" spans the change at 3
+                recolor = live_vehicles.age_tier(age) != live_vehicles.age_tier(self._sent_age[v.id])
+                if recolor:
+                    self._marker(v, age)
+                if recolor or live_vehicles.age_label(age) != self._shown[v.id]:
+                    self._entry(v, age)
+
+    def _marker(self, v, age: float) -> None:
+        self._hub.publish(
+            "stormAddVehicle",
+            [v.id, v.lat, v.lon, AGE_COLORS[live_vehicles.age_tier(age)], v.icon_type, v.id, False],
+            key=self._key(v.id))
+
+    def _entry(self, v, age: float) -> None:
+        self._shown[v.id] = live_vehicles.age_label(age)
+        self._sent_age[v.id] = age
+        self._hub.status("vehicle", describe(v, age), key=f"panel:{v.id}")
 
     def _forget(self, vehicle_id: str) -> None:
         self._live.vehicles.pop(vehicle_id, None)
-        self._tier.pop(vehicle_id, None)
+        self._shown.pop(vehicle_id, None)
+        self._sent_age.pop(vehicle_id, None)
+        self._hub.forget(f"panel:{vehicle_id}")
         self._hub.drop(self._key(vehicle_id), "stormRemoveVehicle", [vehicle_id])
