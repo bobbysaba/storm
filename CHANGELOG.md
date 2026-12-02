@@ -7,6 +7,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Added
+- A read-only browser viewer, `python -m web`: the team's vehicles, with a vehicle panel and details, and the SPC outlooks, watches, MDs and NWS warnings on STORM's map in a web browser. See `web/README.md`.
+
 ### Fixed
 - The Day 3 significant outlook no longer comes up empty after viewing the probability outlook.
 - SPC significant areas (CIG1-3) no longer disappear when the probabilities update and the significant area doesn't.
@@ -15,6 +18,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Removed
 - `boto3` from `envs/storm.yml`. Nothing in STORM imports it; dropping it (with botocore and s3transfer) makes the environment about 130 MB smaller. An existing environment can keep it; it does no harm.
+
+### Security
+- Names and notes from the broker (vehicle names, item ids, annotation text and fork labels) are now treated as text on the map. A crafted one could run script in any map that showed it.
 
 ## [3.1.0] - 2026-12-01
 ARCHIVE radar is drawn on the GPU, sharp at every zoom for a fraction of the memory, and Level-2 volumes are read with STORM's own lean reader; ARCHIVE starts about three times faster; trails follow the vehicle selection.
