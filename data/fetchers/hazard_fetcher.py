@@ -17,6 +17,7 @@ class HazardFetcher(QObject):
     spc_watches_received     = pyqtSignal(object)
     spc_mds_received         = pyqtSignal(object)
     fetch_error              = pyqtSignal(str)
+    up_to_date               = pyqtSignal()
     connectivity_changed     = pyqtSignal(bool)
 
     def __init__(self, parent=None):

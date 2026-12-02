@@ -190,11 +190,12 @@ class HazardFeed:
       spc_watches_received(str): watch polygons GeoJSON string
       spc_mds_received(str): MD polygons GeoJSON string
       fetch_error(str): recoverable error text
+      up_to_date(): a poll finished and nothing switched on is failing, changed or not
       connectivity_changed(bool): True = back online, False = offline
     """
 
     EVENTS = ("spc_received", "nws_received", "nws_raw_phenoms_received", "spc_watches_received",
-              "spc_mds_received", "fetch_error", "connectivity_changed")
+              "spc_mds_received", "fetch_error", "up_to_date", "connectivity_changed")
 
     def __init__(self):
         self.spc_received = Event()
@@ -203,6 +204,7 @@ class HazardFeed:
         self.spc_watches_received = Event()
         self.spc_mds_received = Event()
         self.fetch_error = Event()
+        self.up_to_date = Event()
         self.connectivity_changed = Event()
 
         self._running = False
@@ -242,6 +244,8 @@ class HazardFeed:
         # connectivity tracking — go offline after 2 consecutive failed poll cycles
         self._consecutive_failures = 0
         self._is_offline = False
+        self._cycle_failed: set[str] = set()    # spc/mds/watches/nws that failed this cycle
+        self._failing: set[str] = set()         # ... or on their last try
         self._reached_server = False    # any reply this cycle, 304s included
 
 
@@ -415,6 +419,7 @@ class HazardFeed:
             need_nws     = self._nws_enabled
 
             self._reached_server = False
+            self._cycle_failed = set()
             with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
                 spc_f     = pool.submit(self._fetch_spc)            if spc_due      else None
                 mds_f     = pool.submit(self._fetch_spc_mds)        if need_mds     else None
@@ -432,10 +437,10 @@ class HazardFeed:
                         f.result(timeout=REQUEST_TIMEOUT_SECONDS + 5)
                     except concurrent.futures.TimeoutError:
                         log.warning("Hazard fetch timed out for %s", label)
-                        self.fetch_error.emit(f"Hazard fetch timed out ({label})")
+                        self._fail(label, f"Hazard fetch timed out ({label})")
                     except Exception as exc:
                         log.exception("Hazard fetch failed for %s", label)
-                        self.fetch_error.emit(f"Hazard fetch failed ({label}): {exc}")
+                        self._fail(label, f"Hazard fetch failed ({label}): {exc}")
 
                 if futures:
                     # each fetch reports its own errors, so a result isn't a success
@@ -443,11 +448,43 @@ class HazardFeed:
                         self._record_success()
                     else:
                         self._record_failure()
+                    self._failing -= {label for label, _ in futures}
+                    self._failing |= self._cycle_failed
+                    self._failing &= self._enabled()
+                    if not self._failing:
+                        self.up_to_date.emit()
 
         except Exception as exc:
             log.exception("Hazard fetch cycle failed")
             self.fetch_error.emit(f"Hazard fetch failed: {exc}")
 
+
+    def _enabled(self) -> set[str]:
+        on = {
+            "spc": any(self._spc_categories.values()) or any(self._spc_products.values()),
+            "mds": self._spc_mds_enabled,
+            "watches": self._spc_watches_enabled,
+            "nws": self._nws_enabled,
+        }
+        return {label for label, enabled in on.items() if enabled}
+
+    def _fail(self, label: str, message: str) -> None:
+        self._cycle_failed.add(label)
+        self.fetch_error.emit(message)
+
+    def _get_json(self, url: str, use: str = "") -> dict | None:
+        """The parsed reply, or None if it hasn't changed. A reply that doesn't
+        parse is forgotten, so the next poll tries it again."""
+        raw, changed = self._get_raw(url, use)
+        if not changed:
+            return None
+        try:
+            return json.loads(raw.decode("utf-8", errors="replace"))
+        except json.JSONDecodeError:
+            key = f"{use} {url}"
+            self._response_hashes.pop(key, None)
+            self._etags.pop(key, None)
+            raise
 
     def _get_raw(self, url: str, use: str = "") -> tuple[bytes, bool]:
         """Fetch URL with gzip + ETag conditional-request support.
@@ -560,16 +597,16 @@ class HazardFeed:
             yield
         except (HTTPError, URLError, TimeoutError, json.JSONDecodeError) as exc:
             log.warning("%s fetch failed: %s", what, exc)
-            self.fetch_error.emit(f"{what} fetch failed: {exc}")
+            self._fail("spc", f"{what} fetch failed: {exc}")
 
     def _spc_features(self, layer_id: int, day: int, product: str, label) -> list | None:
         """The layer's features tagged with day and product, or None if it hasn't
         changed. ``label(props)`` adds to the properties; False drops the feature."""
-        raw, changed = self._get_raw(_spc_layer_url(layer_id), use=product)
-        if not changed:
+        data = self._get_json(_spc_layer_url(layer_id), use=product)
+        if data is None:
             return None
         feats = []
-        for f in json.loads(raw.decode("utf-8", errors="replace")).get("features", []):
+        for f in data.get("features", []):
             props = dict(f.get("properties") or {})
             if label(props) is False:
                 continue
@@ -641,13 +678,12 @@ class HazardFeed:
         """
         now = time.time()
         try:
-            raw, changed = self._get_raw(WWA_WARNINGS_URL)
-            if not changed:
+            data = self._get_json(WWA_WARNINGS_URL)
+            if data is None:
                 self._nws_cache_time = now  # refresh TTL even when data is stable
                 # server confirmed no new warnings — but some cached ones may have
                 self._expire_nws_cache(now)
                 return
-            data = json.loads(raw.decode("utf-8", errors="replace"))
             feats = []
             for f in data.get("features", []):
                 props = dict(f.get("properties") or {})
@@ -661,7 +697,7 @@ class HazardFeed:
             raw_str = _fc_json(feats)
         except Exception as exc:
             log.warning("NWS warnings fetch failed: %s", exc)
-            self.fetch_error.emit(f"NWS warnings fetch failed: {exc}")
+            self._fail("nws", f"NWS warnings fetch failed: {exc}")
             return
         # store raw (unfiltered) data in cache so that clearing the filter later
         self._nws_cache      = raw_str
@@ -678,12 +714,11 @@ class HazardFeed:
         """
         now = time.time()
         try:
-            raw, changed = self._get_raw(WWA_WATCHES_URL)
-            if not changed:
+            data = self._get_json(WWA_WATCHES_URL)
+            if data is None:
                 self._watches_cache_time = now
                 self._expire_cached_fc("_watches_cache", "_watches_cache_time", self.spc_watches_received, now)
                 return
-            data = json.loads(raw.decode("utf-8", errors="replace"))
             feats = []
             for f in data.get("features", []):
                 props = dict(f.get("properties") or {})
@@ -709,7 +744,7 @@ class HazardFeed:
             out_str = _fc_json(feats)
         except Exception as exc:
             log.warning("SPC watches fetch failed: %s", exc)
-            self.fetch_error.emit(f"SPC watches fetch failed: {exc}")
+            self._fail("watches", f"SPC watches fetch failed: {exc}")
             return
         self._watches_cache      = out_str
         self._watches_cache_time = now
@@ -718,11 +753,10 @@ class HazardFeed:
     def _fetch_spc_mds(self):
         now = time.time()
         try:
-            raw, changed = self._get_raw(SPC_MD_URL)
-            if not changed:
+            data = self._get_json(SPC_MD_URL)
+            if data is None:
                 self._mds_cache_time = now
                 return
-            data = json.loads(raw.decode("utf-8", errors="replace"))
             feats = []
             for f in data.get("features", []):
                 props = dict(f.get("properties") or {})
@@ -737,7 +771,7 @@ class HazardFeed:
             out_str = _fc_json(feats)
         except (HTTPError, URLError, TimeoutError, json.JSONDecodeError) as exc:
             log.warning("SPC MD fetch failed: %s", exc)
-            self.fetch_error.emit(f"SPC MD fetch failed: {exc}")
+            self._fail("mds", f"SPC MD fetch failed: {exc}")
             return
         self._mds_cache      = out_str
         self._mds_cache_time = now
