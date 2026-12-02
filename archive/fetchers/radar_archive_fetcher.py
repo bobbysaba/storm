@@ -24,6 +24,7 @@ from archive.session import session_bounds, session_days
 from core import package_sources, provenance
 from core.qt_signals import emit_alive
 from core.level2_radar_scan import Level2RadarScan, L2_PRODUCTS, DEFAULT_L2_PRODUCT
+from archive.fetchers.level2_reader import Level2Volume, UnsupportedLevel2, codes_to_values
 from data import endpoints
 
 log = logging.getLogger(__name__)
@@ -64,8 +65,9 @@ BUFFER_BEFORE = 4
 BUFFER_AFTER  = 4
 # concurrent downloads; parsing is serialized separately (see _parse_lock)
 FETCH_WORKERS = 2
-# the displayed scan's parse (465-840 MB) is let go after this long unused;
-# a later product/tilt switch re-parses it from disk (1-4 s)
+# the displayed scan's parse (15-95 MB; 465-840 MB for a whole MetPy parse
+# of a legacy volume) is let go after this long unused; a later product/tilt
+# switch re-parses it from disk
 PARSED_IDLE_S = 45.0
 # key suffixes to guess when the listing has no exact key; pre-2016 objects
 # are gzip-compressed under ".gz" keys
@@ -120,9 +122,9 @@ class ArchiveRadarFetcher(QObject):
 
         # maps scan_time → path of the raw .dat file in _tmpdir (None = fetch pending).
         self._raw_cache: dict[datetime, Optional[str]] = {}
-        # parsed metpy Level2File for the displayed scan only, so switching
-        # product/tilt on it doesn't re-parse.  A parsed volume holds ~0.5 GB,
-        # so neighbours are parsed, decoded and dropped.
+        # parsed volume (Level2Volume, or MetPy Level2File for legacy files)
+        # for the displayed scan only, so switching product/tilt on it doesn't
+        # re-parse; neighbours are parsed, decoded and dropped.
         self._parsed_cache: dict[datetime, object] = {}
         # one parse at a time bounds peak memory to ~2 parsed volumes
         self._parse_lock = threading.Lock()
@@ -231,7 +233,7 @@ class ArchiveRadarFetcher(QObject):
         if not active:
             self._target_scan = None
             self._drop_stale_work(None)
-            # the kept parse is ~0.5 GB; a decode under way still finishes
+            # let the kept parse go; a decode under way still finishes
             self._parsed_cache = {}
             return
         self._last_emitted_key = None
@@ -576,17 +578,20 @@ class ArchiveRadarFetcher(QObject):
                 gc.collect()
 
     def _get_parsed(self, scan_time: datetime, file_bytes: bytes):
-        """Parse the raw Level-2 bytes with MetPy, reusing a cached parse.
+        """Open the raw Level-2 bytes, reusing the displayed scan's volume.
 
-        Parsing is independent of the selected product/tilt, so a scan that
-        was already fetched only needs to be parsed once even if the user
-        switches products or tilts repeatedly.
+        Message 31 volumes go to the lean reader (level2_reader), which
+        decodes records only as far as the sweeps asked for and can carry
+        on, so a product or tilt switch on the displayed scan reuses it.
+        Legacy Message 1 volumes are parsed whole with MetPy.
         """
         self._parsed_used = _time.monotonic()
         f = self._parsed_cache.get(scan_time)
         if f is None:
-            from metpy.io import Level2File
-            f = Level2File(io.BytesIO(file_bytes))
+            try:
+                f = Level2Volume(file_bytes)
+            except UnsupportedLevel2:
+                f = _metpy_level2(file_bytes)
             if self._is_displayed_scan(scan_time):
                 self._parsed_cache = {scan_time: f}
         return f
@@ -599,36 +604,65 @@ class ArchiveRadarFetcher(QObject):
         product: Optional[str] = None, tilt_idx: Optional[int] = None,
         velocity: Optional[VelocityOptions] = None,
     ) -> Optional[Level2RadarScan]:
-        """Decode a Level-2 file with MetPy and return a Level2RadarScan."""
+        """Decode a Level-2 file and return a Level2RadarScan."""
         with self._parse_lock:
-            return self._decode_parsed(
-                scan_time, self._get_parsed(scan_time, file_bytes),
-                self._product if product is None else product,
-                self._tilt_idx if tilt_idx is None else tilt_idx,
-                velocity,
-            )
+            f = self._get_parsed(scan_time, file_bytes)
+            product = self._product if product is None else product
+            tilt_idx = self._tilt_idx if tilt_idx is None else tilt_idx
+            if isinstance(f, Level2Volume) and not f.complete:
+                try:
+                    # the requested sweep and the one after it (its split-cut
+                    # partner); two sweeps also carry every product
+                    f.read_through(tilt_idx + 2)
+                    return self._decode_parsed(
+                        scan_time, f, product, tilt_idx, velocity, partial=not f.complete,
+                    )
+                except _NeedWholeVolume:
+                    f.read_all()
+                except UnsupportedLevel2:
+                    f = _metpy_level2(file_bytes)
+                    if self._parsed_cache.get(scan_time) is not None:
+                        self._parsed_cache = {scan_time: f}
+            return self._decode_parsed(scan_time, f, product, tilt_idx, velocity)
 
     def _decode_parsed(
         self, scan_time: datetime, f, requested_product: str, requested_tilt: int,
-        velocity: Optional[VelocityOptions] = None,
+        velocity: Optional[VelocityOptions] = None, partial: bool = False,
     ) -> Optional[Level2RadarScan]:
+        """partial: f holds only the volume's first sweeps (Level2Volume.
+        read_through). Raises _NeedWholeVolume unless the result is sure to
+        be the one the whole volume gives."""
         if not f.sweeps:
+            if partial:
+                raise _NeedWholeVolume
             raise RuntimeError("No sweeps found in Level-2 file")
 
         sweeps = [sweep for sweep in f.sweeps if sweep]
         if not sweeps:
+            if partial:
+                raise _NeedWholeVolume
             raise RuntimeError("No valid sweeps in Level-2 file")
 
         # the VCP's intended angle per cut: the first ray's measured angle
         # wobbles (0.6 / 0.5 for the two 0.48° cuts), which listed
         # near-duplicate tilts
         cuts = getattr(getattr(f, "vcp_info", None), "els", None) or []
+        if partial:
+            # the sweeps not yet decoded are listed from the scan strategy,
+            # which needs the sweeps to be its cuts in order, and the
+            # volume's last cut number to say where it stopped
+            n_sweeps = f.last_sweep_number()
+            if (
+                not n_sweeps or n_sweeps > len(cuts) or requested_tilt >= n_sweeps
+                or not min(requested_tilt + 2, n_sweeps) <= len(sweeps) <= n_sweeps
+                or any(getattr(_radial_header(s[0]), "el_num", 0) != i + 1
+                       for i, s in enumerate(sweeps))
+            ):
+                raise _NeedWholeVolume
         available_tilts = []
         sweep_products: list[set[str]] = []
         for sweep in sweeps:
-            rad0 = sweep[0]
-            # msg31: Radial namedtuple with .header; MSG1: plain (hdr, data) tuple
-            hdr = rad0.header if hasattr(rad0, "header") else rad0[0]
+            hdr = _radial_header(sweep[0])
             cut = getattr(hdr, "el_num", 0)
             angle = cuts[cut - 1].el_angle if 0 < cut <= len(cuts) else hdr.el_angle
             available_tilts.append(round(float(angle), 1))
@@ -646,13 +680,23 @@ class ArchiveRadarFetcher(QObject):
         # split cuts carry reflectivity and velocity in separate sweeps at one
         # angle: use the nearest sweep that has the product
         compatible = [i for i, fields in enumerate(sweep_products) if requested_product in fields]
+        if partial:
+            available_tilts += [round(float(c.el_angle), 1) for c in cuts[len(sweeps):n_sweeps]]
         if not compatible:
+            if partial:
+                raise _NeedWholeVolume
             raise RuntimeError(f"No {requested_product} data in this radar volume")
-        preferred = max(0, min(requested_tilt, len(sweeps) - 1))
+        preferred = max(0, min(requested_tilt, len(available_tilts) - 1))
         tilt_idx = min(
             compatible,
             key=lambda i: (abs(available_tilts[i] - available_tilts[preferred]), abs(i - preferred)),
         )
+        # the whole volume could only pick differently if this isn't the
+        # requested angle and next to the requested sweep: the decoded
+        # sweeps cover both neighbours, and later ones are farther off
+        if partial and (available_tilts[tilt_idx] != available_tilts[preferred]
+                        or abs(tilt_idx - preferred) > 1):
+            raise _NeedWholeVolume
         tilt_deg = available_tilts[tilt_idx]
         sweep    = sweeps[tilt_idx]
         is_msg31 = hasattr(sweep[0], "moments")
@@ -678,6 +722,7 @@ class ArchiveRadarFetcher(QObject):
 
         azimuths  = []
         gate_rows = []
+        gate_hdrs = []
         first_gate_km = gate_width_km = None
 
         for rad in sweep:
@@ -696,6 +741,7 @@ class ArchiveRadarFetcher(QObject):
 
             azimuths.append(float(hdr.az_angle))
             gate_rows.append(vals)
+            gate_hdrs.append(data_hdr)
 
         if not azimuths:
             raise RuntimeError(f"No {moment} data found in sweep {tilt_idx}")
@@ -707,10 +753,22 @@ class ArchiveRadarFetcher(QObject):
 
         n_rays  = len(azimuths)
         n_gates = max(len(r) for r in gate_rows)
-        data = np.full((n_rays, n_gates), np.nan, dtype=np.float32)
-        for i, row in enumerate(gate_rows):
-            ng = len(row)
-            data[i, :ng] = row  # already NaN for MISSING/RANGE_FOLD
+        if gate_rows[0].dtype.kind == "u":
+            # Level2Volume: raw codes, converted for this sweep only. Gates
+            # past a short ray stay code 0, i.e. NaN
+            codes = np.zeros((n_rays, n_gates), dtype=np.uint16)
+            for i, row in enumerate(gate_rows):
+                codes[i, :len(row)] = row
+            data = codes_to_values(
+                codes,
+                [gate_hdrs[i].scale for i in sort_idx],
+                [gate_hdrs[i].offset for i in sort_idx],
+            )
+        else:
+            data = np.full((n_rays, n_gates), np.nan, dtype=np.float32)
+            for i, row in enumerate(gate_rows):
+                ng = len(row)
+                data[i, :ng] = row  # already NaN for MISSING/RANGE_FOLD
 
         processing = ""
         if product == "velocity" and velocity:
@@ -798,6 +856,21 @@ class ArchiveRadarFetcher(QObject):
         for key in [k for k in list(self._decoded_cache) if k[0] not in keep]:
             self._decoded_cache.pop(key, None)
 
+
+
+class _NeedWholeVolume(Exception):
+    """A decode from the volume's first sweeps can't be trusted to match the
+    whole volume's."""
+
+
+def _radial_header(radial):
+    # msg31: Radial namedtuple with .header; MSG1: plain (hdr, data) tuple
+    return radial.header if hasattr(radial, "header") else radial[0]
+
+
+def _metpy_level2(file_bytes: bytes):
+    from metpy.io import Level2File
+    return Level2File(io.BytesIO(file_bytes))
 
 
 def _process_velocity(data_ms, sweep, options: VelocityOptions) -> tuple[np.ndarray, str]:
