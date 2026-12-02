@@ -10,7 +10,7 @@ from data.hazards.feed import HazardFeed
 from network.broker import BrokerClient
 from network.vehicle_sync import VehicleSync
 from web.hub import Hub
-from web.relay import VehicleBoard, relay_hazards
+from web.relay import VehicleBoard, relay_broker, relay_hazards
 from web.server import make_server
 
 log = logging.getLogger("web")
@@ -42,6 +42,7 @@ def main() -> None:
                           topic_root=broker.topic_root, daily_reset_utc=broker.daily_reset_utc)
     sync = VehicleSync(client)
     sync.vehicle_received.connect(board.on_obs)
+    relay_broker(client, hub, broker.configured)
     client.connected.connect(lambda: log.info("broker connected"))
     client.connect_failed.connect(lambda why: log.warning("broker: %s", why))
     if broker.configured:

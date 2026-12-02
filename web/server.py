@@ -11,6 +11,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
+import config
+from ui import palette as P
+from ui.hazard_legend import NWS_PHENOM_LEGEND, PRODUCT_LEGENDS
+from ui.toolbar_icons import TOOLBAR_SVGS
 from web.hub import Hub
 
 log = logging.getLogger(__name__)
@@ -31,7 +35,11 @@ CONTENT_TYPES = {
 
 def page_head(base: str) -> str:
     """The tags that connect the map page to this server (in place of Qt's)."""
-    cfg = json.dumps({"base": base}).replace("</", "<\\/")
+    # the version, icons and legend are the desktop's own
+    cfg = json.dumps({"base": base, "version": config.VERSION,
+                      "icons": {"hazards": TOOLBAR_SVGS["hazards"]},
+                      "legend": PRODUCT_LEGENDS,
+                      "nwsLegend": NWS_PHENOM_LEGEND}).replace("</", "<\\/")
     return (f'<link href="{base}/web/viewer.css" rel="stylesheet"/>\n'
             f"  <script>window.STORM_WEB = {cfg};</script>\n"
             f'  <script src="{base}/web/shim.js"></script>\n'
@@ -41,6 +49,12 @@ def page_head(base: str) -> str:
 def build_page(base: str) -> bytes:
     from ui.map import html
     return html.build_map_html(base=base, head=page_head(base), online_basemap=True).encode("utf-8")
+
+
+def stylesheet(path: Path) -> bytes:
+    """web/static CSS names colors as the desktop's stylesheets do ($token,
+    $token@alpha, from ui/palette.py)."""
+    return P.qss(path.read_text(encoding="utf-8")).encode("utf-8")
 
 
 def _file_under(folder: Path, relative: str) -> Path | None:
@@ -97,7 +111,8 @@ def make_server(hub: Hub, host: str, port: int, public_url: str) -> ThreadingHTT
                     self._send(404, b"not found", "text/plain", head)
                 else:
                     ctype = CONTENT_TYPES.get(file.suffix.lower(), "application/octet-stream")
-                    self._send(200, file.read_bytes(), ctype, head,
+                    themed = folder is WEB_STATIC and file.suffix == ".css"
+                    self._send(200, stylesheet(file) if themed else file.read_bytes(), ctype, head,
                                cache="public, max-age=300" if folder is STATIC else "no-cache")
             else:
                 self._send(404, b"not found", "text/plain", head)

@@ -46,6 +46,14 @@ class Hub:
                 self._state[key] = msg
             self._send_locked(msg)
 
+    def status(self, name: str, value: str) -> None:
+        """Tell every browser, now and when it connects, something about the
+        server itself: {name: value}, not a call on the page."""
+        msg = json.dumps({name: value}, separators=(",", ":"))
+        with self._lock:
+            self._state[f"status:{name}"] = msg
+            self._send_locked(msg)
+
     def drop(self, key: str, fn: str, args: list) -> None:
         """Forget a key, and send the call that takes it off the map."""
         with self._lock:

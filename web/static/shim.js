@@ -6,8 +6,7 @@
 (function () {
   var NOOP_SLOTS = [
     "on_map_click",
-    "on_map_move",
-    "on_feature_click",
+      "on_feature_click",
     "on_annotation_click",
     "on_annotation_drag_end",
     "on_drawing_drag_end",
@@ -40,6 +39,10 @@
   bridge.on_map_loaded = function () {
     window._stormMapReady = true;
     if (window.StormViewer) window.StormViewer.start();
+  };
+  // the pointer's position, for the status pill
+  bridge.on_map_move = function (lat, lon) {
+    if (window.StormViewer) window.StormViewer.pointer(lat, lon);
   };
   bridge.on_private_pin_copy = function (text) {
     if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text);

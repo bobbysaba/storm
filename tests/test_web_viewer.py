@@ -324,3 +324,40 @@ def test_listening_on_all_interfaces_needs_a_public_url():
     done = subprocess.run([sys.executable, "-m", "web", "--host", "0.0.0.0"], cwd=ROOT,
                           capture_output=True, text=True, timeout=60)
     assert done.returncode == 2 and "--public-url is needed" in done.stderr
+
+
+# --- looking like the desktop -------------------------------------------------
+
+def test_the_stylesheet_takes_its_colors_from_the_desktop_palette(running):
+    from ui import palette as P
+    _, port = running()
+    resp, body = _get(port, "/web/viewer.css")
+    css = body.decode()
+    assert resp.status == 200 and resp.getheader("Content-Type") == "text/css"
+    assert "$" not in css and P.ACCENT in css and P.alpha(P.BG_PANEL, 0.95) in css
+
+
+def test_the_page_carries_the_desktops_version_icon_and_legend():
+    import config
+    from ui.hazard_legend import PRODUCT_LEGENDS
+    head = server.page_head("http://x")
+    cfg = json.loads(re.search(r"window\.STORM_WEB = (.*);</script>", head).group(1))
+    assert cfg["version"] == config.VERSION and "<path" in cfg["icons"]["hazards"]
+    assert cfg["legend"]["spc-mds"] == [list(e) for e in PRODUCT_LEGENDS["spc-mds"]]
+
+
+def test_the_broker_state_reaches_browsers_without_the_reason():
+    from core.events import Event
+    class Client:
+        connected, disconnected, connect_failed = Event(), Event(), Event()
+    hub, client = Hub(), Client()
+    relay.relay_broker(client, hub, configured=True)
+    state = lambda: [m for m in map(json.loads, _drain(hub.connect())) if "broker" in m]
+    assert state() == [{"broker": "offline"}]
+    client.connected.emit()
+    assert state() == [{"broker": "ok"}]
+    client.connect_failed.emit("secret.host:8883 refused")
+    assert state() == [{"broker": "offline"}]
+    other = Hub()
+    relay.relay_broker(Client(), other, configured=False)
+    assert json.loads(_drain(other.connect())[1]) == {"broker": "none"}

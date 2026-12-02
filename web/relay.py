@@ -41,6 +41,16 @@ def relay_hazards(feed, hub: Hub) -> None:
     feed.fetch_error.connect(lambda msg: log.warning("hazards: %s", msg))
 
 
+def relay_broker(client, hub: Hub, configured: bool) -> None:
+    """The server's own broker connection, for the status pill: "ok",
+    "offline", or "none" without a [mqtt] host. Never why: that can name the
+    broker."""
+    hub.status("broker", "offline" if configured else "none")
+    client.connected.connect(lambda: hub.status("broker", "ok"))
+    client.disconnected.connect(lambda _code: hub.status("broker", "offline"))
+    client.connect_failed.connect(lambda _why: hub.status("broker", "offline"))
+
+
 class VehicleBoard:
     """The team's vehicles, kept like the desktop's and sent to the hub: a
     marker per vehicle, recolored as its data ages, gone after
