@@ -43,6 +43,10 @@
     };
   });
 
+  bridge.on_radar_gl_failed = function () {
+    if (window.StormViewer) window.StormViewer.radarFailed();
+  };
+
   // the page is ready: every storm* function is defined and the map is built
   bridge.on_map_loaded = function () {
     window._stormMapReady = true;

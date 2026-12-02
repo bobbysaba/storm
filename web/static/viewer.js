@@ -40,6 +40,10 @@
   var selected = [];        // ids, in the order they were picked
   var panelOpen = false;
   var broker = "";          // "ok", "offline" or "none", from the server
+  var radar = null;         // the newest scan: label, time, meta, token
+  var radarOn = true;       // this visitor's "show data"
+  var radarDrawn = "";      // the token on the map
+  var radarFailed = false;  // this browser couldn't draw it
   var linked = false;       // is the event stream open
   var els = {};
 
@@ -65,6 +69,8 @@
       call(fn, args);
     });
     broker = "";
+    radar = null;
+    drawRadar();
     setWarnings(EMPTY);
     updateStatus();
   }
@@ -72,6 +78,7 @@
   function handle(msg) {
     if (msg.reset) { reset(); return; }
     if (typeof msg.broker === "string") { broker = msg.broker; updateStatus(); return; }
+    if (msg.radar) { radar = msg.radar; radarFailed = false; drawRadar(); return; }
     if (msg.vehicle) { details[msg.vehicle.id] = msg.vehicle; updateVehicles(); return; }
     if (msg.item) {
       var key = msg.item.kind + " " + msg.item.id;
@@ -143,6 +150,72 @@
     updateLegend();
   }
 
+  // --- radar: the server sends each scan, this browser draws it --------------
+  var STALE_MIN = 15;       // older than this and the time is flagged
+
+  function drawRadar() {
+    var want = radar && radarOn ? radar.token : "";
+    if (want !== radarDrawn) {
+      radarDrawn = want;
+      if (want) call("stormSetRadarGL", [radar.meta, want]);
+      else call("stormHideRadarGL", []);
+    }
+    updateRadar();
+  }
+
+  function updateRadar() {
+    if (els.message) els.message.textContent = radar && radarOn && !radarFailed ? radar.label : "";
+    if (!els.radarTime) return;
+    var text = "Waiting for a scan", stale = false;
+    if (radarFailed) {
+      text = "This browser couldn't draw the radar";
+      stale = true;
+    } else if (radar) {
+      var then = new Date(radar.time);
+      var age = Math.max(0, Math.floor((Date.now() - then) / 60000));
+      text = then.toISOString().slice(11, 16) + "Z, " + age + " min ago";
+      stale = age > STALE_MIN;
+    }
+    els.radarTime.textContent = text;
+    els.radarTime.classList.toggle("stale", stale);
+  }
+
+  function failed() {
+    radarFailed = true;
+    updateRadar();
+  }
+
+  function buildRadar() {
+    var drawer = el("div", "sv-pill sv-drawer");
+    drawer.id = "sv-radar";
+    var row = el("div", "sv-row");
+    var site = el("span", "sv-day", "Stations: " + cfg.radarSite);
+    site.title = "The browser viewer shows " + cfg.radarSite;
+    var product = el("span", "sv-day", "REFLECTIVITY (SR)");
+
+    var show = el("label", "sv-check");
+    var box = el("input");
+    box.type = "checkbox";
+    box.checked = radarOn;
+    box.addEventListener("change", function () { radarOn = box.checked; drawRadar(); });
+    show.append(box, document.createTextNode("show data"));
+
+    var opacity = el("label", "sv-opacity", "OPACITY");
+    var slider = el("input");
+    slider.type = "range";
+    slider.min = 10;          // as the desktop's: 0 would read as hidden
+    slider.max = 100;
+    slider.value = 75;
+    slider.addEventListener("input", function () { call("stormSetRadarOpacity", [slider.value / 100]); });
+    opacity.appendChild(slider);
+
+    els.radarTime = el("span", "sv-scan");
+    row.append(site, product, show, opacity, els.radarTime);
+    drawer.appendChild(row);
+    updateRadar();
+    return drawer;
+  }
+
   // --- toolbar and hazards drawer, laid out as the desktop's ----------------
   // one SPC product at a time, and the rest on or off
   var SPC_PRODUCTS = [["outlook", "OUTLOOK"], ["tor", "TOR"], ["wind", "WIND"], ["hail", "HAIL"]];
@@ -205,7 +278,7 @@
   }
 
   function buildDrawer() {
-    var drawer = el("div", "sv-pill");
+    var drawer = el("div", "sv-pill sv-drawer");
     drawer.id = "sv-hazards";
     var row = el("div", "sv-row");
 
@@ -359,22 +432,33 @@
     top.id = "sv-top";
     var bar = el("div", "sv-pill");
     bar.id = "sv-toolbar";
-    var drawer = buildDrawer();
-    var open = false;
-    var hazards = toolButton("hazards", "HAZARDS", "Show/hide SPC and NWS hazard overlays", function () {
-      open = !open;
-      press(hazards, open);
-      drawer.classList.toggle("open", open);
-    });
+    // one drawer at a time, as on the desktop
+    var drawers = [];
+    function drawerButton(icon, label, tip, drawer) {
+      var b = toolButton(icon, label, tip, function () {
+        var open = !drawer.classList.contains("open");
+        drawers.forEach(function (d) {
+          var on = open && d[1] === drawer;
+          press(d[0], on);
+          d[1].classList.toggle("open", on);
+        });
+      });
+      drawers.push([b, drawer]);
+      return b;
+    }
+    if (cfg.radarSite) drawerButton("radar", "RADAR", "Show/hide radar controls", buildRadar());
+    drawerButton("hazards", "HAZARDS", "Show/hide SPC and NWS hazard overlays", buildDrawer());
     var team = toolButton("vehicles", "VEHICLES", "Toggle vehicle panel", function () {
       panelOpen = !panelOpen;
       press(team, panelOpen);
       updateVehicles();
     });
-    bar.append(hazards, el("span", "sv-group"), team);
+    drawers.forEach(function (d) { bar.appendChild(d[0]); });
+    bar.append(el("span", "sv-group"), team);
     buildVehicles();
     // stacked in the desktop's order; the vehicle panel stays open beside a drawer
-    top.append(bar, els.vehicles, els.detail, drawer);
+    top.append(bar, els.vehicles, els.detail);
+    drawers.forEach(function (d) { top.appendChild(d[1]); });
     document.body.appendChild(top);
     setSpcMode(mode);
     updateLegend();
@@ -471,6 +555,7 @@
     var now = new Date();
     els.date.textContent = now.getUTCDate() + " " + MONTHS[now.getUTCMonth()] + " " + now.getUTCFullYear();
     els.clock.textContent = now.toISOString().slice(11, 19) + " UTC";
+    updateRadar();
   }
 
   function badge(node, text, cls) {
@@ -513,6 +598,6 @@
     source.onerror = function () { linked = false; updateStatus(); };
   }
 
-  window.StormViewer = { start: start, pointer: pointer, item: showItem };
+  window.StormViewer = { start: start, pointer: pointer, item: showItem, radarFailed: failed };
   if (window._stormMapReady) start();
 })();

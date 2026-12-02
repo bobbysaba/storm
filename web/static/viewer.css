@@ -47,8 +47,8 @@
 #sv-toolbar .sv-tool:hover { background: $bg_hover; border-color: $border_strong; color: $text_bright; }
 #sv-toolbar .sv-tool.on { background: $accent; border-color: $accent; color: $bg_base; }
 
-/* hazards drawer: mode buttons are tinted blue, not accent-filled */
-#sv-hazards {
+/* the drawers; in hazards, mode buttons are tinted blue, not accent-filled */
+.sv-drawer {
   visibility: hidden;
   max-height: 0;
   overflow: hidden;
@@ -56,7 +56,7 @@
   padding: 0 8px;
   transition: max-height 180ms ease-in-out, visibility 180ms;
 }
-#sv-hazards.open { visibility: visible; max-height: 240px; border-width: 1px; padding: 5px 8px; }
+.sv-drawer.open { visibility: visible; max-height: 240px; border-width: 1px; padding: 5px 8px; }
 .sv-row, .sv-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .sv-row button, .sv-day {
   box-sizing: border-box;
@@ -78,6 +78,13 @@
   border-color: $border_soft@0.48;
   color: $text;
 }
+.sv-check, .sv-opacity { display: flex; align-items: center; gap: 5px; height: 24px; font-size: 11px; color: $text; }
+.sv-opacity { color: $text_secondary; letter-spacing: 0.5px; margin-left: 4px; }
+.sv-check input { margin: 0; accent-color: $accent; }
+.sv-opacity input { width: 90px; margin: 0; accent-color: $info; }
+.sv-drawer input:focus-visible { outline: 2px solid $accent; outline-offset: 1px; }
+.sv-scan { min-width: 96px; margin-left: 4px; font-size: 11px; color: $text_secondary; font-variant-numeric: tabular-nums; }
+.sv-scan.stale { color: $warn; }
 .sv-sep { align-self: stretch; width: 1px; margin: 4px 2px; background: $border; }
 .sv-legend { gap: 6px; padding: 3px 4px 1px; font-size: 11px; color: $text_secondary; }
 .sv-legend[hidden] { display: none; }
@@ -244,7 +251,7 @@
 #sv-item .sv-close:hover { border-color: $border_strong; background: $bg_hover; }
 #sv-item .sv-close:focus-visible { outline: 2px solid $accent; outline-offset: 1px; }
 
-@media (prefers-reduced-motion: reduce) { #sv-hazards { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .sv-drawer { transition: none; } }
 
 /* a phone: clear of the map's attribution, zoom and legend buttons */
 @media (max-width: 640px) {

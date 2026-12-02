@@ -4,8 +4,8 @@ import logging
 import config
 from datetime import datetime, timezone, timedelta
 from PyQt6.QtCore import QTimer
+from ui.map.radar_layer import RadarOverlay
 from ui.map.radar_overlay import (
-    RadarOverlay,
     cached_scan_png as _cached_scan_png,
     render_scan_to_png as _render_scan_to_png,
 )
