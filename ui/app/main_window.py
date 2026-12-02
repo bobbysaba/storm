@@ -1131,8 +1131,8 @@ class MainWindow(
             self._time_ctrl.pause()
         if hasattr(self, "_radar_fetcher"):
             self._radar_fetcher.stop()
-        if hasattr(self, "_hazard_fetcher"):
-            self._hazard_fetcher.stop()
+        if hasattr(self, "_hazard_feed"):
+            self._hazard_feed.stop()
         if hasattr(self, "_satellite_fetcher"):
             self._satellite_fetcher.stop()
         if hasattr(self, "_surface_fetcher"):

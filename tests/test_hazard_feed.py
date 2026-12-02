@@ -1,22 +1,21 @@
-"""HazardFetcher payload size: server-side coordinate rounding, compact JSON, no raw-byte cache."""
+"""HazardFeed, and HazardFetcher (its Qt side). Payload size: server-side coordinate rounding, compact JSON, no raw-byte cache."""
 import json
-import os
+import subprocess
+import sys
 from email.message import Message
+from pathlib import Path
 from unittest import mock
 from urllib.error import HTTPError
 
 import pytest
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+from data.hazards import feed as hf
 
-pytest.importorskip("PyQt6")
-
-from data.fetchers import hazard_fetcher as hf
+ROOT = Path(__file__).resolve().parents[1]
 
 
 @pytest.mark.parametrize("url", [
-    hf.SPC_URLS["cat"],
-    hf.SPC_SIG_URLS["tor"],
+    hf._spc_layer_url(1),
     hf._spc_layer_url(19),
     hf.SPC_MD_URL,
     hf.WWA_WARNINGS_URL,
@@ -53,7 +52,7 @@ class _Resp:
 
 
 def test_get_raw_304_returns_unchanged_without_keeping_bytes():
-    f = hf.HazardFetcher()
+    f = hf.HazardFeed()
     url = hf.SPC_MD_URL
     with mock.patch.object(hf, "urlopen", return_value=_Resp(b'{"features":[]}')):
         raw, changed = f._get_raw(url)
@@ -68,7 +67,7 @@ def test_get_raw_304_returns_unchanged_without_keeping_bytes():
 
 
 def test_spc_mds_cached_compact():
-    f = hf.HazardFetcher()
+    f = hf.HazardFeed()
     body = json.dumps({"type": "FeatureCollection", "features": [{
         "type": "Feature",
         "geometry": {"type": "Polygon", "coordinates": [[[-97.71, 39.922], [-97.5, 39.9], [-97.71, 39.922]]]},
@@ -78,3 +77,53 @@ def test_spc_mds_cached_compact():
         f._fetch_spc_mds()
     assert ", " not in f._mds_cache
     assert json.loads(f._mds_cache)["features"][0]["properties"]["name"] == "MD 2101"
+
+
+def test_active_layers_in_legend_order():
+    f = hf.HazardFeed()
+    assert f.active_layers() == []
+    f.set_nws_enabled(True)
+    f.set_spc_mds_enabled(True)
+    f.set_spc_product_enabled("wind", True)
+    f.set_spc_category_enabled("ENH", True)
+    assert f.active_layers() == ["spc-cat", "spc-wind", "spc-mds", "nws-warnings"]
+
+
+def test_a_listener_that_raises_does_not_stop_the_others():
+    f = hf.HazardFeed()
+    got = []
+    f.fetch_error.connect(lambda _msg: 1 / 0)
+    f.fetch_error.connect(got.append)
+    f.fetch_error.emit("x")
+    assert got == ["x"]
+
+
+def test_hazards_import_without_qt():
+    code = ("import sys; sys.modules['PyQt6'] = None\n"
+            "import data.hazards.feed, data.hazards.discussion\n"
+            "data.hazards.feed.HazardFeed()")
+    subprocess.run([sys.executable, "-c", code], cwd=ROOT, check=True)
+
+
+def test_fetcher_repeats_every_event_as_a_signal():
+    pytest.importorskip("PyQt6")
+    from data.fetchers.hazard_fetcher import HazardFetcher
+    fetcher = HazardFetcher()
+    args = {"spc_received": tuple("abcdef"), "nws_raw_phenoms_received": ({"TO"},),
+            "connectivity_changed": (False,)}
+    for name in hf.HazardFeed.EVENTS:
+        got = []
+        getattr(fetcher, name).connect(lambda *a, got=got: got.append(a))
+        sent = args.get(name, ("x",))
+        getattr(fetcher.feed, name).emit(*sent)
+        assert got == [sent], name
+
+
+def test_a_deleted_fetcher_is_ignored():
+    pytest.importorskip("PyQt6")
+    from PyQt6 import sip
+    from data.fetchers.hazard_fetcher import HazardFetcher
+    fetcher = HazardFetcher()
+    feed = fetcher.feed
+    sip.delete(fetcher)
+    feed.fetch_error.emit("late")
