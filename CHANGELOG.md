@@ -5,6 +5,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [Unreleased]
+
+### Removed
+- `boto3` from `envs/storm.yml`. Nothing in STORM imports it; dropping it (with botocore and s3transfer) makes the environment about 130 MB smaller. An existing environment can keep it; it does no harm.
+
 ## [3.1.0] - 2026-12-01
 ARCHIVE radar is drawn on the GPU, sharp at every zoom for a fraction of the memory, and Level-2 volumes are read with STORM's own lean reader; ARCHIVE starts about three times faster; trails follow the vehicle selection.
 

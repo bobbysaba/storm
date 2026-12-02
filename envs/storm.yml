@@ -21,7 +21,6 @@ dependencies:
   # Networking
   - paho-mqtt=2.2.0
   - requests=2.34.2
-  - boto3=1.43.127
   # Utilities
   - pyserial
   - pynmea2
