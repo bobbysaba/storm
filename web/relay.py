@@ -104,12 +104,13 @@ class VehicleBoard:
                 if age > live_vehicles.HIDE_AFTER_MIN:
                     self._forget(v.id)
                     continue
-                # the age text changes every minute, the marker's color less often
-                if live_vehicles.age_label(age) == self._shown.get(v.id):
-                    continue
-                if live_vehicles.age_tier(age) != live_vehicles.age_tier(self._sent_age[v.id]):
+                # the age text changes every minute, the marker's color less
+                # often, and not on the same beat: "3m" spans the change at 3
+                recolor = live_vehicles.age_tier(age) != live_vehicles.age_tier(self._sent_age[v.id])
+                if recolor:
                     self._marker(v, age)
-                self._entry(v, age)
+                if recolor or live_vehicles.age_label(age) != self._shown[v.id]:
+                    self._entry(v, age)
 
     def _marker(self, v, age: float) -> None:
         self._hub.publish(

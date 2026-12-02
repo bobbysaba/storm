@@ -396,3 +396,18 @@ def test_the_panels_age_moves_on_without_redrawing_the_marker_each_minute():
     assert not any("stormAddVehicle" in m for m in messages)
     board.tick(NOW + timedelta(minutes=lv.HIDE_AFTER_MIN + 1))
     assert _calls(_drain(hub.connect())) == [{"reset": True}]    # gone from the panel too
+
+
+def test_a_marker_changes_color_on_time_when_the_age_text_has_not():
+    # "3m" reads the same from 2.5 to 3.5 minutes; the color changes at 3
+    hub = Hub()
+    board = relay.VehicleBoard(hub)
+    board.on_obs(_obs(), NOW)
+    board.tick(NOW + timedelta(minutes=2.9))
+    client = hub.connect()
+    _drain(client)
+    board.tick(NOW + timedelta(minutes=3.1))
+    messages = _drain(client)
+    markers = [m["args"][3] for m in map(json.loads, messages) if m.get("fn") == "stormAddVehicle"]
+    assert markers == [relay.AGE_COLORS[lv.AGING]]
+    assert [(v["age"], v["tier"]) for v in _panel(messages)] == [("3m", lv.AGING)]
