@@ -151,12 +151,11 @@
   }
 
   // --- radar: the server sends each scan, this browser draws it --------------
-  var STALE_MIN = 15;       // older than this and the time is flagged
-
   function drawRadar() {
     var want = radar && radarOn ? radar.token : "";
     if (want !== radarDrawn) {
       radarDrawn = want;
+      radarFailed = false;      // trying again; the page says if this fails too
       if (want) call("stormSetRadarGL", [radar.meta, want]);
       else call("stormHideRadarGL", []);
     }
@@ -166,18 +165,35 @@
   function updateRadar() {
     if (els.message) els.message.textContent = radar && radarOn && !radarFailed ? radar.label : "";
     if (!els.radarTime) return;
-    var text = "Waiting for a scan", stale = false;
+    // as the desktop's time label: "14:32Z \u00b7 6m", colored by the same ages
+    var text = "--:--Z", state = "";
     if (radarFailed) {
       text = "This browser couldn't draw the radar";
-      stale = true;
+      state = "error";
     } else if (radar) {
       var then = new Date(radar.time);
       var age = Math.max(0, Math.floor((Date.now() - then) / 60000));
-      text = then.toISOString().slice(11, 16) + "Z, " + age + " min ago";
-      stale = age > STALE_MIN;
+      text = then.toISOString().slice(11, 16) + "Z";
+      if (radarOn) {
+        text += " \u00b7 " + ageText(age);
+        if (age >= cfg.radarAge[1]) state = "stale";
+        else if (age >= cfg.radarAge[0]) state = "warn";
+      }
     }
     els.radarTime.textContent = text;
-    els.radarTime.classList.toggle("stale", stale);
+    els.radarTime.className = "sv-scan " + state;
+    // the toolbar button's dot, as the desktop's: old data or an error
+    if (els.radarButton) {
+      els.radarButton.classList.toggle("dot-stale", state === "stale");
+      els.radarButton.classList.toggle("dot-error", state === "error");
+    }
+  }
+
+  function ageText(minutes) {
+    if (minutes < 60) return minutes + "m";
+    var hours = Math.floor(minutes / 60);
+    if (hours >= 24) return Math.floor(hours / 24) + "d";
+    return hours + "h" + String(minutes % 60).padStart(2, "0") + "m";
   }
 
   function failed() {
@@ -446,7 +462,10 @@
       drawers.push([b, drawer]);
       return b;
     }
-    if (cfg.radarSite) drawerButton("radar", "RADAR", "Show/hide radar controls", buildRadar());
+    if (cfg.radarSite) {
+      els.radarButton = drawerButton("radar", "RADAR", "Show/hide radar controls", buildRadar());
+      updateRadar();
+    }
     drawerButton("hazards", "HAZARDS", "Show/hide SPC and NWS hazard overlays", buildDrawer());
     var team = toolButton("vehicles", "VEHICLES", "Toggle vehicle panel", function () {
       panelOpen = !panelOpen;

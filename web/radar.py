@@ -37,7 +37,8 @@ class RadarBoard:
             log.warning("%s: the browser can't draw this scan", scan.label)
             return
         payload = radar_gl.build_payload(scan, compress_level=COMPRESS_LEVEL)
-        token = str(int(scan.scan_time.timestamp()))
+        # names this one scan for good: browsers cache its textures by it
+        token = f"{scan.site}-{scan.product}-{int(scan.scan_time.timestamp())}"
         # stored before browsers hear of it, so they never ask too early
         with self._lock:
             self._textures[token] = {name: payload[f"{name}_png"] for name in ("data", "az", "lut")}

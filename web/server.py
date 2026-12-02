@@ -37,6 +37,7 @@ def page_head(base: str, radar_site: str = "") -> str:
     """The tags that connect the map page to this server (in place of Qt's)."""
     # the version, icons and legend are the desktop's own
     cfg = json.dumps({"base": base, "version": config.VERSION, "radarSite": radar_site,
+                      "radarAge": list(config.LAYER_AGE_THRESHOLDS_MIN["radar"]),
                       "icons": {k: TOOLBAR_SVGS[k] for k in ("radar", "hazards", "vehicles")},
                       "legend": PRODUCT_LEGENDS,
                       "nwsLegend": NWS_PHENOM_LEGEND}).replace("</", "<\\/")

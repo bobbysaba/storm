@@ -47,6 +47,7 @@ def test_a_browser_is_told_of_the_newest_scan_and_can_fetch_its_textures(board):
     (got,) = _radar_messages(hub)
     assert got["label"] == scan.label and got["time"] == T0.isoformat()
     assert got["meta"]["nAz"] == 360 and got["meta"]["nGates"] == 100
+    assert got["token"] == f"KTLX-N0B-{int(T0.timestamp())}"
     data = Image.open(io.BytesIO(b.texture(got["token"], "data")))
     assert np.array_equal(np.asarray(data), scan.raw)
     assert b.texture(got["token"], "az") and b.texture(got["token"], "lut")
