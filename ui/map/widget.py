@@ -285,7 +285,7 @@ class MapWidget(QWidget if SAFE_MAP_MODE else QWebEngineView):
         )
 
     def remove_vehicle(self, vehicle_id: str):
-        self.run_js(f"stormRemoveVehicle('{vehicle_id}');")
+        self.run_js(f"stormRemoveVehicle({json.dumps(vehicle_id)});")
 
     def set_satellite_frame(self, mode: str, frame_id: str, png: bytes,
                             west: float, south: float, east: float, north: float):
@@ -298,14 +298,14 @@ class MapWidget(QWidget if SAFE_MAP_MODE else QWebEngineView):
         )
 
     def set_satellite_time(self, time_iso: str):
-        self.run_js(f"if(window.stormSetSatelliteTime) stormSetSatelliteTime('{time_iso}');")
+        self.run_js(f"if(window.stormSetSatelliteTime) stormSetSatelliteTime({json.dumps(time_iso)});")
 
     def set_satellite_visible(self, visible: bool):
         flag = "true" if visible else "false"
         self.run_js(f"if(window.stormSetSatelliteVisible) stormSetSatelliteVisible({flag});")
 
     def set_satellite_mode(self, mode: str):
-        self.run_js(f"if(window.stormSetSatelliteMode) stormSetSatelliteMode('{mode}');")
+        self.run_js(f"if(window.stormSetSatelliteMode) stormSetSatelliteMode({json.dumps(mode)});")
 
     def set_radar_opacity(self, opacity: float) -> None:
         self.run_js(f"if(window.stormSetRadarOpacity) stormSetRadarOpacity({opacity:.3f});")
@@ -536,11 +536,11 @@ class MapWidget(QWidget if SAFE_MAP_MODE else QWebEngineView):
     def set_drawing_mode(self, active: bool, type_key: str = "") -> None:
         flag = "true" if active else "false"
         self.run_js(
-            f"if(window.stormDrawingModeSet) stormDrawingModeSet({flag}, '{type_key}');"
+            f"if(window.stormDrawingModeSet) stormDrawingModeSet({flag}, {json.dumps(type_key)});"
         )
 
     def set_drawing_draggable(self, drawing_id: str, on: bool) -> None:
-        self.run_js(f"if(window.stormSetDrawingDraggable) stormSetDrawingDraggable('{drawing_id}', {'true' if on else 'false'});")
+        self.run_js(f"if(window.stormSetDrawingDraggable) stormSetDrawingDraggable({json.dumps(drawing_id)}, {'true' if on else 'false'});")
 
     def drawing_update_preview(self, points: list) -> None:
         import json
@@ -551,39 +551,39 @@ class MapWidget(QWidget if SAFE_MAP_MODE else QWebEngineView):
     def add_drawing(self, drawing) -> None:
         import json
         payload = json.dumps(drawing.to_dict())
-        self.run_js(f"if(window.stormAddDrawing) stormAddDrawing('{drawing.id}', {json.dumps(payload)});")
+        self.run_js(f"if(window.stormAddDrawing) stormAddDrawing({json.dumps(drawing.id)}, {json.dumps(payload)});")
 
     def remove_drawing(self, drawing_id: str) -> None:
-        self.run_js(f"if(window.stormRemoveDrawing) stormRemoveDrawing('{drawing_id}');")
+        self.run_js(f"if(window.stormRemoveDrawing) stormRemoveDrawing({json.dumps(drawing_id)});")
 
     def add_annotation(self, annotation) -> None:
         if getattr(annotation, "type_key", "") == "storm_motion":
             return
-        label = annotation.label.replace("'", "\\'")
         self.run_js(
-            f"stormAddAnnotation('{annotation.id}', {annotation.lat}, "
-            f"{annotation.lon}, '{annotation.type_key}', '{label}');"
+            f"stormAddAnnotation({json.dumps(annotation.id)}, {float(annotation.lat)}, "
+            f"{float(annotation.lon)}, {json.dumps(annotation.type_key)}, "
+            f"{json.dumps(annotation.label)});"
         )
 
     def remove_annotation(self, annotation_id: str) -> None:
-        self.run_js(f"stormRemoveAnnotation('{annotation_id}');")
+        self.run_js(f"stormRemoveAnnotation({json.dumps(annotation_id)});")
 
     def set_annotation_draggable(self, annotation_id: str, on: bool) -> None:
-        self.run_js(f"stormSetAnnotationDraggable('{annotation_id}', {'true' if on else 'false'});")
+        self.run_js(f"stormSetAnnotationDraggable({json.dumps(annotation_id)}, {'true' if on else 'false'});")
 
     def move_annotation(self, annotation_id: str, lat: float, lon: float) -> None:
-        self.run_js(f"stormMoveAnnotation('{annotation_id}', {lat}, {lon});")
+        self.run_js(f"stormMoveAnnotation({json.dumps(annotation_id)}, {lat}, {lon});")
 
     def add_storm_cone(self, cone) -> None:
         import json
         geojson_str = json.dumps(cone.build_geojson())
-        self.run_js(f"stormAddStormCone('{cone.id}', {json.dumps(geojson_str)}, {cone.lat}, {cone.lon});")
+        self.run_js(f"stormAddStormCone({json.dumps(cone.id)}, {json.dumps(geojson_str)}, {float(cone.lat)}, {float(cone.lon)});")
 
     def remove_storm_cone(self, cone_id: str) -> None:
-        self.run_js(f"stormRemoveStormCone('{cone_id}');")
+        self.run_js(f"stormRemoveStormCone({json.dumps(cone_id)});")
 
     def set_storm_cone_draggable(self, cone_id: str, on: bool) -> None:
-        self.run_js(f"if(window.stormSetStormConeDraggable) stormSetStormConeDraggable('{cone_id}', {'true' if on else 'false'});")
+        self.run_js(f"if(window.stormSetStormConeDraggable) stormSetStormConeDraggable({json.dumps(cone_id)}, {'true' if on else 'false'});")
 
     def set_annotations_visible(self, visible: bool) -> None:
         """Drawings (fronts, boundaries...), annotation markers and storm cones."""
@@ -600,13 +600,13 @@ class MapWidget(QWidget if SAFE_MAP_MODE else QWebEngineView):
     def add_station_plot(self, vehicle_id: str, lat: float, lon: float, png_bytes: bytes) -> None:
         import base64
         b64 = base64.b64encode(png_bytes).decode("ascii")
-        self.run_js(f"stormAddStationPlot('{vehicle_id}', {lat}, {lon}, '{b64}');")
+        self.run_js(f"stormAddStationPlot({json.dumps(vehicle_id)}, {lat}, {lon}, '{b64}');")
 
     def move_station_plot(self, vehicle_id: str, lat: float, lon: float) -> None:
-        self.run_js(f"stormMoveStationPlot('{vehicle_id}', {lat}, {lon});")
+        self.run_js(f"stormMoveStationPlot({json.dumps(vehicle_id)}, {lat}, {lon});")
 
     def remove_station_plot(self, vehicle_id: str) -> None:
-        self.run_js(f"stormRemoveStationPlot('{vehicle_id}');")
+        self.run_js(f"stormRemoveStationPlot({json.dumps(vehicle_id)});")
 
     def set_station_plots_visible(self, visible: bool) -> None:
         v = "true" if visible else "false"
@@ -632,7 +632,7 @@ class MapWidget(QWidget if SAFE_MAP_MODE else QWebEngineView):
 
     def remove_surface_station_plot(self, station_id: str) -> None:
         self.scheme_handler.remove_station_plots([station_id])
-        self.run_js(f"stormRemoveSurfaceStationPlot('{station_id}');")
+        self.run_js(f"stormRemoveSurfaceStationPlot({json.dumps(station_id)});")
 
     def remove_surface_station_plots_batch(self, station_ids) -> None:
         """Single JS call to remove many stations at once."""
