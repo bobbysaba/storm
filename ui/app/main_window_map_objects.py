@@ -20,8 +20,7 @@ from ui.dialogs.storm_cone_dialog import (
 from core.annotation import Annotation, ANNOTATION_TYPE_MAP
 from core.storm_cone import StormCone, motion_from_fixes
 from core.drawing import DrawingAnnotation, DRAWING_TYPE_MAP, FRONT_TYPE_KEYS
-from network.annotation_sync import AnnotationSync
-from network.drawing_sync import DrawingSync
+from network.qt_item_sync import QtAnnotationSync, QtDrawingSync
 from ui.app.main_window_util import _ANNOTATE_KINDS, _coords_close
 
 log = logging.getLogger("ui.app.main_window")
@@ -32,7 +31,7 @@ class MainWindowMapObjectsMixin:
     def _init_annotations(self):
         self._annotations: dict[str, Annotation] = {}
         self._active_annotation_type: str = ""
-        self._annotation_sync = AnnotationSync(self._mqtt_client, read_only=self._viewer, parent=self)
+        self._annotation_sync = QtAnnotationSync(self._mqtt_client, read_only=self._viewer, parent=self)
 
         # tool selection → set cursor mode
         self.annotation_tools.tool_selected.connect(self._on_annotation_tool_selected)
@@ -62,7 +61,7 @@ class MainWindowMapObjectsMixin:
         self._drawing_points: list = []
         self._moving_drawing_id: str | None = None
         self._moving_drawing_original_coordinates: list | None = None
-        self._drawing_sync = DrawingSync(self._mqtt_client, read_only=self._viewer, parent=self)
+        self._drawing_sync = QtDrawingSync(self._mqtt_client, read_only=self._viewer, parent=self)
 
         self.map_widget.map_double_clicked.connect(self._on_map_dblclick)
         self.map_widget.drawing_clicked.connect(self._on_drawing_clicked)

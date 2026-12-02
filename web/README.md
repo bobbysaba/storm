@@ -2,7 +2,8 @@
 
 A server that runs STORM's headless core and shows what it learns on the same
 map page the desktop window uses (`ui/map/map_template.html`). Read-only so
-far: the SPC outlooks, watches, MDs and NWS warnings, and the team's vehicles.
+far: the SPC outlooks, watches, MDs and NWS warnings, the team's vehicles, and
+its annotations, drawings and storm cones.
 It is the start of the hosted demo, and of a browser version of STORM.
 
 ```bash
@@ -50,6 +51,7 @@ input into a fetch or a file path on the server.
 
 ## What isn't here yet
 
-Radar, satellite, surface observations, annotations and the other shared items,
+Radar, satellite, surface observations, scan sectors, placing or editing shared
+items, the shared-items fetch for brokers without retained wildcard messages,
 the discussion text, station plots and timeseries, the layers pill and settings, station plots, the loop and ARCHIVE.
 MONITOR first; the order is in the pull request that added this.

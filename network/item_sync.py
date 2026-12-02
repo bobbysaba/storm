@@ -1,28 +1,27 @@
 """Shared items (annotations, drawings, storm cones) synced over MQTT: one
-retained message per item under its topic category, deletes included."""
+retained message per item under its topic category, deletes included.
+
+Without Qt (the desktop wraps these in network/qt_item_sync.py)."""
 import json
 import logging
 from datetime import datetime, timezone
 
-from PyQt6.QtCore import QObject
-
 from network import topics
 from network.expiry import seconds_until_reset
-from network.mqtt_client import MQTTClient
 
 log = logging.getLogger(__name__)
 
 
-class ItemSync(QObject):
+class ItemSync:
     """Bidirectional sync of one kind of item. Subclasses set CATEGORY (the
     topics.* category) and ITEM (a class with from_dict / to_dict / id), and
-    emit their own signals from _received and _deleted."""
+    emit their own events from _received and _deleted. Events come on the
+    thread of the client's (BrokerClient or MQTTClient)."""
 
     CATEGORY: str
     ITEM: type
 
-    def __init__(self, mqtt_client: MQTTClient, read_only: bool = False, parent=None):
-        super().__init__(parent)
+    def __init__(self, mqtt_client, read_only: bool = False):
         self._mqtt = mqtt_client
         self._root = mqtt_client.topic_root
         self._read_only = read_only

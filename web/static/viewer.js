@@ -13,13 +13,26 @@
     "stormSetSpcWatchesGeoJSON",
     "stormSetSpcMdsGeoJSON",
     "stormAddVehicle",
-    "stormRemoveVehicle"
+    "stormRemoveVehicle",
+    "stormAddAnnotation",
+    "stormRemoveAnnotation",
+    "stormAddDrawing",
+    "stormRemoveDrawing",
+    "stormAddStormCone",
+    "stormRemoveStormCone"
   ];
+  // shared items: the call that draws one, and the call that takes it off
+  var ITEMS = {
+    stormAddAnnotation: "stormRemoveAnnotation",
+    stormAddDrawing: "stormRemoveDrawing",
+    stormAddStormCone: "stormRemoveStormCone"
+  };
 
   var EMPTY_LAYERS = { stormSetSpcGeoJSON: 6, stormSetNwsWarningsGeoJSON: 1,
                        stormSetSpcWatchesGeoJSON: 1, stormSetSpcMdsGeoJSON: 1 };
   var vehicles = {};        // on the map, by id
   var details = {};         // what the panel shows for each
+  var items = {};           // shared items on the map: [removing call, id]
   var selected = [];        // ids, in the order they were picked
   var panelOpen = false;
   var broker = "";          // "ok", "offline" or "none", from the server
@@ -37,6 +50,9 @@
     vehicles = {};
     details = {};
     updateVehicles();
+    // one deleted while we weren't listening won't be sent again: clear them all
+    Object.keys(items).forEach(function (k) { call(items[k][0], [items[k][1]]); });
+    items = {};
     Object.keys(EMPTY_LAYERS).forEach(function (fn) {
       var args = [];
       for (var i = 0; i < EMPTY_LAYERS[fn]; i++) args.push(EMPTY);
@@ -52,6 +68,8 @@
     if (typeof msg.broker === "string") { broker = msg.broker; updateStatus(); return; }
     if (msg.vehicle) { details[msg.vehicle.id] = msg.vehicle; updateVehicles(); return; }
     if (ALLOWED.indexOf(msg.fn) < 0 || !Array.isArray(msg.args)) return;
+    if (ITEMS[msg.fn]) items[ITEMS[msg.fn] + " " + msg.args[0]] = [ITEMS[msg.fn], msg.args[0]];
+    delete items[msg.fn + " " + msg.args[0]];
     if (msg.fn === "stormAddVehicle") vehicles[msg.args[0]] = true;
     if (msg.fn === "stormRemoveVehicle") {
       delete vehicles[msg.args[0]];

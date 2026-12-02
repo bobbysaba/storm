@@ -95,6 +95,7 @@ def test_the_page_allows_exactly_the_calls_the_server_makes():
     js = (ROOT / "web" / "static" / "viewer.js").read_text(encoding="utf-8")
     allowed = set(re.findall(r'"(storm\w+)"', re.search(r"var ALLOWED = \[(.*?)\];", js, re.S).group(1)))
     sent = {fn for fn, _ in relay.HAZARD_CALLS.values()} | {"stormAddVehicle", "stormRemoveVehicle"}
+    sent |= {fn for pair in relay.ITEM_CALLS.values() for fn in pair}
     assert allowed == sent
 
 
@@ -411,3 +412,73 @@ def test_a_marker_changes_color_on_time_when_the_age_text_has_not():
     markers = [m["args"][3] for m in map(json.loads, messages) if m.get("fn") == "stormAddVehicle"]
     assert markers == [relay.AGE_COLORS[lv.AGING]]
     assert [(v["age"], v["tier"]) for v in _panel(messages)] == [("3m", lv.AGING)]
+
+
+# --- shared items --------------------------------------------------------------
+
+def _item_board():
+    from core.annotation import Annotation
+    from core.drawing import DrawingAnnotation
+    from core.storm_cone import StormCone
+    hub = Hub()
+    a = Annotation.new("flooded", 35.0, -97.0, label="low water")
+    d = DrawingAnnotation.new("dryline", [[35, -98], [36, -98]])
+    c = StormCone("c1", 35.0, -97.0, heading=240, speed_kts=25, creator="x",
+                  created_at=NOW - timedelta(minutes=4))
+    return hub, relay.ItemBoard(hub, daily_reset_utc=8), a, d, c
+
+
+def test_shared_items_are_sent_as_the_desktop_draws_them():
+    hub, board, a, d, c = _item_board()
+    board.on_annotation(a, NOW)
+    board.on_drawing(d, NOW)
+    board.on_cone(c, NOW)
+    got = dict(_calls(_drain(hub.connect()))[1:])
+    assert got["stormAddAnnotation"] == [a.id, 35.0, -97.0, "flooded", "low water"]
+    assert got["stormAddDrawing"][0] == d.id and json.loads(got["stormAddDrawing"][1]) == d.to_dict()
+    assert got["stormAddStormCone"][0] == "c1" and got["stormAddStormCone"][2:] == [35.0, -97.0]
+    assert json.loads(got["stormAddStormCone"][1])["type"] == "FeatureCollection"
+
+
+def test_a_deleted_item_leaves_the_map_and_isnt_sent_to_new_browsers():
+    hub, board, a, _, _ = _item_board()
+    board.on_annotation(a, NOW)
+    client = hub.connect()
+    _drain(client)
+    board.remove("annotation", a.id)
+    board.remove("annotation", a.id)
+    assert _calls(_drain(client)) == [("stormRemoveAnnotation", [a.id])]
+    assert _calls(_drain(hub.connect())) == [{"reset": True}]
+
+
+def test_cones_last_an_hour_and_the_rest_until_the_daily_reset():
+    hub, board, a, d, c = _item_board()                 # NOW is 18Z, the reset 08Z
+    board.on_annotation(a, NOW)
+    board.on_drawing(d, NOW)
+    board.on_cone(c, NOW)
+    client = hub.connect()
+    _drain(client)
+    board.tick(NOW + timedelta(minutes=55))
+    assert _drain(client) == []
+    board.tick(NOW + timedelta(minutes=56))
+    assert _calls(_drain(client)) == [("stormRemoveStormCone", ["c1"])]
+    board.tick(NOW + timedelta(hours=13, minutes=59))
+    assert _drain(client) == []
+    board.tick(NOW + timedelta(hours=14))
+    assert sorted(f for f, _ in _calls(_drain(client))) == ["stormRemoveAnnotation", "stormRemoveDrawing"]
+    board.on_cone(c, NOW + timedelta(hours=2))          # already too old
+    assert _calls(_drain(hub.connect())) == [{"reset": True}]
+
+
+def test_items_from_the_broker_reach_the_board():
+    from network.annotation_sync import AnnotationSync
+    from network.broker import BrokerClient
+    from network.drawing_sync import DrawingSync
+    from network.storm_cone_sync import StormConeSync
+    hub, board, a, _, _ = _item_board()
+    client = BrokerClient()
+    board.listen(AnnotationSync(client, True), DrawingSync(client, True), StormConeSync(client, True))
+    client.message_received.emit(f"storm/annotations/{a.id}", json.dumps(a.to_dict()).encode())
+    assert [f for f, _ in _calls(_drain(hub.connect()))[1:]] == ["stormAddAnnotation"]
+    client.message_received.emit(f"storm/annotations/{a.id}", b"")
+    assert _calls(_drain(hub.connect())) == [{"reset": True}]
