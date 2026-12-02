@@ -177,7 +177,8 @@ def test_vehicles_are_drawn_recolored_as_they_age_and_removed():
     board.tick(NOW + timedelta(minutes=2))                          # fresh -> caution
     board.tick(NOW + timedelta(minutes=2, seconds=5))
     board.tick(NOW + timedelta(minutes=lv.HIDE_AFTER_MIN + 1))
-    got = _calls(_drain(client))
+    messages = _drain(client)
+    got = [(m["fn"], m["args"]) for m in map(json.loads, messages) if "fn" in m]
     fn = lambda name: [a for f, a in got if f == name]
     assert fn("stormAddVehicle")[:2] == [
         ["p1", 35.0, -97.0, relay.AGE_COLORS[lv.FRESH], "lidar", "p1", False],
@@ -361,3 +362,37 @@ def test_the_broker_state_reaches_browsers_without_the_reason():
     other = Hub()
     relay.relay_broker(Client(), other, configured=False)
     assert json.loads(_drain(other.connect())[1]) == {"broker": "none"}
+
+
+# --- the vehicle panel ---------------------------------------------------------
+
+def _panel(messages):
+    return [m["vehicle"] for m in map(json.loads, messages) if "vehicle" in m]
+
+
+def test_the_panel_is_told_what_the_desktop_would_show(monkeypatch):
+    from core import units
+    monkeypatch.setattr(units, "fahrenheit", lambda: True)
+    hub = Hub()
+    board = relay.VehicleBoard(hub)
+    board.on_obs(_obs(temperature_c=30.0, wind_speed_ms=10.0, wind_dir_deg=195.0, pressure_mb=965.0), NOW)
+    (got,) = _panel(_drain(hub.connect()))
+    assert got == {"id": "p1", "type": "car", "tier": lv.FRESH, "color": relay.AGE_COLORS[lv.FRESH],
+                   "age": "<1m", "lat": 35.0, "lon": -97.0, "time": "06 May 2026 1800 UTC",
+                   "temp": "86°F", "dew": "--", "wind": "19kt @ 195°", "pres": "965.0mb"}
+
+
+def test_the_panels_age_moves_on_without_redrawing_the_marker_each_minute():
+    hub = Hub()
+    board = relay.VehicleBoard(hub)
+    board.on_obs(_obs(), NOW)
+    client = hub.connect()
+    _drain(client)
+    board.tick(NOW + timedelta(minutes=10))
+    _drain(client)
+    board.tick(NOW + timedelta(minutes=11))                     # same color, older
+    messages = _drain(client)
+    assert [v["age"] for v in _panel(messages)] == ["11m"]
+    assert not any("stormAddVehicle" in m for m in messages)
+    board.tick(NOW + timedelta(minutes=lv.HIDE_AFTER_MIN + 1))
+    assert _calls(_drain(hub.connect())) == [{"reset": True}]    # gone from the panel too

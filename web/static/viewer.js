@@ -18,7 +18,10 @@
 
   var EMPTY_LAYERS = { stormSetSpcGeoJSON: 6, stormSetNwsWarningsGeoJSON: 1,
                        stormSetSpcWatchesGeoJSON: 1, stormSetSpcMdsGeoJSON: 1 };
-  var vehicles = {};
+  var vehicles = {};        // on the map, by id
+  var details = {};         // what the panel shows for each
+  var selected = [];        // ids, in the order they were picked
+  var panelOpen = false;
   var broker = "";          // "ok", "offline" or "none", from the server
   var linked = false;       // is the event stream open
   var els = {};
@@ -32,6 +35,8 @@
   function reset() {
     Object.keys(vehicles).forEach(function (id) { call("stormRemoveVehicle", [id]); });
     vehicles = {};
+    details = {};
+    updateVehicles();
     Object.keys(EMPTY_LAYERS).forEach(function (fn) {
       var args = [];
       for (var i = 0; i < EMPTY_LAYERS[fn]; i++) args.push(EMPTY);
@@ -45,9 +50,14 @@
   function handle(msg) {
     if (msg.reset) { reset(); return; }
     if (typeof msg.broker === "string") { broker = msg.broker; updateStatus(); return; }
+    if (msg.vehicle) { details[msg.vehicle.id] = msg.vehicle; updateVehicles(); return; }
     if (ALLOWED.indexOf(msg.fn) < 0 || !Array.isArray(msg.args)) return;
     if (msg.fn === "stormAddVehicle") vehicles[msg.args[0]] = true;
-    if (msg.fn === "stormRemoveVehicle") delete vehicles[msg.args[0]];
+    if (msg.fn === "stormRemoveVehicle") {
+      delete vehicles[msg.args[0]];
+      delete details[msg.args[0]];
+      updateVehicles();
+    }
     if (msg.fn === "stormSetNwsWarningsGeoJSON") setWarnings(msg.args[0]);
     else call(msg.fn, msg.args);
     updateStatus();
@@ -199,6 +209,116 @@
     return drawer;
   }
 
+  // --- vehicle panel and details, as the desktop's ---------------------------
+  var listed = "";          // what the rows were last built from
+
+  function dot(color) {
+    var d = el("span", "sv-dot", "●");
+    d.style.color = color;
+    return d;
+  }
+
+  function pick(id) {
+    var at = selected.indexOf(id);
+    if (at < 0) selected.push(id); else selected.splice(at, 1);
+    call("stormFlyTo", [details[id].lat, details[id].lon, 13]);
+    updateVehicles();
+  }
+
+  function vehicleRow(v) {
+    var row = button("", function () { pick(v.id); }, "sv-vehicle");
+    row.dataset.id = v.id;
+    row.title = v.id;
+    row.append(dot(v.color), el("span", "sv-name", v.id), el("span", "sv-mid", "·"),
+               el("span", "sv-age", v.age + " old"));
+    press(row, selected.indexOf(v.id) >= 0);
+    return row;
+  }
+
+  // one column per kind of vehicle, freshest first. Rebuilt only when a row
+  // would change, so a click or the keyboard focus isn't lost to each report
+  function updateRows() {
+    var all = Object.keys(details).map(function (id) { return details[id]; });
+    all.sort(function (a, b) {
+      return a.type.localeCompare(b.type) || a.tier - b.tier || a.id.localeCompare(b.id);
+    });
+    var now = JSON.stringify(all.map(function (v) {
+      return [v.id, v.type, v.color, v.age, selected.indexOf(v.id) >= 0];
+    }));
+    if (now === listed) return;
+    listed = now;
+    var focused = document.activeElement && document.activeElement.dataset.id;
+    els.total.textContent = all.length;
+    els.empty.hidden = all.length > 0;
+    els.columns.textContent = "";
+    var column = null, type = null;
+    all.forEach(function (v) {
+      if (v.type !== type) {
+        type = v.type;
+        column = el("div", "sv-column");
+        column.appendChild(el("div", "sv-type", type.toUpperCase()));
+        els.columns.appendChild(column);
+      }
+      var row = vehicleRow(v);
+      column.appendChild(row);
+      if (v.id === focused) row.focus();
+    });
+  }
+
+  function detailSection(v) {
+    var box = el("div", "sv-section");
+    var top = el("div", "sv-head");
+    top.append(dot(v.color), el("span", "sv-name", v.id), el("span", "", v.age + " old"),
+               el("span", "sv-space"), el("span", "", "lat"), el("span", "sv-value", v.lat.toFixed(4)),
+               el("span", "", "lon"), el("span", "sv-value", v.lon.toFixed(4)));
+    var grid = el("div", "sv-grid");
+    [["Temp", v.temp], ["Dew", v.dew], ["Wind", v.wind], ["Pres", v.pres]].forEach(function (o) {
+      grid.append(el("span", "", o[0]), el("span", "sv-value", o[1]));
+    });
+    box.append(top, el("div", "sv-time", v.time), grid);
+    return box;
+  }
+
+  function updateVehicles() {
+    if (!els.vehicles) return;
+    updateRows();
+    els.vehicles.hidden = !panelOpen;
+    // a vehicle that has left the map keeps its pick, for when it reports again
+    var shown = selected.filter(function (id) { return details[id]; });
+    els.detail.hidden = !panelOpen || !shown.length;
+    if (els.detail.hidden) return;
+    els.picked.textContent = "DETAILS (" + shown.length + ")";
+    els.sections.textContent = "";
+    shown.forEach(function (id) { els.sections.appendChild(detailSection(details[id])); });
+  }
+
+  function buildVehicles() {
+    els.vehicles = el("div", "sv-pill");
+    els.vehicles.id = "sv-vehicles";
+    var head = el("div", "sv-head");
+    els.total = el("span", "sv-total", "0");
+    head.append(el("span", "sv-title", "VEHICLES"), els.total);
+    els.empty = el("div", "sv-empty", "AWAITING VEHICLES...");
+    els.columns = el("div", "sv-columns");
+    els.vehicles.append(head, els.empty, els.columns);
+    els.detail = el("div", "sv-pill");
+    els.detail.id = "sv-detail";
+    els.picked = el("div", "sv-title");
+    els.sections = el("div");
+    els.detail.append(els.picked, els.sections);
+    els.vehicles.hidden = els.detail.hidden = true;
+  }
+
+  function toolButton(icon, label, tip, onClick) {
+    var b = button("", onClick, "sv-tool");
+    b.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" ' +
+      'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + cfg.icons[icon] + "</svg>";
+    b.appendChild(document.createTextNode(label));
+    b.title = label + ": " + tip;
+    press(b, false);
+    return b;
+  }
+
   function buildToolbar() {
     var top = el("div");
     top.id = "sv-top";
@@ -206,22 +326,24 @@
     bar.id = "sv-toolbar";
     var drawer = buildDrawer();
     var open = false;
-    var hazards = button("", function () {
+    var hazards = toolButton("hazards", "HAZARDS", "Show/hide SPC and NWS hazard overlays", function () {
       open = !open;
       press(hazards, open);
       drawer.classList.toggle("open", open);
-    }, "sv-tool");
-    hazards.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" ' +
-      'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + cfg.icons.hazards + "</svg>";
-    hazards.appendChild(document.createTextNode("HAZARDS"));
-    hazards.title = "HAZARDS: Show/hide SPC and NWS hazard overlays";
-    press(hazards, false);
-    bar.appendChild(hazards);
-    top.appendChild(bar);
-    top.appendChild(drawer);
+    });
+    var team = toolButton("vehicles", "VEHICLES", "Toggle vehicle panel", function () {
+      panelOpen = !panelOpen;
+      press(team, panelOpen);
+      updateVehicles();
+    });
+    bar.append(hazards, el("span", "sv-group"), team);
+    buildVehicles();
+    // stacked in the desktop's order; the vehicle panel stays open beside a drawer
+    top.append(bar, els.vehicles, els.detail, drawer);
     document.body.appendChild(top);
     setSpcMode(mode);
     updateLegend();
+    updateVehicles();
   }
 
   // --- status pill, bottom left, as the desktop's in VIEWER ------------------
