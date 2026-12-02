@@ -1450,12 +1450,19 @@
       if (window._trailData) map.getSource('obs-trails').setData(window._trailData);
       var _trailPopup = new maplibregl.Popup({closeButton: false, closeOnClick: false, offset: 12,
                                               anchor: 'left', maxWidth: 'none', className: 'storm-hover-tooltip'});
+      // the road under the cursor, as the readout's last line: the general
+      // road tooltip stands aside over trails so the two don't overlap
+      function _trailRoadLine(e) {
+        var road = _roadHoverLabel(e);
+        return road ? '<div class="muted">' + _escHtml(road) + '</div>' : '';
+      }
       map.on('mousemove', 'obs-trails-barbs', function(e) {
         if (!e.features || !e.features.length) return;
         var p = e.features[0].properties;
         _trailPopup.setLngLat(e.lngLat)
           .setHTML('<div class="title">' + p.vehicle + ' <span class="muted">' + p.t + '</span></div>'
-                   + '<div>' + (p.sr ? 'Storm-relative wind ' : 'Wind ') + '<b>' + Math.round(p.dir) + '° at ' + p.kt + ' kt</b></div>')
+                   + '<div>' + (p.sr ? 'Storm-relative wind ' : 'Wind ') + '<b>' + Math.round(p.dir) + '° at ' + p.kt + ' kt</b></div>'
+                   + _trailRoadLine(e))
           .addTo(map);
       });
       map.on('mouseleave', 'obs-trails-barbs', function() { _trailPopup.remove(); });
@@ -1465,7 +1472,8 @@
         var p = e.features[0].properties;
         _trailPopup.setLngLat(e.lngLat)
           .setHTML('<div class="title">' + p.vehicle + ' <span class="muted">' + p.t + '</span></div>'
-                   + '<div>' + (window._trailLabel ? window._trailLabel + ' ' : '') + '<b>' + Number(p.v).toFixed(1) + ' ' + (window._trailUnits || '') + '</b></div>')
+                   + '<div>' + (window._trailLabel ? window._trailLabel + ' ' : '') + '<b>' + Number(p.v).toFixed(1) + ' ' + (window._trailUnits || '') + '</b></div>'
+                   + _trailRoadLine(e))
           .addTo(map);
       });
       map.on('mouseleave', 'obs-trails-line', function() { _trailPopup.remove(); });
@@ -2307,6 +2315,12 @@
 
       var _htip = document.getElementById('hazard-tooltip');
       if (_htip && window._trackDrag) {
+        _htip.style.display = 'none';
+        return;
+      }
+      // a trail's own readout shows (with the road name in it)
+      var _trailLayers = ['obs-trails-line', 'obs-trails-barbs'].filter(function(l) { return map.getLayer(l); });
+      if (_htip && _trailLayers.length && map.queryRenderedFeatures(e.point, {layers: _trailLayers}).length) {
         _htip.style.display = 'none';
         return;
       }

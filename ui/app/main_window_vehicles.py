@@ -535,6 +535,7 @@ class MainWindowVehiclesMixin:
             self._update_scan_button()
         if vehicle_id in self._selected_vehicle_ids:
             self._selected_vehicle_ids = [vid for vid in self._selected_vehicle_ids if vid != vehicle_id]
+            self._schedule_trails()
         self.update_vehicle_count(len(self._vehicles))
         self._refresh_vehicle_panel()
         self._refresh_vehicle_detail()
@@ -712,6 +713,7 @@ class MainWindowVehiclesMixin:
             self._selected_vehicle_ids.remove(vid)
         else:
             self._selected_vehicle_ids.append(vid)
+        self._schedule_trails()      # selected vehicles are the only ones with trails
         v = self._vehicles.get(vid)
         if v is not None:
             self.map_widget.fly_to(v.lat, v.lon, zoom=13)

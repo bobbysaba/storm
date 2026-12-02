@@ -3,7 +3,8 @@ colored by a measured or derived quantity, ported from the storm_ty_edits fork.
 
 The controls are the bottom of the VEHICLES panel (``TrailControls``); the
 trails are built by ``core.trails.TrailBuilder`` from each vehicle's whole
-day of observations and windowed to the archive clock. Storm-relative
+day of observations and windowed to the archive clock. Selecting vehicles
+in the panel limits the trails to them. Storm-relative
 quantities, barbs and time-to-space use the storm track's mean motion
 (TRACK). Rebuilds are coalesced to at most one per 250 ms while playing.
 """
@@ -82,6 +83,16 @@ class MainWindowTrailsMixin:
                     found.setdefault(vehicle_id, history)
         return found
 
+    def _shown_trail_observations(self) -> dict:
+        """The vehicles that get a trail: those selected in the VEHICLES panel
+        when any are, else all of them; never one a drawer has hidden."""
+        observations = self._trail_observations()
+        selected = set(getattr(self, "_selected_vehicle_ids", ()))
+        hidden = getattr(self, "_vehicle_hidden_by_drawer", None)
+        return {vehicle_id: rows for vehicle_id, rows in observations.items()
+                if (not selected or vehicle_id in selected)
+                and not (hidden is not None and hidden(vehicle_id))}
+
     def _refresh_trails(self):
         if not hasattr(self, "trail_controls") or not hasattr(self, "_time_ctrl"):
             return
@@ -92,7 +103,7 @@ class MainWindowTrailsMixin:
         motion = self.track_storm_motion() if hasattr(self, "_track") else None
         track = list(self._track.points) if hasattr(self, "_track") else []
         end = self._time_ctrl.current_time
-        observations = self._trail_observations()
+        observations = self._shown_trail_observations()
         asos_ids = frozenset()
         if time_to_space and motion is not None:
             # ASOS stations join in time-to-space; their pressure is sea-level

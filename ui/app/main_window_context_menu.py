@@ -210,6 +210,7 @@ class MainWindowContextMenuMixin:
                 v for v in self._selected_vehicle_ids if v != vehicle_id
             ]
             self._refresh_vehicle_panel()
+            self._schedule_trails()
         self._on_recenter_clicked()
 
     def _ctx_vehicle_center(self, vehicle_id: str):

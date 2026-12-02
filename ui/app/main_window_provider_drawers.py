@@ -144,6 +144,7 @@ class MainWindowProviderDrawersMixin:
 
     def _set_drawer_vehicles(self, entry, on: bool) -> None:
         entry.vehicles_on = on
+        self._schedule_trails()      # a hidden vehicle's trail goes with it
         when = self._time_ctrl.current_time
         if not on:
             for vehicle_id in list(self._vehicles):
