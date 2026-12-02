@@ -15,12 +15,12 @@ from PyQt6.QtCore import Qt, QTimer, QSize, QStandardPaths
 from ui.controls.routing_controls import _make_loc_icon
 from archive.vehicle_speed import calculate_vehicle_speed, format_vehicle_speed
 from ui.dialogs.scan_sector_dialog import ScanSectorDialog
-from core import units
+from core import live_vehicles, units
 from core.geo import haversine_km
 from core.scan_sector import ScanSector, feature_collection
 from core.observation import Observation
+from core.live_vehicles import LiveVehicles
 from core.vehicle_history import VehicleHistoryStore
-from core.vehicle import Vehicle
 from data.ingest.gps_reader import GPSReader
 from data.ingest.obs_file_watcher import ObsFileWatcher
 from ui.layers.station_plot_layer import StationPlotLayer
@@ -30,6 +30,9 @@ from ui.app.main_window_util import (
 )
 
 log = logging.getLogger("ui.app.main_window")
+
+# by age tier: fresh, caution, aging, stale
+_AGE_COLORS = (P.OK, P.WARN, P.WARN_5, P.ERROR)
 
 
 class MainWindowVehiclesMixin:
@@ -152,12 +155,15 @@ class MainWindowVehiclesMixin:
                 self._last_mqtt_publish = now
 
     def _init_stations(self):
-        self._vehicles: dict[str, Vehicle] = {}
         # archive playback replays old data, so only live sessions persist history
         history_dir = None if self._archive else Path(
             QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppDataLocation)
         ) / "vehicle_history"
         self._vehicle_history = VehicleHistoryStore(history_dir)
+        # data that doesn't say (FOFS files) falls back to [archive] vehicle_icons
+        self._live_vehicles = LiveVehicles(
+            self._vehicle_history, icon_for=lambda vid: settings.SETTINGS.archive.vehicle_icon(vid))
+        self._vehicles = self._live_vehicles.vehicles
         self._vehicle_timeseries_dlg: "VehicleTimeseriesDialog | None" = None
         self._scan_sectors: dict[str, ScanSector] = {}
         self._scan_move_count = 0
@@ -223,40 +229,12 @@ class MainWindowVehiclesMixin:
             self._hide_vehicle(obs.vehicle_id)
             return
 
-        existing = self._vehicles.get(obs.vehicle_id)
-        if obs.vehicle_id == config.VEHICLE_ID:
-            icon_type = config.VEHICLE_ICON
-        else:
-            # data that doesn't say (FOFS files) falls back to [archive] vehicle_icons
-            icon_type = (getattr(obs, "icon_type", None)
-                         or (existing.icon_type if existing else None)
-                         or settings.SETTINGS.archive.vehicle_icon(obs.vehicle_id)
-                         or "car")
-        v = self._vehicles.setdefault(
-            obs.vehicle_id,
-            Vehicle(id=obs.vehicle_id, lat=obs.lat, lon=obs.lon, icon_type=icon_type),
-        )
-        v.icon_type = icon_type
-        v.lat, v.lon, v.latest_obs = obs.lat, obs.lon, obs
-        if obs.timestamp is not None:
-            v.track.append(obs.timestamp.timestamp(), obs.lat, obs.lon)
+        v, history = self._live_vehicles.update(obs, config.VEHICLE_ID, config.VEHICLE_ICON)
         loop_active = self._vehicle_loop_active()
-        
-        # append to vehicle history if this is NOT the local vehicle and has met data
-        if obs.vehicle_id != config.VEHICLE_ID:
-            has_met_data = any([
-                obs.temperature_c is not None,
-                obs.dewpoint_c is not None,
-                obs.wind_speed_ms is not None,
-                obs.pressure_mb is not None,
-            ])
-            if has_met_data:
-                history = self._vehicle_history.append(obs)
-                # live-update timeseries dialog if open (it throttles redraws)
-                if (self._vehicle_timeseries_dlg is not None
-                        and self._vehicle_timeseries_dlg.isVisible()):
-                    self._vehicle_timeseries_dlg.update_vehicle(
-                        obs.vehicle_id, history)
+        # live-update timeseries dialog if open (it throttles redraws)
+        if (history is not None and self._vehicle_timeseries_dlg is not None
+                and self._vehicle_timeseries_dlg.isVisible()):
+            self._vehicle_timeseries_dlg.update_vehicle(obs.vehicle_id, history)
 
         marker_color = self._obs_age_color(obs)
         age_label = self._obs_age_label(obs)
@@ -512,7 +490,7 @@ class MainWindowVehiclesMixin:
             self._update_recenter_btn_visibility()
 
     def _should_display_vehicle_obs(self, obs: Observation) -> bool:
-        return (self._obs_age_minutes(obs) <= 10.0 * 60.0
+        return (self._obs_age_minutes(obs) <= live_vehicles.HIDE_AFTER_MIN
                 and not (hasattr(self, "_vehicle_hidden_by_drawer")
                          and self._vehicle_hidden_by_drawer(obs.vehicle_id)))
 
@@ -548,40 +526,19 @@ class MainWindowVehiclesMixin:
             if self._archive and hasattr(self, "_time_ctrl")
             else datetime.now(timezone.utc)
         )
-        age = ref - obs.timestamp
-        return max(0.0, age.total_seconds() / 60.0)
+        return live_vehicles.age_minutes(obs, ref)
 
     def _obs_age_color(self, obs: Observation) -> str:
-        age_min = self._obs_age_minutes(obs)
-        if age_min <= 1.0:
-            return P.OK  # fresh
-        if age_min <= 3.0:
-            return P.WARN  # caution
-        if age_min <= 5.0:
-            return P.WARN_5  # aging
-        return P.ERROR      # stale
+        return _AGE_COLORS[live_vehicles.age_tier(self._obs_age_minutes(obs))]
 
     def _obs_age_label(self, obs: Observation) -> str:
-        age_min = self._obs_age_minutes(obs)
-        if age_min < 1.0:
-            return "<1m"
-        if age_min < 60.0:
-            return f"{age_min:.0f}m"
-        hours = age_min / 60.0
-        return f"{hours:.1f}h"
+        return live_vehicles.age_label(self._obs_age_minutes(obs))
 
     def _obs_status_sort_key(self, v) -> int:
         """Return a sort key based on ob status color: 0=green, 1=yellow, 2=orange, 3=red, 4=no obs."""
         if not v.latest_obs:
             return 4
-        age_min = self._obs_age_minutes(v.latest_obs)
-        if age_min <= 1.0:
-            return 0
-        if age_min <= 3.0:
-            return 1
-        if age_min <= 5.0:
-            return 2
-        return 3
+        return live_vehicles.age_tier(self._obs_age_minutes(v.latest_obs))
 
     def _on_vehicle_panel_toggled(self, checked: bool) -> None:
         """Reset the size watermark when the panel is hidden so the next

@@ -10,7 +10,7 @@ import pytest
 
 import settings
 from headless.storm_headless.mqtt_settings import MQTTSettingsError, parse_mqtt
-from network.mqtt_client import MQTTClient
+from network.broker import BrokerClient
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -150,14 +150,14 @@ class _FakePaho:
 
 
 def test_a_read_only_client_never_publishes():
-    client = MQTTClient(read_only=True)
+    client = BrokerClient(read_only=True)
     client._client = paho = _FakePaho()
     client.publish("storm/cones/abc", "{}")
     assert paho.published == []
 
 
 def test_a_normal_client_publishes():
-    client = MQTTClient()
+    client = BrokerClient()
     client._client = paho = _FakePaho()
     client.publish("storm/cones/abc", "{}")
     assert paho.published == ["storm/cones/abc"]

@@ -2,12 +2,10 @@
 import json
 import logging
 
-from PyQt6.QtCore import QObject, pyqtSignal
-
 import config
+from core.events import Event
 from core.observation import Observation
 from network import topics
-from network.mqtt_client import MQTTClient
 # the wire format is shared with the headless publisher
 from headless.storm_headless.vehicle_payload import (
     PUBLISH_EXPIRY_S,
@@ -20,16 +18,15 @@ from headless.storm_headless.vehicle_payload import (
 log = logging.getLogger(__name__)
 
 
-class VehicleSync(QObject):
+class VehicleSync:
     """
-    Bidirectional vehicle observation sync over MQTT.
+    Bidirectional vehicle observation sync over MQTT, without Qt: its events
+    come on the thread of the client's (BrokerClient or MQTTClient).
     Used by both Track A (obs file watcher) and Track B (GPS reader).
     """
 
-    vehicle_received = pyqtSignal(object)   # Observation instance
-
-    def __init__(self, mqtt_client: MQTTClient, parent=None):
-        super().__init__(parent)
+    def __init__(self, mqtt_client):
+        self.vehicle_received = Event()   # Observation
         self._mqtt = mqtt_client
         self._root = mqtt_client.topic_root
         self._mqtt.connected.connect(self._on_mqtt_connected)

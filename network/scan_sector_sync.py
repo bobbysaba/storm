@@ -2,18 +2,16 @@
 import json
 import logging
 
-from PyQt6.QtCore import QObject, pyqtSignal
-
+from core.events import Event
 from core.scan_sector import ScanSector
 from network import topics
 from network.expiry import seconds_until_reset
-from network.mqtt_client import MQTTClient
 
 log = logging.getLogger(__name__)
 
 
-class ScanSectorSync(QObject):
-    """Bidirectional current scan-sector sync.
+class ScanSectorSync:
+    """Bidirectional current scan-sector sync, without Qt (see VehicleSync).
 
     Besides the wildcard subscription, it subscribes to each vehicle's own
     scan-sector topic the first time that vehicle is heard from.  AWS IoT
@@ -22,10 +20,8 @@ class ScanSectorSync(QObject):
     just repeats a sector it already has.
     """
 
-    scan_received = pyqtSignal(object)  # ScanSector
-
-    def __init__(self, mqtt_client: MQTTClient, read_only: bool = False, parent=None):
-        super().__init__(parent)
+    def __init__(self, mqtt_client, read_only: bool = False):
+        self.scan_received = Event()   # ScanSector
         self._mqtt = mqtt_client
         self._root = mqtt_client.topic_root
         self._read_only = read_only

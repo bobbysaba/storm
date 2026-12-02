@@ -1,5 +1,5 @@
 """Why a broker connection fails, in words a user can act on: shared by
-the STORM GUI (network/mqtt_client.py), check_broker.py and the headless
+the STORM GUI (network/broker.py), check_broker.py and the headless
 publisher (its log and --check). Standard library and paho only."""
 from __future__ import annotations
 

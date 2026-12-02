@@ -1,11 +1,11 @@
-"""network/mqtt_client.py says why a broker connection fails, and a refusal's
+"""network/broker.py says why a broker connection fails, and a refusal's
 reason isn't overwritten by the disconnect that follows it."""
 import socket
 import ssl
 import threading
 
-from network import mqtt_client
-from network.mqtt_client import MQTTClient, describe_connect_error
+from network import broker
+from network.broker import BrokerClient, describe_connect_error
 
 
 def _free_port() -> int:
@@ -47,7 +47,7 @@ class _Code:
 
 
 def test_a_refusal_stands_over_the_disconnect_after_it():
-    client = MQTTClient()
+    client = BrokerClient()
     codes = []
     client.disconnected.connect(codes.append)
     client._on_connect(None, None, None, _Code(135, True), None)
@@ -59,9 +59,9 @@ def test_a_refusal_stands_over_the_disconnect_after_it():
 
 
 def test_a_failed_connect_is_explained(monkeypatch):
-    client = MQTTClient()
+    client = BrokerClient()
     client._target = ("broker.test", 8883, None)
-    monkeypatch.setattr(mqtt_client, "describe_connect_error", lambda *a: "can't find the host")
+    monkeypatch.setattr(broker, "describe_connect_error", lambda *a: "can't find the host")
     reasons = []
     client.connect_failed.connect(reasons.append)
     client._on_connect_fail(None, None)
@@ -69,9 +69,9 @@ def test_a_failed_connect_is_explained(monkeypatch):
 
 
 def test_a_drop_before_the_broker_answers_is_a_connect_failure(monkeypatch):
-    client = MQTTClient()
+    client = BrokerClient()
     client._target = ("broker.test", 8883, None)
-    monkeypatch.setattr(mqtt_client, "describe_connect_error",
+    monkeypatch.setattr(broker, "describe_connect_error",
                         lambda *a: "the broker wants a client certificate")
     reasons, codes = [], []
     client.connect_failed.connect(reasons.append)
@@ -118,7 +118,7 @@ def test_a_logger_file_without_position_columns_is_reported(tmp_path, caplog):
 
 
 def test_a_refused_subscription_is_reported():
-    client = MQTTClient()
+    client = BrokerClient()
     client._pending_subs[7] = "storm/annotations/+"
     refused = []
     client.subscribe_refused.connect(lambda topic, why: refused.append((topic, why)))

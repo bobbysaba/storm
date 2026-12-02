@@ -16,7 +16,7 @@ from headless.storm_headless import topics
 from headless.storm_headless.mqtt_settings import MQTTSettingsError, parse_mqtt
 from headless.storm_headless.vehicle_payload import vehicle_topic
 from network.annotation_sync import AnnotationSync
-from network.mqtt_client import MQTTClient
+from network.broker import BrokerClient
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -100,7 +100,7 @@ class _FakePaho:
 
 
 def test_sync_modules_use_the_clients_root():
-    client = MQTTClient(topic_root="lab")
+    client = BrokerClient(topic_root="lab")
     client._client = paho = _FakePaho()
     sync = AnnotationSync(client)
     received = []
@@ -174,7 +174,7 @@ def test_annotations_expire_at_the_clients_reset_hour(monkeypatch):
     import network.item_sync as item_sync
     seen = []
     monkeypatch.setattr(item_sync, "seconds_until_reset", lambda h: seen.append(h) or 60)
-    client = MQTTClient(daily_reset_utc=3)
+    client = BrokerClient(daily_reset_utc=3)
     client._client = _FakePaho()
     AnnotationSync(client).publish_create(Annotation.new("flooded", 35.0, -97.0))
     assert seen == [3]
