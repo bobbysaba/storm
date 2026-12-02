@@ -10,6 +10,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ### Fixed
 - The Day 3 significant outlook no longer comes up empty after viewing the probability outlook.
 - SPC significant areas (CIG1-3) no longer disappear when the probabilities update and the significant area doesn't.
+- The hazard dot clears after a failed fetch once polling works again, even if nothing has changed. It used to wait for new data.
+- A hazard reply that can't be read is tried again instead of being skipped until it changes.
 
 ### Removed
 - `boto3` from `envs/storm.yml`. Nothing in STORM imports it; dropping it (with botocore and s3transfer) makes the environment about 130 MB smaller. An existing environment can keep it; it does no harm.

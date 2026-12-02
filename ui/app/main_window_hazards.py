@@ -26,6 +26,7 @@ class MainWindowHazardsMixin:
         self._hazard_fetcher.nws_raw_phenoms_received.connect(self._on_nws_raw_phenoms)
         self._hazard_fetcher.spc_watches_received.connect(self._on_spc_watches_received)
         self._hazard_fetcher.spc_mds_received.connect(self._on_spc_mds_received)
+        self._hazard_fetcher.up_to_date.connect(self._on_hazard_data_received)
         self._hazard_fetcher.fetch_error.connect(self._on_hazard_error)
 
         self.map_widget.feature_clicked.connect(self._on_spc_feature_clicked)

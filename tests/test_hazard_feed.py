@@ -110,7 +110,7 @@ def test_fetcher_repeats_every_event_as_a_signal():
     from data.fetchers.hazard_fetcher import HazardFetcher
     fetcher = HazardFetcher()
     args = {"spc_received": tuple("abcdef"), "nws_raw_phenoms_received": ({"TO"},),
-            "connectivity_changed": (False,)}
+            "connectivity_changed": (False,), "up_to_date": ()}
     for name in hf.HazardFeed.EVENTS:
         got = []
         getattr(fetcher, name).connect(lambda *a, got=got: got.append(a))
@@ -192,3 +192,57 @@ def test_offline_after_two_failed_cycles_and_back():
     with mock.patch.object(hf, "urlopen", side_effect=not_modified):
         f._fetch_cycle()
     assert got == [False, True]
+
+
+def _count(event):
+    got = []
+    event.connect(lambda: got.append(1))
+    return got
+
+
+def _cycle(feed, reply):
+    with mock.patch.object(hf, "urlopen", side_effect=reply):
+        feed._fetch_cycle()
+
+
+def _ok(req, timeout):
+    return _Resp(b'{"features":[]}')
+
+
+def test_up_to_date_after_an_unchanged_poll():
+    f = hf.HazardFeed()
+    f.set_nws_enabled(True)
+    got = _count(f.up_to_date)
+    _cycle(f, _ok)
+    _cycle(f, URLError("down"))
+    assert len(got) == 1
+    _cycle(f, _ok)
+    assert len(got) == 2
+
+
+def test_a_failing_outlook_is_not_cleared_by_a_good_warnings_poll():
+    f = hf.HazardFeed()
+    f.set_nws_enabled(True)
+    f.set_spc_category_enabled("ENH", True)
+    got = _count(f.up_to_date)
+
+    def spc_down(req, timeout):
+        if "spc_wx_outlks" in req.full_url.lower():
+            raise URLError("down")
+        return _ok(req, timeout)
+    _cycle(f, spc_down)
+    _cycle(f, _ok)                                    # outlook isn't due yet
+    assert got == []
+    f.set_spc_category_enabled("ENH", False)
+    _cycle(f, _ok)
+    assert len(got) == 1
+
+
+def test_an_unreadable_reply_is_tried_again():
+    f = hf.HazardFeed()
+    f.set_nws_enabled(True)
+    errors, got = [], _count(f.up_to_date)
+    f.fetch_error.connect(errors.append)
+    for _ in range(2):
+        _cycle(f, lambda req, timeout: _Resp(b"{bad"))
+    assert len(errors) == 2 and got == []
