@@ -169,7 +169,7 @@ class Replay:
         folder = self.day.folder / "radar"
         textures = {name: (folder / f"{scan['token']}.{name}.png").read_bytes()
                     for name in ("data", "az", "lut")}
-        self._radar.add(scan["token"], datetime.fromisoformat(scan["time"]), scan["label"],
+        self._radar.add(scan["product"], scan["token"], datetime.fromisoformat(scan["time"]), scan["label"],
                         scan["meta"], textures)
 
     def _file(self, token: str) -> bytes:

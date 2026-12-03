@@ -2,7 +2,8 @@
 
 A server that runs STORM's headless core and shows what it learns on the same
 map page the desktop window uses (`ui/map/map_template.html`). Read-only so
-far: live reflectivity from one radar with its loop, GOES satellite, the SPC outlooks, watches, MDs and NWS
+far: one radar's reflectivity, velocity, correlation coefficient and specific
+differential phase with their loops, GOES satellite, the SPC outlooks, watches, MDs and NWS
 warnings, the team's vehicles, and its annotations, drawings and storm cones
 (click one for its details).
 Clicking an outlook, MD, watch or warning opens its text.
@@ -22,7 +23,9 @@ by default `http://HOST:PORT`), so a tunnel on another port loads a blank map.
 
 Every visitor sees the same radar, KTLX unless you pass `--radar-site` (`""`
 for none). The time bar plays the last scans (up to six, within 35 minutes);
-a browser downloads the older ones when its visitor first plays or steps.
+a browser downloads the older ones when its visitor first plays or steps, and
+only for the product it is showing. Velocity is the 0.5° super-resolution
+product (N0G); the desktop's live VELOCITY falls back to the 1.8° one (NBU).
 Space plays or pauses, `[` and `]` step. With radar off the same bar loops
 satellite. With VEH on (under the gear, off by default) vehicles are drawn where
 they were at the loop time.
@@ -42,7 +45,9 @@ with that path or without it.
   their own choice, made in the page.
 - `radar.py` follows one site (`data/radar/feed.py`) and turns each scan
   into the textures the map page's WebGL layer draws (`ui/map/radar_gl.py`),
-  once for all visitors. Browsers are told each loop scan's time and token, and
+  once for all visitors. Velocity, CC and KDP are shown only where
+  reflectivity is, as on the desktop; the server blanks the other gates.
+  Browsers are told each loop scan's time and token, and
   fetch `/radar/gl/*.png?t=TOKEN`. A browser without WebGL says it couldn't
   draw the radar.
 - `server.py` serves the page, its assets and `/events`, a stream of
@@ -92,7 +97,7 @@ public archives; its docstring has the command, and
 
 ## What isn't here yet
 
-Velocity and the other radar products, choosing a radar site, surface observations,
+Radar tilts and dealiasing (ARCHIVE tools), choosing a radar site, surface observations,
 scan sectors, placing or editing shared items, the shared-items fetch for brokers
 without retained wildcard messages, station plots and timeseries, the layers pill and settings, and ARCHIVE.
 MONITOR first; the order is in the pull request that added this.

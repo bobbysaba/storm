@@ -42,7 +42,9 @@
   var selected = [];        // ids, in the order they were picked
   var panelOpen = false;
   var broker = "";          // "ok", "offline" or "none", from the server
-  var frames = [];          // the recent scans, oldest first: label, time, meta, token
+  var scans = {};           // by radar product, oldest first: label, time, meta, token
+  var product = cfg.radarProducts[0][0];       // this visitor's
+  var frames = [];          // that product's scans
   var shownAt = "";         // the scan this visitor stepped to; "" follows the newest
   var looping = false;
   var satAt = "";           // with radar off: the satellite time stepped to, "" for newest
@@ -93,8 +95,10 @@
       call(fn, args);
     });
     broker = "";
+    scans = {};
     frames = [];
     stopLoop();
+    updateProducts();
     drawRadar();
     sat = {};
     night = {};
@@ -110,7 +114,7 @@
       replayClock = { now: msg.clock.now, speed: msg.clock.speed, at: performance.now() };
       return;
     }
-    if (msg.radar) { setFrames(msg.radar.frames); return; }
+    if (msg.radar) { setScans(msg.radar); return; }
     if (msg.satellite) { setSatellite(msg.satellite); return; }
     if (msg.vehicle) { details[msg.vehicle.id] = msg.vehicle; updateVehicles(); return; }
     if (msg.item) {
@@ -220,6 +224,30 @@
   }
 
   function current() { return frames[frameIndex()] || null; }
+
+  function setScans(msg) {
+    scans[msg.product] = msg.frames;
+    updateProducts();
+    if (msg.product === product) setFrames(msg.frames);
+  }
+
+  // another product starts live, as on the desktop
+  function setProduct(code) {
+    stopLoop();
+    product = code;
+    frames = scans[code] || [];
+    fetched = {};
+    radarFailed = false;
+    drawRadar();
+  }
+
+  // one with no scans can't be picked
+  function updateProducts() {
+    if (!els.product) return;
+    [].forEach.call(els.product.options, function (o) {
+      o.disabled = o.value !== product && !(scans[o.value] || []).length;
+    });
+  }
 
   function setFrames(next) {
     frames = next;
@@ -817,7 +845,13 @@
     var row = el("div", "sv-row");
     var site = el("span", "sv-day", "Stations: " + cfg.radarSite);
     site.title = "The browser viewer shows " + cfg.radarSite;
-    var product = el("span", "sv-day", "REFLECTIVITY (SR)");
+    var pick = els.product = el("select", "sv-day sv-product");
+    pick.title = "Radar product";
+    pick.setAttribute("aria-label", "Radar product");
+    cfg.radarProducts.forEach(function (p) { pick.add(new Option(p[1], p[0])); });
+    pick.value = product;
+    pick.addEventListener("change", function () { setProduct(pick.value); });
+    updateProducts();
 
     var show = el("label", "sv-check");
     var box = el("input");
@@ -841,7 +875,7 @@
 
     els.radarError = el("span", "sv-scan", "This browser couldn't draw the radar");
     els.radarError.hidden = true;
-    row.append(site, product, show, opacity, els.radarError);
+    row.append(site, pick, show, opacity, els.radarError);
     drawer.appendChild(row);
     updateRadar();
     return drawer;

@@ -17,6 +17,7 @@ from ui import palette as P
 from ui.hazard_legend import NWS_PHENOM_LEGEND, PRODUCT_LEGENDS
 from ui.toolbar_icons import TOOLBAR_SVGS
 from web.hub import Hub
+from web.radar import PRODUCTS
 
 log = logging.getLogger(__name__)
 
@@ -39,6 +40,7 @@ def page_head(base: str, radar_site: str = "", satellite: bool = False, replay: 
     """The tags that connect the map page to this server (in place of Qt's)."""
     # the version, icons and legend are the desktop's own
     cfg = json.dumps({"base": base, "version": config.VERSION, "radarSite": radar_site,
+                      "radarProducts": PRODUCTS,
                       "radarAge": list(config.LAYER_AGE_THRESHOLDS_MIN["radar"]),
                       "icons": {k: TOOLBAR_SVGS[k]
                                 for k in ("radar", "satellite", "hazards", "vehicles", "gear")},

@@ -33,7 +33,6 @@ log = logging.getLogger("replay.build")
 # how far before the window the data starts: as far as a loop reaches back
 HISTORY = timedelta(minutes=40)
 RADAR_BUCKET = "https://unidata-nexrad-level3.s3.amazonaws.com"
-RADAR_PRODUCT = "N0B"
 # CONUS as the desktop's ARCHIVE draws it (archive/fetchers/satellite_archive_fetcher.py)
 CONUS_BBOX = [-116.0, 28.0, -82.0, 49.0]
 HAZARD_STEP = timedelta(minutes=1)
@@ -289,31 +288,36 @@ def build_texts(hazards: dict, cache: Path, first: datetime, end: datetime) -> d
 
 def build_radar(site: str, out: Path, cache: Path, start: datetime, end: datetime) -> None:
     from data.radar.radar_decoder import decode_nexrad_l3
-    from ui.map import radar_gl
+    from web import radar
 
     folder = out / "radar"
     folder.mkdir(parents=True, exist_ok=True)
     first = start - HISTORY
-    site3 = site[1:]
-    keys = []
-    for day in sorted({first.date(), end.date()}):
-        keys += s3_keys(RADAR_BUCKET, f"{site3}_{RADAR_PRODUCT}_{day:%Y_%m_%d}_", cache)
+    refs: list = []             # reflectivity, which comes first and masks the rest
     scans = []
-    for key in keys:
-        when = datetime.strptime(key[-19:], "%Y_%m_%d_%H_%M_%S").replace(tzinfo=timezone.utc)
-        if not first <= when <= end:
-            continue
-        scan = decode_nexrad_l3(site, RADAR_PRODUCT, get(f"{RADAR_BUCKET}/{key}", cache))
-        if scan is None or not radar_gl.supports(scan):
-            log.warning("radar: %s can't be drawn", key)
-            continue
-        payload = radar_gl.build_payload(scan, compress_level=9)
-        token = f"{scan.site}-{scan.product}-{int(scan.scan_time.timestamp())}"
-        for name in ("data", "az", "lut"):
-            (folder / f"{token}.{name}.png").write_bytes(payload[f"{name}_png"])
-        scans.append({"t": int(scan.scan_time.timestamp()), "token": token, "label": scan.label,
-                      "time": scan.scan_time.isoformat(), "meta": payload["meta"]})
-    log.info("radar: %d scans", len(scans))
+    for product, _ in radar.PRODUCTS:
+        keys = []
+        for day in sorted({first.date(), end.date()}):
+            keys += s3_keys(RADAR_BUCKET, f"{site[1:]}_{product}_{day:%Y_%m_%d}_", cache)
+        count = len(scans)
+        for key in keys:
+            when = datetime.strptime(key[-19:], "%Y_%m_%d_%H_%M_%S").replace(tzinfo=timezone.utc)
+            if not first <= when <= end:
+                continue
+            scan = decode_nexrad_l3(site, product, get(f"{RADAR_BUCKET}/{key}", cache))
+            if scan is None or not radar.drawable(scan):
+                log.warning("radar: %s can't be drawn", key)
+                continue
+            if product == radar.REFLECTIVITY:
+                refs.append(scan)
+            token, meta, textures = radar.prepare(scan, refs, compress_level=9)
+            for name, png in textures.items():
+                (folder / f"{token}.{name}.png").write_bytes(png)
+            scans.append({"t": int(scan.scan_time.timestamp()), "product": product, "token": token,
+                          "label": scan.label, "time": scan.scan_time.isoformat(), "meta": meta})
+        if len(scans) == count:
+            raise RuntimeError(f"no {product} scans from {site} in the window")
+        log.info("radar %s: %d scans", product, len(scans) - count)
     write_json(out / "radar.json", sorted(scans, key=lambda s: s["t"]))
 
 
