@@ -1,11 +1,12 @@
-"""The viewer's live radar: one site's newest reflectivity scan, turned into
+"""The viewer's live radar: one site's recent reflectivity scans, turned into
 the textures the map page's WebGL layer draws (ui/map/radar_gl.py). The server
 does that once per scan, whoever is looking; each browser does the drawing."""
 import logging
 import threading
 from collections import OrderedDict
+from datetime import timedelta
 
-from data.radar.feed import RadarFeed
+from data.radar.feed import BACKFILL_COUNT, RadarFeed
 from data.radar.radar_decoder import decode_nexrad_l3
 from ui.map import radar_gl
 from web.hub import Hub
@@ -14,9 +15,12 @@ log = logging.getLogger(__name__)
 
 PRODUCT = "N0B"                     # super-resolution base reflectivity
 PRODUCT_NAME = "REFLECTIVITY (SR)"  # as the desktop's product list
-# scans whose textures can still be asked for: a browser may be fetching one
-# as the next arrives
-KEEP = 3
+# the loop, as the desktop's: this many scans, none much older than the newest
+FRAMES = BACKFILL_COUNT
+WINDOW = timedelta(minutes=35)
+# scans whose textures can still be asked for: the loop's, and the ones a
+# browser may still be fetching as newer scans arrive
+KEEP = FRAMES + 2
 # every texture is sent to every visitor, so spend a little more on it than
 # the desktop does
 COMPRESS_LEVEL = 6
@@ -27,11 +31,11 @@ class RadarBoard:
         self._hub = hub
         self._lock = threading.Lock()
         self._textures: OrderedDict[str, dict[str, bytes]] = OrderedDict()
-        self._latest = None                 # the newest scan's time
+        self._frames: list = []             # (scan time, what browsers are told), oldest first
 
     def on_data(self, site: str, product: str, raw: bytes) -> None:
         scan = decode_nexrad_l3(site, product, raw)
-        if scan is None or (self._latest is not None and scan.scan_time <= self._latest):
+        if scan is None or (self._frames and scan.scan_time <= self._frames[-1][0]):
             return
         if not radar_gl.supports(scan):
             log.warning("%s: the browser can't draw this scan", scan.label)
@@ -44,9 +48,11 @@ class RadarBoard:
             self._textures[token] = {name: payload[f"{name}_png"] for name in ("data", "az", "lut")}
             while len(self._textures) > KEEP:
                 self._textures.popitem(last=False)
-        self._latest = scan.scan_time
-        self._hub.status("radar", {"label": scan.label, "time": scan.scan_time.isoformat(),
-                                   "meta": payload["meta"], "token": token})
+        frame = {"label": scan.label, "time": scan.scan_time.isoformat(),
+                 "meta": payload["meta"], "token": token}
+        self._frames.append((scan.scan_time, frame))
+        self._frames = [f for f in self._frames if f[0] >= scan.scan_time - WINDOW][-FRAMES:]
+        self._hub.status("radar", {"frames": [f for _, f in self._frames]})
         log.info("radar: %s", scan.label)
 
     def texture(self, token: str, name: str) -> bytes | None:
@@ -55,9 +61,9 @@ class RadarBoard:
 
 
 def start_radar(site: str, hub: Hub) -> tuple[RadarBoard, RadarFeed]:
-    """Follow one site. Only the newest scan is fetched: there's no loop yet."""
+    """Follow one site, starting with the scans the loop needs."""
     board = RadarBoard(hub)
-    feed = RadarFeed(backfill=1)
+    feed = RadarFeed(backfill=FRAMES)
     feed.new_data.connect(board.on_data)
     feed.fetch_error.connect(lambda why: log.warning("radar: %s", why))
     feed.set_site(site)

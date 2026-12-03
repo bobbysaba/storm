@@ -33,11 +33,16 @@ def board(monkeypatch):
 
 
 def _radar_messages(hub):
+    """The newest scan in each radar message a new browser is sent."""
+    return [frames[-1] for frames in _loops(hub)]
+
+
+def _loops(hub):
     client = hub.connect()
     messages = []
     while not client.messages.empty():
         messages.append(json.loads(client.messages.get_nowait()))
-    return [m["radar"] for m in messages if "radar" in m]
+    return [m["radar"]["frames"] for m in messages if "radar" in m]
 
 
 def test_a_browser_is_told_of_the_newest_scan_and_can_fetch_its_textures(board):
@@ -53,17 +58,35 @@ def test_a_browser_is_told_of_the_newest_scan_and_can_fetch_its_textures(board):
     assert b.texture(got["token"], "az") and b.texture(got["token"], "lut")
 
 
-def test_an_older_scan_is_ignored_and_only_a_few_are_kept(board):
+def test_an_older_scan_is_ignored_and_old_textures_are_dropped(board):
     hub, b = board
     b.on_data("KTLX", "N0B", _scan(10))
     first = _radar_messages(hub)[0]["token"]
     b.on_data("KTLX", "N0B", _scan(5))
     b.on_data("KTLX", "N0B", _scan(10))
     assert _radar_messages(hub)[0]["token"] == first
-    for minutes in (15, 20, 25):
+    for minutes in range(15, 55, 5):
         b.on_data("KTLX", "N0B", _scan(minutes))
     assert b.texture(first, "data") is None
     assert b.texture(_radar_messages(hub)[0]["token"], "data")
+
+
+def test_the_loop_is_the_desktops_six_scans_oldest_first(board):
+    hub, b = board
+    for minutes in range(0, 35, 5):
+        b.on_data("KTLX", "N0B", _scan(minutes))
+    (frames,) = _loops(hub)
+    assert [f["time"] for f in frames] == [(T0 + timedelta(minutes=m)).isoformat()
+                                           for m in range(5, 35, 5)]
+    assert all(b.texture(f["token"], "data") for f in frames)
+
+
+def test_scans_from_before_a_gap_leave_the_loop(board):
+    hub, b = board
+    for minutes in (0, 5, 60):
+        b.on_data("KTLX", "N0B", _scan(minutes))
+    (frames,) = _loops(hub)
+    assert [f["time"] for f in frames] == [(T0 + timedelta(minutes=60)).isoformat()]
 
 
 def test_a_scan_the_browser_cant_draw_is_left_out(board):
