@@ -5,7 +5,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
-## [Unreleased]
+## [3.1.1] - 2026-12-03
+A read-only browser viewer with live radar, a fix for script that crafted broker text could run on the map, and hazard layer fixes.
 
 ### Added
 - A read-only browser viewer, `python -m web`: the team's vehicles, with a vehicle panel and details, its annotations, drawings and storm cones (click one for its details), live reflectivity from one NEXRAD site (`--radar-site`, KTLX by default) with a time bar to loop it (vehicles can follow the loop: VEH under the gear), and the SPC outlooks, watches, MDs and NWS warnings on STORM's map in a web browser. See `web/README.md`.
