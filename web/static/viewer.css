@@ -362,6 +362,9 @@ body:has(#sv-gear) .maplibregl-ctrl-top-right { margin-right: 40px; }
 /* a phone: clear of the map's attribution, zoom and legend buttons */
 @media (max-width: 640px) {
   #sv-top { top: 40px; }
+  /* four toolbar buttons have to fit */
+  #sv-toolbar { gap: 2px; padding: 3px 4px; }
+  #sv-toolbar .sv-tool { padding: 3px 6px; }
   #sv-status { bottom: 40px; width: calc(100vw - 64px); }
   .sv-line { flex-wrap: wrap; height: auto; row-gap: 2px; }
   .sv-div, .sv-space { display: none; }
@@ -373,3 +376,5 @@ body:has(#sv-gear) .maplibregl-ctrl-top-right { margin-right: 40px; }
 @media (max-width: 640px), (max-height: 500px) {
   #sv-vehicles, #sv-detail { max-height: 22vh; }
 }
+
+@media (max-width: 420px) { #sv-toolbar .sv-tool svg { display: none; } }
