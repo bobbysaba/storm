@@ -95,7 +95,7 @@ def test_the_page_allows_exactly_the_calls_the_server_makes():
     js = (ROOT / "web" / "static" / "viewer.js").read_text(encoding="utf-8")
     allowed = set(re.findall(r'"(storm\w+)"', re.search(r"var ALLOWED = \[(.*?)\];", js, re.S).group(1)))
     sent = {fn for fn, _ in relay.HAZARD_CALLS.values()} | {"stormAddVehicle", "stormRemoveVehicle"}
-    sent |= {fn for pair in relay.ITEM_CALLS.values() for fn in pair}
+    sent |= {fn for pair in relay.ITEM_CALLS.values() for fn in pair} | {"stormSetScanSectors"}
     assert allowed == sent
 
 
@@ -310,6 +310,59 @@ def test_a_full_server_answers_503(running):
     sock.close()
 
 
+# --- map controls ----------------------------------------------------------------
+
+def test_scan_sectors_are_sent_together_and_expire():
+    from core.scan_sector import ScanSector
+    hub = Hub()
+    client = hub.connect()
+    board = relay.ItemBoard(hub, 8)
+    now = datetime(2026, 5, 17, 21, tzinfo=timezone.utc)
+    sector = lambda vid, active=True: ScanSector(vid, active, "circle", 40.0, -98.0, range_m=5000.0)
+    vehicles = lambda: [[f["properties"]["vehicle_id"] for f in json.loads(args[0])["features"]]
+                        for fn, args in _calls(_drain(client)) if fn == "stormSetScanSectors"]
+    _drain(client)
+    board.on_scan(sector("a"), now)
+    board.on_scan(sector("b"), now)
+    assert vehicles() == [["a"], ["a", "b"]]
+    board.on_scan(sector("a", active=False), now)
+    assert vehicles() == [["b"]]
+    board.on_scan(sector("never-seen", active=False), now)
+    assert vehicles() == []
+    board.tick(now + timedelta(days=1))                   # the daily reset
+    assert vehicles() == [[]]
+
+
+def test_the_viewers_keys_are_the_desktops():
+    from ui import shortcuts
+    js = (ROOT / "web" / "static" / "viewer.js").read_text(encoding="utf-8")
+    table = re.search(r"var KEYS = \[\n(.*?)\n  \];", js, re.S).group(1)
+    listed = re.findall(r'\["([^"]+)", "(\w+)", "([^"]+)", "([^"]+)"\]', table)
+    desktop = {s.action: (s.group, s.keys[0], s.label) for s in shortcuts.for_mode(shortcuts.LIVE)}
+    assert len(listed) == 11
+    for group, action, key, label in listed:
+        assert desktop[action] == (group, key, label), action
+
+
+def test_the_layers_pill_lists_the_desktops_layers():
+    from ui import layer_order
+    from web.server import page_layers
+    page = (ROOT / "ui" / "map" / "map_template.html").read_text(encoding="utf-8")
+    sent = page_layers()
+    assert [key for key, _, _ in sent["order"]] == layer_order.DEFAULT_LAYERS
+    radar = next(ids for key, _, ids in sent["order"] if key == "radar")
+    assert "radar-gl" in radar and "var RADAR_GL_LYR = 'radar-gl'" in page
+    assert "radar-gl" not in layer_order.MAPLIBRE_LAYERS["radar"]
+
+
+def test_text_size_scales_only_font_sizes():
+    from web.server import _FONT_PX, WEB_STATIC, stylesheet
+    css = stylesheet(WEB_STATIC / "viewer.css").decode()
+    assert "font-size: calc(11px * var(--text-scale, 1));" in css
+    assert 'font: 500 calc(11px * var(--text-scale, 1)) "Segoe UI"' in css
+    assert not _FONT_PX.search(css)
+
+
 # --- without Qt ------------------------------------------------------------------
 
 def test_the_viewer_runs_without_qt():
@@ -479,10 +532,12 @@ def test_items_from_the_broker_reach_the_board():
     from network.annotation_sync import AnnotationSync
     from network.broker import BrokerClient
     from network.drawing_sync import DrawingSync
+    from network.scan_sector_sync import ScanSectorSync
     from network.storm_cone_sync import StormConeSync
     hub, board, a, _, _ = _item_board()
     client = BrokerClient()
-    board.listen(AnnotationSync(client, True), DrawingSync(client, True), StormConeSync(client, True))
+    board.listen(AnnotationSync(client, True), DrawingSync(client, True), StormConeSync(client, True),
+                 ScanSectorSync(client, read_only=True))
     client.message_received.emit(f"storm/annotations/{a.id}", json.dumps(a.to_dict()).encode())
     assert [c[0] for c in _calls(_drain(hub.connect()))[1:] if isinstance(c, tuple)] == ["stormAddAnnotation"]
     client.message_received.emit(f"storm/annotations/{a.id}", b"")

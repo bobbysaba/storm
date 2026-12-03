@@ -12,6 +12,7 @@ from core import live_vehicles, units
 from core.annotation import ANNOTATION_TYPE_MAP
 from core.drawing import DRAWING_TYPE_MAP, FRONT_TYPE_KEYS
 from core.live_vehicles import LiveVehicles
+from core.scan_sector import ScanSector, feature_collection
 from core.vehicle_history import VehicleHistoryStore
 from network.expiry import seconds_until_reset
 from ui import palette as P
@@ -239,11 +240,12 @@ def _cone_details(c) -> dict:
 
 
 class ItemBoard:
-    """The team's annotations, drawings and storm cones, read only.
+    """The team's annotations, drawings, storm cones and scan sectors, read
+    only.
 
     The desktop is started fresh each field day; this server isn't, so it
-    expires items itself: annotations and drawings at the daily reset after
-    they last arrived (when the broker drops them too), cones an hour after
+    expires items itself: annotations, drawings and scan sectors at the daily
+    reset after they last arrived (when the broker drops them too), cones an hour after
     they were made. Safe to call from any thread."""
 
     def __init__(self, hub: Hub, daily_reset_utc: int):
@@ -251,15 +253,17 @@ class ItemBoard:
         self._reset_hour = daily_reset_utc
         self._lock = threading.Lock()
         self._expires: dict[tuple[str, str], datetime] = {}
+        self._scans: dict[str, ScanSector] = {}     # by vehicle id
 
-    def listen(self, annotations, drawings, cones) -> None:
-        """Take the items from the three syncs (network/*_sync.py)."""
+    def listen(self, annotations, drawings, cones, scans) -> None:
+        """Take the items from the four syncs (network/*_sync.py)."""
         annotations.annotation_received.connect(self.on_annotation)
         annotations.annotation_deleted.connect(lambda item_id, _at: self.remove("annotation", item_id))
         drawings.drawing_received.connect(self.on_drawing)
         drawings.drawing_deleted.connect(lambda item_id: self.remove("drawing", item_id))
         cones.cone_received.connect(self.on_cone)
         cones.cone_deleted.connect(lambda item_id: self.remove("cone", item_id))
+        scans.scan_received.connect(self.on_scan)
 
     def on_annotation(self, a, now: datetime | None = None) -> None:
         if a.type_key == "storm_motion":        # drawn as a cone, never a marker
@@ -279,6 +283,16 @@ class ItemBoard:
         self._add("cone", c.id, [c.id, json.dumps(c.build_geojson()), float(c.lat), float(c.lon)],
                   _cone_details(c), made + CONE_LIFE)
 
+    def on_scan(self, scan, now: datetime | None = None) -> None:
+        """One vehicle's current scan sector; an inactive one takes it off."""
+        if not scan.active:
+            self.remove("scan", scan.vehicle_id)
+            return
+        with self._lock:
+            self._expires["scan", scan.vehicle_id] = self._next_reset(now)
+            self._scans[scan.vehicle_id] = scan
+            self._send_scans()
+
     def tick(self, now: datetime | None = None) -> None:
         now = now or datetime.now(timezone.utc)
         with self._lock:
@@ -288,6 +302,11 @@ class ItemBoard:
     def remove(self, kind: str, item_id: str) -> None:
         with self._lock:
             self._remove_locked(kind, item_id)
+
+    def _send_scans(self) -> None:
+        # the page takes them all at once, as the desktop sends them
+        self._hub.publish("stormSetScanSectors", [json.dumps(feature_collection(list(self._scans.values())))],
+                          key="scans")
 
     def _next_reset(self, now: datetime | None) -> datetime:
         now = now or datetime.now(timezone.utc)
@@ -301,5 +320,9 @@ class ItemBoard:
 
     def _remove_locked(self, kind: str, item_id: str) -> None:
         self._expires.pop((kind, item_id), None)
+        if kind == "scan":
+            if self._scans.pop(item_id, None):
+                self._send_scans()
+            return
         self._hub.forget(f"info:{kind}:{item_id}")
         self._hub.drop(f"{kind}:{item_id}", ITEM_CALLS[kind][1], [item_id])

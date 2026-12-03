@@ -11,6 +11,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - GOES satellite in the browser viewer: CONUS visible (nowCOAST) and the two MESO sectors, visible or infrared (infrared after dark unless you choose), following the radar loop. The server renders the MESO sectors from NOAA's files on AWS, only while a page is open; `--no-satellite` turns satellite off.
 
 ### Fixed
+- Scan sector labels are drawn on the map. They asked for a font STORM doesn't ship.
 - An SPC outlook layer that fails to download is tried again at the next poll (2 minutes) instead of after 15. Until then the map could show a significant area without its probabilities.
 
 ### Removed

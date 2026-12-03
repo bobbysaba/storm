@@ -135,15 +135,19 @@ def build_vehicles(case: Path, out: Path, start: datetime, end: datetime) -> Non
 def build_items(case: Path, out: Path, end: datetime) -> None:
     items = []
     for url, body in package_members(case, "mqtt history"):
-        named = re.search(r"storm\.(annotations|cones|drawings)\.\d{8}$", url)
+        named = re.search(r"storm\.(annotations|cones|drawings|scan_sectors)\.\d{8}$", url)
         if not named:
-            continue                    # scan sectors: the viewer doesn't draw them yet
-        kind = {"annotations": "annotation", "cones": "cone", "drawings": "drawing"}[named[1]]
+            continue
+        kind = {"annotations": "annotation", "cones": "cone", "drawings": "drawing",
+                "scan_sectors": "scan"}[named[1]]
         for line in body.decode("utf-8", "replace").splitlines():
             if not line.strip():
                 continue
             record = json.loads(line)
-            stamp = record.get("deleted_at") if record.get("deleted") else record.get("created_at")
+            if kind == "scan":
+                stamp = record.get("timestamp")
+            else:
+                stamp = record.get("deleted_at") if record.get("deleted") else record.get("created_at")
             if stamp and parse_iso(stamp) <= end:
                 items.append([parse_iso(stamp).timestamp(), kind, record])
     items.sort(key=lambda item: item[0])

@@ -5,7 +5,9 @@ map page the desktop window uses (`ui/map/map_template.html`). Read-only so
 far: one radar's reflectivity, velocity, correlation coefficient and specific
 differential phase with their loops, GOES satellite, the SPC outlooks, watches, MDs and NWS
 warnings, the team's vehicles with their station plots and timeseries, and its
-annotations, drawings and storm cones (click one for its details). A replay
+annotations, drawings, storm cones (click one for its details) and scan
+sectors. MAP has MEASURE and the ANNOTATIONS switch, the layers pill reorders
+what is on, and the gear has text size and the keyboard shortcuts. A replay
 also has surface (ASOS) station plots.
 Clicking an outlook, MD, watch or warning opens its text.
 It is the start of the hosted demo, and of a browser version of STORM.
@@ -111,9 +113,19 @@ runs it faster. `web/replay/build.py` makes `DIR` from a case package and the
 public archives; its docstring has the command, and
 `web/demo/storm.replay.toml` the settings for 17 May 2026.
 
+## Map controls
+
+The layers pill and the keys are the desktop's (`ui/layer_order.py`,
+`ui/shortcuts.py`); the keys listed are the ones for what the viewer has. Layer
+order and text size are each visitor's, kept in their browser. APPLY ORDER only ever
+moves a layer up (past roads if it has to), and the place names stay on top;
+the browser's radar layer (`radar-gl`) is part of Radar. There is no route
+(the desktop's viewer has none) and no LANDCOVER or SAT base map, which need
+tile files the server doesn't have.
+
 ## What isn't here yet
 
 Radar tilts and dealiasing (ARCHIVE tools), choosing a radar site, surface observations
-from a live server, scan sectors, placing or editing shared items, the shared-items fetch for brokers
-without retained wildcard messages, the layers pill and settings, and ARCHIVE.
+from a live server, placing or editing shared items, the shared-items fetch for brokers
+without retained wildcard messages, and ARCHIVE.
 MONITOR first; the order is in the pull request that added this.

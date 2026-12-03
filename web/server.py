@@ -7,6 +7,7 @@ does TLS and compression.
 import json
 import logging
 import queue
+import re
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
@@ -14,6 +15,7 @@ from urllib.parse import parse_qs, unquote, urlsplit
 import config
 from core.goes_ir import IR_MAX_K, IR_MIN_K, IR_STOPS
 from ui import palette as P
+from ui.layer_order import ALWAYS_ON_TOP, DEFAULT_LAYERS, LAYER_LABELS, MAPLIBRE_LAYERS
 from ui.hazard_legend import NWS_PHENOM_LEGEND, PRODUCT_LEGENDS
 from ui.layers.surface_plot_layer import ASOS_FRESH_MIN
 from ui.toolbar_icons import TOOLBAR_SVGS
@@ -37,6 +39,19 @@ CONTENT_TYPES = {
 }
 
 
+def page_layers() -> dict:
+    """The layers pill's groups, bottom to top, as the desktop's."""
+    groups = dict(MAPLIBRE_LAYERS)
+    # the browser draws radar with WebGL, whose layer the desktop's table lacks
+    groups["radar"] = [*groups["radar"], "radar-gl"]
+    return {"order": [[key, LAYER_LABELS[key], groups[key]] for key in DEFAULT_LAYERS],
+            "onTop": ALWAYS_ON_TOP}
+
+
+# the desktop scales its text, not its boxes (ui/text_scale.py)
+_FONT_PX = re.compile(r"(?<![\w-])(font(?:-size)?:\s*(?:\d{3}\s+)?)(\d+(?:\.\d+)?)px")
+
+
 def page_head(base: str, radar_site: str = "", satellite: bool = False, replay: bool = False,
               surface: bool = False) -> str:
     """The tags that connect the map page to this server (in place of Qt's)."""
@@ -46,7 +61,8 @@ def page_head(base: str, radar_site: str = "", satellite: bool = False, replay: 
                       "radarAge": list(config.LAYER_AGE_THRESHOLDS_MIN["radar"]),
                       "icons": {k: TOOLBAR_SVGS[k]
                                 for k in ("radar", "satellite", "hazards", "surface", "vehicles",
-                                          "gear")},
+                                          "map", "gear")},
+                      "layers": page_layers(),
                       "surface": surface,
                       "surfaceAge": list(ASOS_FRESH_MIN),
                       "ageColors": [P.OK, P.WARN, P.ERROR],
@@ -63,6 +79,7 @@ def page_head(base: str, radar_site: str = "", satellite: bool = False, replay: 
             f"  <script>window.STORM_WEB = {cfg};</script>\n"
             f'  <script src="{base}/web/shim.js"></script>\n'
             f'  <script src="{base}/web/timeseries.js"></script>\n'
+            f'  <script src="{base}/web/layers.js"></script>\n'
             f'  <script src="{base}/web/viewer.js"></script>')
 
 
@@ -76,7 +93,8 @@ def build_page(base: str, radar_site: str = "", satellite: bool = False, replay:
 def stylesheet(path: Path) -> bytes:
     """web/static CSS names colors as the desktop's stylesheets do ($token,
     $token@alpha, from ui/palette.py)."""
-    return P.qss(path.read_text(encoding="utf-8")).encode("utf-8")
+    css = P.qss(path.read_text(encoding="utf-8"))
+    return _FONT_PX.sub(r"\1calc(\2px * var(--text-scale, 1))", css).encode("utf-8")
 
 
 def _file_under(folder: Path, relative: str) -> Path | None:

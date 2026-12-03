@@ -12,6 +12,7 @@ from pathlib import Path
 from core.annotation import Annotation
 from core.drawing import DrawingAnnotation
 from core.observation import Observation
+from core.scan_sector import ScanSector
 from core.storm_cone import StormCone
 from data.satellite.frames import MESO_KEEP_S
 from web.hazard_text import HazardText
@@ -32,7 +33,7 @@ SATELLITE_DELAY_S = 30
 SURFACE_DELAY_S = 180
 CONUS_FRAMES = 10
 ITEMS = {"annotation": (Annotation, "on_annotation"), "drawing": (DrawingAnnotation, "on_drawing"),
-         "cone": (StormCone, "on_cone")}
+         "cone": (StormCone, "on_cone"), "scan": (ScanSector, "on_scan")}
 
 
 def utc(epoch: float) -> datetime:

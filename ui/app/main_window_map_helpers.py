@@ -2,6 +2,7 @@
 from datetime import datetime, timezone
 
 from core.geo import haversine_km
+from ui.layer_order import ALWAYS_ON_TOP
 from ui.widgets.layer_order_pill import MAPLIBRE_LAYERS
 from ui.map.widget import TILES_PATH
 from ui.controls.radar_controls import NEXRAD_SITES, NOT_NEAREST_SITES
@@ -106,20 +107,6 @@ class MainWindowMapHelpersMixin:
             self._clock_layout_synced = True
 
 
-    # Symbol layers from the base map style (place names, road labels) that
-    # must always render above any user-reorderable data layer. Listed
-    # bottom→top in their original style order so the final z-order matches
-    # the static stylesheet after we promote them.
-    _ALWAYS_ON_TOP_LAYERS: tuple[str, ...] = (
-        "road-label-motorway",
-        "road-label-primary",
-        "road-label-tertiary",
-        "road-label-minor",
-        "state-label",
-        "place-city",
-        "place-village",
-    )
-
     def _apply_layer_order(self, order: list[str]) -> None:
         """Reorder MapLibre layers to match the confirmed layer stack (bottom → top)."""
         # walk bottom→top.  For each group, move every layer in the group
@@ -144,7 +131,7 @@ class MainWindowMapHelpersMixin:
         # Promote place-name / road-label symbol layers to the very top so
         # data layers (radar, satellite, etc.) can never bury them, regardless
         # of the user's chosen order.
-        for lid in self._ALWAYS_ON_TOP_LAYERS:
+        for lid in ALWAYS_ON_TOP:
             self.map_widget.move_layer_before(lid, None)
 
     def _set_layer_active(self, key: str, active: bool) -> None:

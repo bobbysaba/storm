@@ -19,7 +19,8 @@
     "stormAddDrawing",
     "stormRemoveDrawing",
     "stormAddStormCone",
-    "stormRemoveStormCone"
+    "stormRemoveStormCone",
+    "stormSetScanSectors"
   ];
   // shared items: the call that draws one, and the call that takes it off
   var ITEMS = {
@@ -31,7 +32,7 @@
                 stormRemoveStormCone: "cone" };
 
   var EMPTY_LAYERS = { stormSetSpcGeoJSON: 6, stormSetNwsWarningsGeoJSON: 1,
-                       stormSetSpcWatchesGeoJSON: 1, stormSetSpcMdsGeoJSON: 1 };
+                       stormSetSpcWatchesGeoJSON: 1, stormSetSpcMdsGeoJSON: 1, stormSetScanSectors: 1 };
   var vehicles = {};        // on the map, by id: what draws each where it is now
   var stationPlots = true;  // this visitor's "station plots", as the desktop's
   var plots = {};           // each vehicle's plot, by id: the latest, and what is drawn
@@ -78,6 +79,10 @@
   var els = {};
   var replayClock = null;   // a replay's time: {now, speed, at}; null when live
   var satModeDrawn = "";
+  var scanCount = 0;        // scan sectors on the map
+  var measuring = false;    // the MEASURE button
+  var measured = 0;         // points placed so far
+  var textScale = 100;      // this visitor's text size, %
 
   // what time it is for the data on screen: the server's clock in a replay
   function now() {
@@ -105,6 +110,7 @@
     items = {};
     info = {};
     closeItem();
+    scanCount = 0;
     Object.keys(EMPTY_LAYERS).forEach(function (fn) {
       var args = [];
       for (var i = 0; i < EMPTY_LAYERS[fn]; i++) args.push(EMPTY);
@@ -160,9 +166,11 @@
       removePlot(msg.args[0]);
       updateVehicles();
     }
+    if (msg.fn === "stormSetScanSectors") scanCount = features(msg.args[0]).length;
     if (msg.fn === "stormSetNwsWarningsGeoJSON") setWarnings(msg.args[0]);
     else call(msg.fn, msg.args);
     updateStatus();
+    updateLayers();
   }
 
   function el(tag, cls, text) {
@@ -343,6 +351,7 @@
   }
 
   function drawBox() {
+    setMeasure(false);
     asosBox = null;
     asosNote = "ASOS — drag a box on the map";
     boxMode(false);
@@ -353,6 +362,7 @@
   function setAsos(want) {
     asos = want;
     asosNote = "";
+    if (asos && !asosBox) setMeasure(false);          // one tool has the clicks
     if (asos && !asosBox) { drawBox(); return; }
     boxMode(false);
     drawSurface();
@@ -386,6 +396,7 @@
   }
 
   function updateSurface() {
+    updateLayers();
     if (!els.asos) return;
     press(els.asos, asos);
     els.newBox.hidden = !asos;
@@ -641,6 +652,7 @@
     }
     if (els.radarError) els.radarError.hidden = !radarFailed;
     updateTimeline();
+    updateLayers();
   }
 
   function minutesSince(time) {
@@ -754,6 +766,8 @@
     if (time || own) fetchSatellite(own);
     updateSatellite(frame, time);
     updateTimeline();
+    updateLayers();
+    if (window.StormLayers) window.StormLayers.changed();
   }
 
   function updateSatellite(frame, time) {
@@ -1040,24 +1054,6 @@
     window.addEventListener("resize", placeTimeline);
   }
 
-  // the desktop's time bar keys: Space plays or pauses, [ and ] step
-  function bindKeys() {
-    var tabbed = false;     // focus got where it is by Tab, so Space belongs to it
-    document.addEventListener("pointerdown", function () { tabbed = false; }, true);
-    document.addEventListener("keydown", function (e) {
-      if (e.key === "Tab") { tabbed = true; return; }
-      var space = e.key === " ";
-      if (!space && e.key !== "[" && e.key !== "]") return;
-      if ((e.ctrlKey || e.metaKey || e.altKey) && !e.getModifierState("AltGraph")) return;
-      if (!driver() || (els.item && els.item.open)) return;
-      if (e.target.matches("textarea, input:not([type=checkbox]):not([type=range])")) return;
-      if (space && tabbed && e.target !== document.body) return;
-      e.preventDefault();
-      if (!space) step(e.key === "[" ? -1 : 1);
-      else if (!e.repeat) togglePlay();
-    }, true);
-  }
-
   function ageText(minutes) {
     if (minutes < 60) return minutes + "m";
     var hours = Math.floor(minutes / 60);
@@ -1112,11 +1108,38 @@
     return drawer;
   }
 
+  // --- the gear's pill, as the desktop's: text size, the loop's VEH, keys ------
+  var SCALES = [100, 115, 130];
+  var SCALE_KEY = "storm.textScale";
+
+  function setScale(pct) {
+    textScale = pct;
+    document.documentElement.style.setProperty("--text-scale", pct / 100);
+    try { localStorage.setItem(SCALE_KEY, pct); } catch (e) { /* until the page closes */ }
+    Object.keys(els.scales).forEach(function (k) { press(els.scales[k], Number(k) === pct); });
+  }
+
+  function savedScale() {
+    var kept = 100;
+    try { kept = Number(localStorage.getItem(SCALE_KEY)); } catch (e) { /* none */ }
+    return SCALES.indexOf(kept) >= 0 ? kept : 100;
+  }
+
+  function setSettingsOpen(open) {
+    els.settings.hidden = !open;
+    press(els.gear, open);
+  }
+
+  function settingRow(label, tip) {
+    var row = el("div", "sv-setting-row");
+    var name = el("span", "sv-setting", label);
+    name.title = tip;
+    row.appendChild(name);
+    return row;
+  }
+
   function buildSettings() {
-    var gear = button("", function () {
-      pill.hidden = !pill.hidden;
-      press(gear, !pill.hidden);
-    });
+    var gear = els.gear = button("", function () { setSettingsOpen(els.settings.hidden); });
     gear.id = "sv-gear";
     gear.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" ' +
       'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + cfg.icons.gear + "</svg>";
@@ -1124,20 +1147,229 @@
     gear.setAttribute("aria-label", "Settings");
     press(gear, false);
 
-    var pill = el("div", "sv-pill");
+    var pill = els.settings = el("div", "sv-pill");
     pill.id = "sv-settings";
     pill.hidden = true;
-    var label = el("span", "sv-setting", "LOOP");
-    label.title = "What follows the radar loop";
-    var veh = button("VEH", function () {
-      follow = !follow;
+    var size = settingRow("TEXT SIZE", "Size of all interface text");
+    els.scales = {};
+    SCALES.forEach(function (pct) {
+      var b = els.scales[pct] = button(pct + "%", function () { setScale(pct); }, "sv-set");
+      b.title = "Interface text at " + pct + "%";
+      size.appendChild(b);
+    });
+    pill.appendChild(size);
+    if (cfg.radarSite || cfg.satellite) {
+      var loop = settingRow("LOOP", "What follows the radar loop");
+      var veh = button("VEH", function () {
+        follow = !follow;
+        press(veh, follow);
+        placeVehicles();
+      }, "sv-set sv-veh");
+      veh.title = "Vehicles follow the loop, shown where they were";
       press(veh, follow);
-      placeVehicles();
-    }, "sv-veh");
-    veh.title = "Vehicles follow the loop, shown where they were";
-    press(veh, follow);
-    pill.append(label, veh);
+      loop.appendChild(veh);
+      pill.appendChild(loop);
+    }
+    var last = el("div", "sv-setting-row");
+    var keys = button("KEYBOARD SHORTCUTS", function () { setSettingsOpen(false); showKeys(true); }, "sv-set");
+    keys.title = "Show the list of keys (?)";
+    var reset = button("RESET LAYOUT", resetLayout, "sv-set");
+    reset.title = "Close all drawers and 100% text";
+    last.append(keys, reset);
+    pill.appendChild(last);
     document.body.append(gear, pill);
+    setScale(savedScale());
+  }
+
+  function resetLayout() {
+    closeDrawers();
+    if (panelOpen) els.team.click();
+    setScale(100);
+    setSettingsOpen(false);
+  }
+
+  // --- MAP: measure and the annotations, as the desktop's ----------------------
+  function mapElement() { return document.getElementById("map"); }
+
+  function prompt(text) {
+    els.banner.hidden = !text;
+    els.banner.textContent = text ? "▶  " + text : "";
+  }
+
+  function setMeasure(on) {
+    if (!els.measure || on === measuring) return;
+    if (on && asosDrawing) boxCancelled();
+    measuring = on;
+    measured = 0;
+    press(els.measure, on);
+    mapElement().classList.toggle("measuring", on);
+    if (on) {
+      call("stormMeasureActivate", [true]);
+      prompt("measure — click first point  —  Esc to exit");
+    } else {
+      call("stormMeasureClear", []);
+      prompt("");
+    }
+  }
+
+  function mapClick(lat, lon) {
+    if (!measuring || measured >= 2) return;
+    call("stormMeasureClick", [lat, lon]);
+    measured++;
+    if (measured === 1) prompt("measure — click second point  —  Esc to exit");
+    else {
+      // the line stays until MEASURE is turned off; clicks work as usual again
+      mapElement().classList.remove("measuring");
+      prompt("measure complete  —  Esc to exit");
+    }
+  }
+
+  function buildMap() {
+    var drawer = el("div", "sv-pill sv-drawer");
+    drawer.id = "sv-map";
+    var row = el("div", "sv-row");
+    els.measure = button("MEASURE", function () { setMeasure(!measuring); });
+    els.measure.title = "Click two points to measure distance (M)";
+    press(els.measure, false);
+    var visible = true;
+    var marks = button("ANNOTATIONS", function () {
+      visible = !visible;
+      press(marks, visible);
+      call("stormSetAnnotationsVisible", [visible]);
+    });
+    marks.title = "Show or hide annotations: fronts, boundaries and other drawings, " +
+      "annotation markers, and storm-motion cones";
+    press(marks, visible);
+    row.append(els.measure, marks);
+    drawer.appendChild(row);
+    return drawer;
+  }
+
+  // --- the layers pill: what is on ---------------------------------------------
+  function updateLayers() {
+    if (!window.StormLayers) return;
+    var kinds = {};
+    Object.keys(items).forEach(function (k) { kinds[k.split(" ")[0]] = true; });
+    window.StormLayers.setActive({
+      satellite: !!satDrawn,
+      radar: !!(radarOn && current()),
+      cwa: !!on.cwa,
+      spc_outlook: mode === "outlook",
+      spc_tor: mode === "tor",
+      spc_wind: mode === "wind",
+      spc_hail: mode === "hail",
+      spc_watches: !!on.watches,
+      spc_mds: !!on.mds,
+      nws_warnings: !!on.warnings,
+      scan_sectors: scanCount > 0,
+      annotations: !!(kinds.stormRemoveAnnotation || kinds.stormRemoveDrawing),
+      storm_cones: !!kinds.stormRemoveStormCone,
+      asos: Object.keys(surfaceDrawn).length > 0
+    });
+  }
+
+  // above the status pill, and above the time bar where that sits over it
+  function placeLayers() {
+    var pill = document.getElementById("sv-layers"), status = document.getElementById("sv-status");
+    if (!pill || !status) return;
+    var under = status.getBoundingClientRect();
+    var bar = els.timeline && !els.timeline.hidden ? els.timeline.getBoundingClientRect() : null;
+    var top = bar && bar.bottom <= under.top + 1 ? bar.top : under.top;
+    pill.style.bottom = (window.innerHeight - top + 4) + "px";
+  }
+
+  // --- keys, as the desktop's ui/shortcuts.py, for what is here ----------------
+  // a test keeps these in step with the desktop's table
+  var KEYS = [
+    ["Layers", "radar", "R", "Radar"],
+    ["Layers", "satellite", "S", "Satellite"],
+    ["Layers", "hazards", "H", "Hazards"],
+    ["Layers", "surface", "O", "Surface obs"],
+    ["Layers", "vehicles", "V", "Vehicles"],
+    ["Map tools", "measure", "M", "Measure"],
+    ["Map tools", "escape", "Esc", "Exit map mode / close drawer"],
+    ["Playback", "loop", "Space", "Play / pause radar loop"],
+    ["Playback", "frame_prev", "[", "Previous radar frame"],
+    ["Playback", "frame_next", "]", "Next radar frame"],
+    ["App", "help", "?", "Show / hide this list"]
+  ];
+
+  function available(action) {
+    if (action === "radar") return !!cfg.radarSite;
+    if (action === "satellite") return !!cfg.satellite;
+    if (action === "surface") return !!cfg.surface;
+    if (action === "loop" || action.indexOf("frame_") === 0) return !!(cfg.radarSite || cfg.satellite);
+    return true;
+  }
+
+  function showKeys(open) {
+    els.keys.hidden = !open;
+    if (open) els.keys.focus();
+  }
+
+  function buildKeys() {
+    var box = els.keys = el("section");
+    box.id = "sv-keys";
+    box.tabIndex = -1;
+    box.setAttribute("aria-label", "Keyboard shortcuts");
+    var columns = el("div", "sv-key-columns");
+    var group = "", list = null;
+    KEYS.forEach(function (k) {
+      if (!available(k[1])) return;
+      if (k[0] !== group) {
+        group = k[0];
+        var column = el("div");
+        column.appendChild(el("h3", "", group.toUpperCase()));
+        list = el("dl");
+        column.appendChild(list);
+        columns.appendChild(column);
+      }
+      list.append(el("dt", "", k[2]), el("dd", "", k[3]));
+    });
+    box.append(el("h2", "", "KEYBOARD SHORTCUTS"), columns,
+               el("p", "", "Keys are off while typing in a text box. ? or Esc closes this."));
+    box.hidden = true;
+    box.addEventListener("click", function () { showKeys(false); });
+    document.body.appendChild(box);
+  }
+
+  function escape() {
+    if (!els.keys.hidden) showKeys(false);
+    else if (!els.settings.hidden) setSettingsOpen(false);
+    else if (!els.text.hidden) closeHazards();
+    else if (measuring) setMeasure(false);
+    else if (asosDrawing) return;               // the map page cancels its own box
+    else closeDrawers();
+  }
+
+  function bindKeys() {
+    var tabbed = false;     // focus got where it is by Tab, so Space belongs to it
+    var drawerKeys = { r: "radar", s: "satellite", h: "hazards", o: "surface", v: "vehicles" };
+    document.addEventListener("pointerdown", function () { tabbed = false; }, true);
+    document.addEventListener("keydown", function (e) {
+      if (e.key === "Tab") { tabbed = true; return; }
+      // an open dialog or the timeseries window has the keyboard
+      var series = document.getElementById("sv-series");
+      if ((els.item && els.item.open) || (series && !series.hidden)) return;
+      if (e.key === "Escape") { escape(); return; }
+      if ((e.ctrlKey || e.metaKey || e.altKey) && !e.getModifierState("AltGraph")) return;
+      if (e.target.matches("textarea, input:not([type=checkbox]):not([type=range])")) return;
+      var space = e.key === " ", letter = e.key.toLowerCase();
+      if (space || e.key === "[" || e.key === "]") {
+        if (!driver()) return;
+        if (space && tabbed && e.target !== document.body) return;
+        e.preventDefault();
+        if (!space) step(e.key === "[" ? -1 : 1);
+        else if (!e.repeat) togglePlay();
+        return;
+      }
+      if (e.repeat || e.target.matches("select")) return;
+      if (e.key === "?") showKeys(els.keys.hidden);
+      else if (letter === "m") setMeasure(!measuring);
+      else if (drawerKeys[letter] && els.tools[drawerKeys[letter]]) els.tools[drawerKeys[letter]].click();
+      else return;
+      e.preventDefault();
+    }, true);
   }
 
   // --- toolbar and hazards drawer, laid out as the desktop's ----------------
@@ -1168,6 +1400,7 @@
   }
 
   function updateLegend() {
+    updateLayers();
     var row = els.legend;
     if (!row) return;
     row.textContent = "";
@@ -1370,6 +1603,8 @@
     els.vehicles.hidden = els.detail.hidden = true;
   }
 
+  var closeDrawers = function () {};
+
   function toolButton(icon, label, tip, onClick) {
     var b = button("", onClick, "sv-tool");
     b.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" ' +
@@ -1387,6 +1622,13 @@
     bar.id = "sv-toolbar";
     // one drawer at a time, as on the desktop
     var drawers = [];
+    els.tools = {};
+    closeDrawers = function () {
+      drawers.forEach(function (d) {
+        press(d[0], false);
+        d[1].classList.remove("open");
+      });
+    };
     function drawerButton(icon, label, tip, drawer) {
       var b = toolButton(icon, label, tip, function () {
         var open = !drawer.classList.contains("open");
@@ -1397,6 +1639,7 @@
         });
       });
       drawers.push([b, drawer]);
+      els.tools[icon] = b;
       return b;
     }
     if (cfg.radarSite) {
@@ -1412,17 +1655,22 @@
       drawerButton("surface", "SURFACE", "Show/hide ASOS replay (stations inside a box you draw)",
                    buildSurface());
     }
-    var team = toolButton("vehicles", "VEHICLES", "Toggle vehicle panel", function () {
+    var team = els.team = els.tools.vehicles = toolButton("vehicles", "VEHICLES", "Toggle vehicle panel", function () {
       panelOpen = !panelOpen;
       press(team, panelOpen);
       updateVehicles();
     });
     drawers.forEach(function (d) { bar.appendChild(d[0]); });
-    bar.append(el("span", "sv-group"), team);
+    var tools = drawerButton("map", "MAP", "Map tools", buildMap());
+    bar.append(el("span", "sv-group"), team, el("span", "sv-group"), tools);
     buildVehicles();
     // stacked in the desktop's order; the vehicle panel stays open beside a drawer
     top.append(bar, els.vehicles, els.detail);
     drawers.forEach(function (d) { top.appendChild(d[1]); });
+    els.banner = el("div", "sv-banner");
+    els.banner.setAttribute("role", "status");
+    els.banner.hidden = true;
+    top.appendChild(els.banner);
     document.body.appendChild(top);
     setSpcMode(mode);
     updateLegend();
@@ -1551,9 +1799,6 @@
     els.text.append(head, els.textTabs, els.textBody);
     els.text.hidden = true;
     document.body.appendChild(els.text);
-    document.addEventListener("keydown", function (e) {
-      if (e.key === "Escape" && !els.text.hidden) closeHazards();
-    });
   }
 
   // --- status pill, bottom left, as the desktop's in VIEWER ------------------
@@ -1641,17 +1886,30 @@
     buildToolbar();
     buildStatus();
     drawSatellite();       // once the drawer and the pill it writes to exist
+    buildSettings();
+    window.StormLayers.create(cfg.layers);
+    updateLayers();
     if (cfg.radarSite || cfg.satellite) {
       buildTimeline();
-      bindKeys();
-      buildSettings();
       updateRadar();
       placeTimeline();
-      // the status pill's size decides where the bar goes
-      new ResizeObserver(placeTimeline).observe(document.getElementById("sv-status"));
     }
+    // the status pill's size decides where the bar and the layers pill go
+    // placing the bar resizes what is watched, so not in the same frame
+    var placing = new ResizeObserver(function () {
+      requestAnimationFrame(function () {
+        if (els.timeline) placeTimeline();
+        placeLayers();
+      });
+    });
+    placing.observe(document.getElementById("sv-status"));
+    if (els.timeline) placing.observe(els.timeline);
+    window.addEventListener("resize", placeLayers);
+    placeLayers();
     buildItem();
     buildHazardText();
+    buildKeys();
+    bindKeys();
     var source = new EventSource(cfg.base + "/events");
     source.onopen = function () { linked = true; updateStatus(); };
     source.onmessage = function (e) {
@@ -1665,6 +1923,7 @@
                          item: function (kind, id) { if (!boxing()) showItem(kind, id); },
                          hazards: function (found) { if (!boxing()) showHazards(found); },
                          radarFailed: failed, asosBox: boxDrawn, asosCancelled: boxCancelled,
+                         mapClick: mapClick,
                          satelliteIdle: function () { tilesSince = 0; } };
   if (window._stormMapReady) start();
 })();

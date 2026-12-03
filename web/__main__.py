@@ -12,6 +12,7 @@ from data.radar.feed import normalize_site
 from network.annotation_sync import AnnotationSync
 from network.broker import BrokerClient
 from network.drawing_sync import DrawingSync
+from network.scan_sector_sync import ScanSectorSync
 from network.storm_cone_sync import StormConeSync
 from network.vehicle_sync import VehicleSync
 from web.hazard_text import HazardText
@@ -95,7 +96,7 @@ def main() -> None:
     sync.vehicle_received.connect(board.on_obs)
     items = ItemBoard(hub, broker.daily_reset_utc)
     items.listen(AnnotationSync(client, read_only=True), DrawingSync(client, read_only=True),
-                 StormConeSync(client, read_only=True))
+                 StormConeSync(client, read_only=True), ScanSectorSync(client, read_only=True))
     relay_broker(client, hub, broker.configured)
     client.connected.connect(lambda: log.info("broker connected"))
     client.connect_failed.connect(lambda why: log.warning("broker: %s", why))

@@ -5,7 +5,6 @@
 // two in step), because the page tests for some of them.
 (function () {
   var NOOP_SLOTS = [
-    "on_map_click",
     "on_feature_click",
     "on_annotation_click",
     "on_annotation_drag_end",
@@ -32,6 +31,11 @@
   ];
   var bridge = {};
   NOOP_SLOTS.forEach(function (name) { bridge[name] = function () {}; });
+
+  // a plain map click: the measure tool takes it
+  bridge.on_map_click = function (lat, lon) {
+    if (window.StormViewer) window.StormViewer.mapClick(lat, lon);
+  };
 
   // a click on a shared item shows its details
   [["on_annotation_click", "annotation"], ["on_drawing_click", "drawing"],
