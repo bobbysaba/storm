@@ -149,3 +149,69 @@ def test_a_scan_can_be_rendered_at_a_chosen_width():
     from archive.fetchers import goes_scan
     default = goes_scan._output_size("meso1", BBOX)
     assert default[0] == 1100 and goes_scan._output_size("meso1", BBOX, 2048)[0] == 2048
+
+
+class _Clock:
+    now = 1000.0
+
+    def __call__(self):
+        return self.now
+
+
+def test_nothing_is_fetched_until_someone_watches_and_for_a_while_after(monkeypatch):
+    clock, watching, urls, idled = _Clock(), [False], [], []
+    f = feed.SatelliteFeed(watched=lambda: watching[0], clock=clock)
+    f.idle.connect(idled.append)
+    monkeypatch.setattr(f, "_get", lambda url: urls.append(url) or b"")
+    monkeypatch.setattr(f, "fetch_conus_times", lambda: urls.append("conus") or [])
+    f.meso_step()
+    f.conus_step()
+    assert not urls and not idled
+
+    watching[0] = True
+    f.meso_step()
+    f.conus_step()
+    assert "conus" in urls and len(urls) > 4
+
+    watching[0] = False
+    f._last_key["meso1", "vis"] = "seen"
+    clock.now += feed.GRACE_S - 1
+    urls.clear()
+    f.meso_step()
+    assert urls and not idled                   # still within the grace period
+
+    clock.now += 2
+    urls.clear()
+    for _ in range(2):
+        f.meso_step()
+        f.conus_step()
+    assert not urls and idled == ["meso", "conus"]
+    assert not f._last_key                      # the next viewer starts fresh
+
+
+def test_a_return_fetches_the_newest_and_only_what_is_missing(monkeypatch):
+    held = {T0 + timedelta(minutes=m) for m in range(40, 60)}
+    f = feed.SatelliteFeed(held=lambda sector, band, when: when in held)
+    monkeypatch.setattr(f, "_get", lambda url: _listing(*range(30, 60)).encode()
+                        if f"/{T0:%Y/%j/%H}/" in url else b"")
+    got = [s.timestamp.minute for s in f.list_new("meso1", "vis", T0 + timedelta(minutes=59))]
+    assert got[-1] == 59                        # held, but sent again to show the loop
+    assert got[:-1] and max(got[:-1]) < 40
+
+
+def test_an_idle_spell_never_leaves_old_images_current():
+    hub = Hub()
+    board = satellite.SatelliteBoard(hub, clock=lambda: T0)
+    for m in range(5):
+        board.on_frame("meso1", "vis", T0 + timedelta(minutes=m), b"x", BBOX)
+    board.on_conus_times([T0])
+    board.on_idle("meso")
+    board.on_idle("conus")
+    assert _messages(hub) == {}                 # a new browser isn't shown them
+    assert board.has("meso1", "vis", T0)
+
+    later = T0 + timedelta(hours=2)
+    board.on_frame("meso1", "vis", later, b"new", BBOX)
+    frames = _messages(hub)["meso1", "vis"]["frames"]
+    assert [f["time"] for f in frames] == [later.isoformat()]
+    assert not board.has("meso1", "vis", T0)

@@ -7,8 +7,8 @@ from collections import OrderedDict
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
-from data.satellite.feed import LOOP_STRIDE_S, SatelliteFeed
-from data.satellite.frames import thin_meso_frames
+from data.satellite.feed import BANDS, LOOP_STRIDE_S, SECTORS, SatelliteFeed
+from data.satellite.frames import MESO_KEEP_S, thin_meso_frames
 from web.hub import Hub
 
 log = logging.getLogger(__name__)
@@ -58,7 +58,10 @@ class SatelliteBoard:
         held = self._frames.get((sector, band), [])
         frames = sorted([f for f in held if f.token != token] + [_Frame(when, token, list(bbox))],
                         key=lambda f: f.timestamp)
-        kept = thin_meso_frames(frames, LOOP_STRIDE_S)
+        # by age too: after an idle spell the newest few held can be hours old
+        recent = [f for f in frames
+                  if (frames[-1].timestamp - f.timestamp).total_seconds() <= MESO_KEEP_S]
+        kept = thin_meso_frames(recent, LOOP_STRIDE_S)
         self._frames[sector, band] = kept
         # stored before browsers hear of it, so they never ask too early
         with self._lock:
@@ -83,6 +86,19 @@ class SatelliteBoard:
             "frames": [{"time": t.isoformat(), "iso": t.strftime("%Y-%m-%dT%H:%M:%S.000Z")} for t in times],
         }, key="satellite:conus")
 
+    def on_idle(self, kind: str) -> None:
+        """Nothing new is coming, so stop telling new browsers what was last
+        seen. The images stay, for the loop when someone returns."""
+        if kind == "conus":
+            self._hub.forget("satellite:conus")
+            return
+        for sector in SECTORS:
+            for band in BANDS:
+                self._hub.forget(f"satellite:{sector}:{band}")
+
+    def has(self, sector: str, band: str, when: datetime) -> bool:
+        return any(f.timestamp == when for f in self._frames.get((sector, band), []))
+
     def image(self, token: str) -> bytes | None:
         with self._lock:
             return self._images.get(token) or self._retired.get(token)
@@ -90,8 +106,9 @@ class SatelliteBoard:
 
 def start_satellite(hub: Hub) -> tuple[SatelliteBoard, SatelliteFeed]:
     board = SatelliteBoard(hub)
-    feed = SatelliteFeed()
+    feed = SatelliteFeed(watched=lambda: hub.client_count > 0, held=board.has)
     feed.new_frame.connect(board.on_frame)
     feed.conus_times.connect(board.on_conus_times)
+    feed.idle.connect(board.on_idle)
     feed.start()
     return board, feed

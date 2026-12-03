@@ -54,8 +54,10 @@ with that path or without it.
 CONUS is nowCOAST map tiles that each browser loads itself. The MESO sectors are
 rendered by the server from NOAA's Cloud and Moisture Imagery files on AWS
 (`data/satellite/feed.py`), visible at 2048 px and infrared at 1100 px, and sent
-to browsers as WebP images named by scan time (`web/satellite.py`). All four
-streams are kept current whether or not anyone is looking. Satellite follows the
+to browsers as WebP images named by scan time (`web/satellite.py`). Satellite is
+fetched only while a page is open, and for 5 minutes after the last one closes;
+the next visitor gets each stream's newest image first, then the loop behind it.
+Satellite follows the
 radar loop; without radar it shows the latest image and can't be looped yet. The
 desktop's live MESO still comes from IEM. `--no-satellite` turns it all off.
 

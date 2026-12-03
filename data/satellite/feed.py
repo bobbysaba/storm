@@ -2,7 +2,8 @@
 
 MESO sectors come from NOAA's Cloud and Moisture Imagery files on AWS (about
 20 s after a scan starts), rendered here once; CONUS is only a list of times,
-which each browser asks nowCOAST for as map tiles.
+which each browser asks nowCOAST for as map tiles. Nothing is fetched unless
+someone is watching.
 """
 import io
 import logging
@@ -40,6 +41,10 @@ REQUEST_TIMEOUT = 20
 # a few seconds over a minute apart at times
 LOOP_STRIDE_S = 2 * 60
 _TRIES = 3
+# how long the feed keeps going after the last viewer leaves, so a reload or a
+# dropped phone connection doesn't start over
+GRACE_S = 5 * 60
+STEP_S = 0.5             # how soon a new viewer, or a new scan to render, is noticed
 
 _KEY_RE = re.compile(r"<Key>([^<]+)</Key>")
 _START_RE = re.compile(r"_s(\d{13})")
@@ -90,20 +95,34 @@ class SatelliteFeed:
     Events, fired on the feed's threads:
         new_frame(sector, band, timestamp, webp, bbox): a MESO image
         conus_times(list[datetime]): the CONUS times nowCOAST has, oldest first
+        idle(kind): "meso" or "conus" has stopped fetching, nobody watching, so
+            what was last reported will go out of date
+
+    ``watched()`` says whether anyone is watching; ``held(sector, band,
+    timestamp)`` whether an image from before an idle spell is still there.
     """
 
-    EVENTS = ("new_frame", "conus_times")
+    EVENTS = ("new_frame", "conus_times", "idle")
 
-    def __init__(self):
+    def __init__(self, watched=lambda: True, held=lambda sector, band, when: False,
+                 clock=time.monotonic):
         self.new_frame = Event()
         self.conus_times = Event()
+        self.idle = Event()
+        self._watched = watched
+        self._held = held
+        self._clock = clock
+        self._last_watched = float("-inf")
+        # when each was last asked for; None while idle
+        self._listed: float | None = None
+        self._conus_asked: float | None = None
         self._last_key: dict[tuple[str, str], str] = {}
         self._pending: dict[str, tuple[Scan, int]] = {}     # key -> (scan, failures)
         self._stop = threading.Event()
 
     def start(self) -> None:
-        for target in (self._meso_loop, self._conus_loop):
-            threading.Thread(target=target, daemon=True).start()
+        for step in (self.meso_step, self.conus_step):
+            threading.Thread(target=self._run, args=(step,), daemon=True).start()
         log.info("satellite feed started")
 
     def stop(self) -> None:
@@ -112,6 +131,13 @@ class SatelliteFeed:
     def _get(self, url: str) -> bytes:
         with urlopen(url, timeout=REQUEST_TIMEOUT) as resp:
             return resp.read()
+
+    def wanted(self) -> bool:
+        """Someone is watching, or was a moment ago."""
+        now = self._clock()
+        if self._watched():
+            self._last_watched = now
+        return now - self._last_watched < GRACE_S
 
     def list_new(self, sector: str, band: str, now: datetime) -> list[Scan]:
         """Scans posted since the last call; the first time, a loop's worth."""
@@ -131,7 +157,11 @@ class SatelliteFeed:
         if not scans:
             return []
         self._last_key[sector, band] = max(s.key for s in scans)
-        return scans if last else backfill(scans)
+        if last:
+            return scans
+        # a fresh start: the newest, and whatever of the loop isn't held already
+        loop = backfill(scans)
+        return [s for s in loop[:-1] if not self._held(sector, band, s.timestamp)] + loop[-1:]
 
     def poll(self, now: datetime) -> None:
         for sector in SECTORS:
@@ -165,27 +195,43 @@ class SatelliteFeed:
         self.new_frame.emit(scan.sector, scan.band, scan.timestamp, webp, bbox)
         return True
 
-    def _meso_loop(self) -> None:
-        # one scan at a time, newest first, so a backlog never delays what's new
-        listed = float("-inf")
-        while not self._stop.is_set():
-            if time.monotonic() - listed >= POLL_S:
-                listed = time.monotonic()
-                self.poll(datetime.now(timezone.utc))
-            if not self.work():
-                self._stop.wait(max(0.5, POLL_S - (time.monotonic() - listed)))
-
     def fetch_conus_times(self) -> list[datetime]:
         url = f"{endpoints.NOWCOAST_SATELLITE_WMS}?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetCapabilities"
         root = ET.fromstring(self._get(url).decode("utf-8", "replace"))
         return [parse_time(t) for t in parse_nowcoast_times(root)[-MAX_FRAMES:]]
 
-    def _conus_loop(self) -> None:
-        while not self._stop.is_set():
+    def meso_step(self) -> float:
+        """One turn of the MESO loop; the seconds to wait before the next."""
+        if not self.wanted():
+            if self._listed is not None:
+                # the next viewer gets the newest first, not the scans missed since
+                self._listed = None
+                self._last_key.clear()
+                self._pending.clear()
+                self.idle.emit("meso")
+            return STEP_S
+        if self._listed is None or self._clock() - self._listed >= POLL_S:
+            self._listed = self._clock()
+            self.poll(datetime.now(timezone.utc))
+        # one scan at a time, newest first, so a backlog never delays what's new
+        return 0 if self.work() else STEP_S
+
+    def conus_step(self) -> float:
+        if not self.wanted():
+            if self._conus_asked is not None:
+                self._conus_asked = None
+                self.idle.emit("conus")
+            return STEP_S
+        if self._conus_asked is None or self._clock() - self._conus_asked >= CONUS_POLL_S:
+            self._conus_asked = self._clock()
             try:
                 times = self.fetch_conus_times()
                 if times:
                     self.conus_times.emit(times)
             except Exception as exc:
                 log.warning("satellite: nowCOAST times failed: %s", exc)
-            self._stop.wait(CONUS_POLL_S)
+        return STEP_S
+
+    def _run(self, step) -> None:
+        while not self._stop.is_set():
+            self._stop.wait(step())
