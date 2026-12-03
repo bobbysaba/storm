@@ -6,6 +6,7 @@ does TLS and compression.
 """
 import json
 import logging
+import math
 import queue
 import re
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -13,6 +14,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
 import config
+import settings
 from core.goes_ir import IR_MAX_K, IR_MIN_K, IR_STOPS
 from ui import palette as P
 from ui.layer_order import ALWAYS_ON_TOP, DEFAULT_LAYERS, LAYER_LABELS, MAPLIBRE_LAYERS
@@ -53,7 +55,7 @@ _FONT_PX = re.compile(r"(?<![\w-])(font(?:-size)?:\s*(?:\d{3}\s+)?)(\d+(?:\.\d+)
 
 
 def page_head(base: str, radar_site: str = "", satellite: bool = False, replay: bool = False,
-              surface: bool = False) -> str:
+              surface: bool = False, archive: bool = False) -> str:
     """The tags that connect the map page to this server (in place of Qt's)."""
     # the version, icons and legend are the desktop's own
     cfg = json.dumps({"base": base, "version": config.VERSION, "radarSite": radar_site,
@@ -68,6 +70,9 @@ def page_head(base: str, radar_site: str = "", satellite: bool = False, replay: 
                       "ageColors": [P.OK, P.WARN, P.ERROR],
                       "satellite": satellite,
                       "replay": replay,
+                      # this server can also play the day on the visitor's clock
+                      "archive": archive,
+                      "timeZones": list(settings.SETTINGS.map.time_zones),
                       "satelliteAge": list(config.LAYER_AGE_THRESHOLDS_MIN["satellite"]),
                       # coldest first: [kelvin, [r, g, b]]
                       "irStops": IR_STOPS, "irRange": [IR_MIN_K, IR_MAX_K],
@@ -80,13 +85,16 @@ def page_head(base: str, radar_site: str = "", satellite: bool = False, replay: 
             f'  <script src="{base}/web/shim.js"></script>\n'
             f'  <script src="{base}/web/timeseries.js"></script>\n'
             f'  <script src="{base}/web/layers.js"></script>\n'
+            f'  <script src="{base}/web/trails.js"></script>\n'
+            f'  <script src="{base}/web/archive.js"></script>\n'
             f'  <script src="{base}/web/viewer.js"></script>')
 
 
 def build_page(base: str, radar_site: str = "", satellite: bool = False, replay: bool = False,
-               surface: bool = False) -> bytes:
+               surface: bool = False, archive: bool = False) -> bytes:
     from ui.map import html
-    return html.build_map_html(base=base, head=page_head(base, radar_site, satellite, replay, surface),
+    head = page_head(base, radar_site, satellite, replay, surface, archive)
+    return html.build_map_html(base=base, head=head,
                                online_basemap=True).encode("utf-8")
 
 
@@ -110,14 +118,14 @@ def _file_under(folder: Path, relative: str) -> Path | None:
 def make_server(hub: Hub, host: str, port: int, public_url: str,
                 radar=None, radar_site: str = "", satellite=None, texts=None,
                 replay: bool = False, plots=None, history=None,
-                station_plot=None) -> ThreadingHTTPServer:
+                station_plot=None, archive=None) -> ThreadingHTTPServer:
     """``public_url`` is where browsers reach this server, with any path a proxy
     adds ("https://example.org/demo/storm"). Requests may come with that path
     or without it."""
     base = public_url.rstrip("/")
     prefix = urlsplit(base).path
     page = build_page(base, radar_site if radar else "", satellite is not None, replay,
-                      station_plot is not None)
+                      station_plot is not None, archive is not None)
 
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
@@ -149,6 +157,8 @@ def make_server(hub: Hub, host: str, port: int, public_url: str,
                 self._vehicle_plot(head)
             elif path.startswith("/plots/") and path.endswith(".png"):
                 self._station_plot(path[len("/plots/"):-len(".png")], head)
+            elif path.startswith("/archive/"):
+                self._archive(path[len("/archive/"):], head)
             elif path == "/vehicle/history":
                 self._history(head)
             elif path == "/hazard/text":
@@ -173,13 +183,45 @@ def make_server(hub: Hub, host: str, port: int, public_url: str,
             else:
                 self._send(404, b"not found", "text/plain", head)
 
-        def _send(self, status, body: bytes, ctype: str, head: bool, cache: str = "no-store"):
+        def _query(self, name: str) -> str:
+            return parse_qs(urlsplit(self.path).query).get(name, [""])[0]
+
+        def _number(self, name: str) -> float | None:
+            try:
+                value = float(self._query(name))
+            except ValueError:
+                return None
+            return value if math.isfinite(value) else None
+
+        def _archive(self, what: str, head: bool):
+            # prepared pieces of the day: the query only picks one of them
+            if archive is None or what not in ("index", "chunk", "trails"):
+                self._send(404, b"not found", "text/plain", head)
+                return
+            if not archive.ready:
+                self._send(503, b"preparing", "text/plain", head)
+                return
+            if what == "index":
+                body = archive.index
+            elif what == "chunk":
+                body = archive.chunk(self._query("i"))
+            else:
+                body = archive.trails(self._query("q"))
+            if body is None:
+                self._send(404, b"not found", "text/plain", head)
+            else:
+                self._send(200, body, "application/json", head, cache="no-cache", encoding="gzip")
+
+        def _send(self, status, body: bytes, ctype: str, head: bool, cache: str = "no-store",
+                  encoding: str = ""):
             if status >= 400:
                 log.warning("%d %s", status, self.path)
             self.send_response(status)
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", cache)
+            if encoding:
+                self.send_header("Content-Encoding", encoding)
             self._security_headers()
             self.end_headers()
             if not head:
@@ -194,6 +236,8 @@ def make_server(hub: Hub, host: str, port: int, public_url: str,
             # the token only looks up a scan the server already has
             token = parse_qs(urlsplit(self.path).query).get("t", [""])[0]
             png = radar.texture(token, name) if radar else None
+            if png is None and archive:
+                png = archive.texture(token, name)
             if png is None:
                 self._send(404, b"not found", "text/plain", head)
             else:
@@ -202,6 +246,8 @@ def make_server(hub: Hub, host: str, port: int, public_url: str,
         def _satellite_image(self, head: bool):
             token = parse_qs(urlsplit(self.path).query).get("t", [""])[0]
             image = satellite.image(token) if satellite else None
+            if image is None and satellite and archive:
+                image = archive.image(token)
             if image is None:
                 self._send(404, b"not found", "text/plain", head)
             else:
@@ -217,7 +263,12 @@ def make_server(hub: Hub, host: str, port: int, public_url: str,
 
         def _station_plot(self, station_id: str, head: bool):
             # where the map page looks for a surface station's plot; it changes
-            png = station_plot(station_id) if station_plot else None
+            # an ARCHIVE visitor names the plot of their own time
+            token = self._query("t")
+            if token:
+                png = plots.image(token) if plots and station_plot else None
+            else:
+                png = station_plot(station_id) if station_plot else None
             if png is None:
                 self._send(404, b"not found", "text/plain", head)
             else:
@@ -230,7 +281,12 @@ def make_server(hub: Hub, host: str, port: int, public_url: str,
                 since = float(query.get("since", ["0"])[0])
             except ValueError:
                 since = 0.0
-            found = history(query.get("id", [""])[0], since) if history else None
+            vehicle = query.get("id", [""])[0]
+            until = self._number("until")
+            if until is None:
+                found = history(vehicle, since) if history else None
+            else:
+                found = archive.history(vehicle, since, until) if archive and archive.ready else None
             if found is None:
                 self._send(404, b"not found", "text/plain", head)
             else:
@@ -239,7 +295,11 @@ def make_server(hub: Hub, host: str, port: int, public_url: str,
         def _hazard_text(self, head: bool):
             # the key only looks up a hazard the server already has
             key = parse_qs(urlsplit(self.path).query).get("k", [""])[0]
-            found = texts.get(key) if texts else None
+            when = self._number("t")
+            if when is None:
+                found = texts.get(key) if texts else None
+            else:
+                found = archive.text(key, when) if archive and archive.ready else None
             if found is None:
                 self._send(404, b"not found", "text/plain", head)
             else:

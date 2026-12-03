@@ -113,6 +113,26 @@ runs it faster. `web/replay/build.py` makes `DIR` from a case package and the
 public archives; its docstring has the command, and
 `web/demo/storm.replay.toml` the settings for 17 May 2026.
 
+## ARCHIVE
+
+A replay also serves ARCHIVE (`?mode=archive`, or the switch at the top left):
+the same day on each visitor's own clock, with the desktop's playback bar and
+keys, and vehicle trails at the bottom of the vehicle panel. There is no loop;
+radar and satellite follow the clock. As on the desktop with one-second vehicle
+observations, it plays at 1×.
+
+At startup `web/replay/archive.py` plays the whole day through the same boards
+as the mock-live replay, without its delays, and keeps what a browser would
+have been told as 5-minute pieces: the picture at the start of each and the
+changes after it (about 5 MB for 3½ hours, 15 s to prepare on one core).
+`static/archive.js` fetches the pieces around the visitor's clock and applies
+them. Trail values are worked out once per quantity; `static/trails.js` draws
+them as `core/trails.py` does. Hazard text and the timeseries stop at the
+visitor's clock.
+
+Trails that need a storm track (storm-relative winds, time-to-space) are left
+out, as there is no TRACK.
+
 ## Map controls
 
 The layers pill and the keys are the desktop's (`ui/layer_order.py`,
@@ -127,5 +147,6 @@ tile files the server doesn't have.
 
 Radar tilts and dealiasing (ARCHIVE tools), choosing a radar site, surface observations
 from a live server, placing or editing shared items, the shared-items fetch for brokers
-without retained wildcard messages, and ARCHIVE.
+without retained wildcard messages, ARCHIVE from anything but a replay folder, and
+ARCHIVE's other tools (lidar, soundings, tracking and the rest).
 MONITOR first; the order is in the pull request that added this.

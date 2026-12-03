@@ -1,0 +1,80 @@
+"""ARCHIVE: the replay's day prepared for visitors' own clocks."""
+import gzip
+import json
+from datetime import datetime, timezone
+
+from tests.test_web_replay import START, _day
+from web.relay import VehicleBoard
+from web.replay import archive as arc
+
+row = lambda t: [t, 41.0, -98.0, 20.0, 15.0, 5.0, 180.0, 950.0, 90.0]
+
+
+def _built(tmp_path, **parts):
+    (tmp_path / "radar").mkdir()
+    for name in ("data", "az", "lut"):
+        (tmp_path / "radar" / f"KUEX-N0B-1.{name}.png").write_bytes(name.encode())
+    day = _day(tmp_path, **parts)
+    built = arc.Archive(day)
+    built.build()
+    return built
+
+
+def _at(built, seconds):
+    return arc.at(built, datetime.fromtimestamp(START + seconds, timezone.utc))
+
+
+def test_the_day_is_cut_into_pieces(tmp_path):
+    built = _built(tmp_path)
+    index = json.loads(gzip.decompress(built.index))
+    assert (index["start"], index["end"], index["chunk"], index["chunks"]) == (START, START + 600, 300, 2)
+    assert built.chunk("1") and built.chunk("2") is None
+    for bad in ("-1", "x", "", "1.5", "9999999", "²"):
+        assert built.chunk(bad) is None
+
+
+def test_things_are_there_from_their_own_time_on(tmp_path):
+    built = _built(tmp_path)
+    assert "annotation:a1" not in _at(built, 48)
+    assert "annotation:a1" in _at(built, 50)             # no live viewer's delay
+    assert "annotation:a1" in _at(built, 400)            # carried into the next piece
+    assert _at(built, 10)["vehicle:probe1"]["fn"] == "stormAddVehicle"
+
+
+def test_a_piece_says_what_goes_away(tmp_path):
+    gone = [START + 20, "annotation", {"id": "a1", "deleted": True}]
+    made = [START + 10, "annotation", {"id": "a1", "type_key": "tornado", "label": "x", "lat": 41,
+                                       "lon": -98, "creator": "c",
+                                       "created_at": "2026-05-17T21:30:10Z"}]
+    built = _built(tmp_path, items=[made, gone])
+    assert "annotation:a1" in _at(built, 12)
+    assert not any(key.endswith("a1") for key in _at(built, 22))
+
+
+def test_history_stops_at_the_visitors_clock(tmp_path):
+    built = _built(tmp_path)
+    assert len(built.history("probe1", 0, START)["rows"]) == 1
+    assert len(built.history("probe1", 0, START + 200)["rows"]) == 2
+    assert built.history("probe1", START, START + 200)["rows"][0][0] == START + 100
+    assert built.history("nobody", 0, START) is None
+    assert isinstance(built._vehicles, VehicleBoard)
+
+
+def test_only_the_days_images_are_read(tmp_path):
+    scan = {"t": int(START), "product": "N0B", "token": "KUEX-N0B-1", "label": "x",
+            "time": "2026-05-17T21:30:00+00:00", "meta": {}}
+    built = _built(tmp_path, radar=[scan])
+    assert built.texture("KUEX-N0B-1", "az") == b"az"
+    assert built.texture("../manifest", "az") is None
+    assert built.texture("KUEX-N0B-1", "json") is None
+    assert built.image("../manifest") is None
+
+
+def test_trails_come_by_quantity_without_a_storm_track(tmp_path):
+    built = _built(tmp_path)
+    meta = json.loads(gzip.decompress(built.index))["trails"]
+    keys = [q[0] for q in meta["quantities"]]
+    assert "theta_e" in keys and "sr_wind" not in keys
+    rows = json.loads(gzip.decompress(built.trails("temperature")))["probe1"]
+    assert rows[0][:4] == [START - 10, 41.0, -98.0, 20.0]
+    assert built.trails("sr_wind") is None

@@ -52,6 +52,7 @@ class Day:
         seconds = lambda key: datetime.fromisoformat(manifest[key].replace("Z", "+00:00")).timestamp()
         self.site = manifest["site"]
         self.start, self.end = seconds("start"), seconds("end")
+        self.data_end = max(seconds("data_end"), self.end) if "data_end" in manifest else self.end
         self.vehicles = sorted(
             ([row[0], vehicle, row] for vehicle, rows in read("vehicles.json").items() for row in rows),
             key=lambda v: v[0])
@@ -88,8 +89,12 @@ class Replay:
     ``history`` and station plots for the HTTP server."""
 
     def __init__(self, day: Day, hub: Hub, icon_for=lambda vid: None, speed: float = 1.0,
-                 clock=time.monotonic):
+                 clock=time.monotonic, delayed: bool = True):
+        """``delayed``: hand things over when a live viewer would have had them,
+        not at their own times as ARCHIVE does."""
         self.day, self.hub, self.speed = day, hub, speed
+        self._radar_delay, self._satellite_delay, self._surface_delay = (
+            (RADAR_DELAY_S, SATELLITE_DELAY_S, SURFACE_DELAY_S) if delayed else (0, 0, 0))
         self._icon_for = icon_for
         self._clock = clock
         self._began = clock()
@@ -127,11 +132,11 @@ class Replay:
                                          positions_at=self._vehicles.positions_at)
         self.texts.clear()
         self._due_vehicles = _Cursor(day.vehicles)
-        self._due_surface = _Cursor(day.surface, at=lambda r: r[0] + SURFACE_DELAY_S)
+        self._due_surface = _Cursor(day.surface, at=lambda r: r[0] + self._surface_delay)
         self._due_items = _Cursor(day.items)
         self._due_hazards = {layer: _Cursor(found) for layer, found in day.hazards.items()}
-        self._due_radar = _Cursor(day.radar, at=lambda s: s["t"] + RADAR_DELAY_S)
-        self._due_satellite = _Cursor(day.satellite, at=lambda f: f["t"] + SATELLITE_DELAY_S)
+        self._due_radar = _Cursor(day.radar, at=lambda s: s["t"] + self._radar_delay)
+        self._due_satellite = _Cursor(day.satellite, at=lambda f: f["t"] + self._satellite_delay)
         self._conus: list = []
         # there is no broker; the day's vehicles and items arrive as if from one
         self.hub.status("broker", "ok")

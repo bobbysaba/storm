@@ -706,3 +706,233 @@ body:has(#sv-gear) .maplibregl-ctrl-top-right { margin-right: 40px; }
   #sv-toolbar .sv-tool { padding: 3px 2px; letter-spacing: 0; font-size: 10px; }
   #sv-toolbar .sv-group { margin: 4px -1px; }
 }
+
+/* MONITOR | ARCHIVE, top left, where the server can do both */
+#sv-modes, #sv-archive, #sv-popover, #sv-jump {
+  font-family: "Segoe UI", "Helvetica Neue", sans-serif;
+  color: $text;
+  z-index: 5;
+}
+#sv-modes {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+}
+#sv-modes a {
+  display: flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 7px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  text-decoration: none;
+  color: $text_muted;
+}
+#sv-modes a:hover { background: $bg_hover; color: $text_bright; }
+#sv-modes a.on { background: $info@0.18; color: $info; }
+#sv-modes a.archive.on { background: $mode_archive@0.18; color: $mode_archive; }
+#sv-modes a:focus-visible { outline: 2px solid $accent; outline-offset: 1px; }
+@media (max-width: 1000px) {
+  body:has(#sv-modes) #sv-top { top: 48px; }
+}
+/* a phone's first row is the map's attribution and the gear */
+@media (max-width: 600px) {
+  #sv-modes { top: 46px; }
+  body:has(#sv-modes) #sv-top { top: 86px; }
+}
+
+/* ARCHIVE: the coordinates chip and its popover (ui/widgets/archive_status.py) */
+#sv-status.chip {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  width: auto;
+  font-family: inherit;
+  cursor: pointer;
+}
+#sv-status.chip:focus-visible { outline: 2px solid $accent; outline-offset: 1px; }
+#sv-status.chip .sv-coords { min-width: calc(124px * var(--text-scale, 1)); text-align: left; }
+#sv-popover {
+  position: absolute;
+  left: 8px;
+  z-index: 7;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 300px;
+  max-width: calc(100vw - 16px);
+  box-sizing: border-box;
+  padding: 8px 12px;
+  background: $bg_panel@0.95;
+  border: 1px solid $border_soft_2@0.5;
+  border-radius: 8px;
+  font-size: 11px;
+  color: $text_label;
+}
+#sv-popover[hidden] { display: none; }
+#sv-popover .muted { color: $text_muted; }
+#sv-popover .ok { color: $ok; }
+.sv-head-title { font-weight: 700; letter-spacing: 0.8px; color: $text_muted; }
+.sv-version { margin-top: 4px; }
+
+/* ARCHIVE: the playback bar (ui/theme.py #archiveControls) */
+body .maplibregl-ctrl-bottom-right { bottom: calc(10px + var(--sv-lift, 0px)) !important; }
+body .maplibregl-ctrl-bottom-left { bottom: calc(10px + var(--sv-lift-scale, 0px)) !important; }
+body #storm-legend { bottom: calc(10px + var(--sv-lift, 0px)); }
+#sv-archive {
+  position: absolute;
+  bottom: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 5px 10px;
+  background: $bg_panel@0.88;
+  border: 1px solid $border_soft_2@0.5;
+  border-radius: 8px;
+}
+.sv-archive-row { display: flex; align-items: center; gap: 5px; font-size: 11px; white-space: nowrap; }
+.sv-archive-clock { gap: 8px; letter-spacing: 0.5px; overflow: hidden; }
+.sv-archive-badge { font-weight: 700; letter-spacing: 1px; color: $mode_archive; }
+.sv-archive-date { font-weight: 600; color: $text_secondary; }
+.sv-archive-utc { font-weight: 700; font-variant-numeric: tabular-nums; }
+.sv-archive-local { font-weight: 500; color: $text_label; font-variant-numeric: tabular-nums; }
+.sv-vline { width: 1px; align-self: stretch; margin: 3px 0; background: $divider; }
+.sv-archive-row button {
+  min-width: 28px;
+  height: 22px;
+  padding: 0;
+  background: $bg_elevated@0.34;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  color: $text_secondary;
+  cursor: pointer;
+}
+.sv-archive-row button:hover { background: $bg_hover@0.85; border-color: $border_soft@0.75; color: $text_bright; }
+.sv-archive-row button.on { background: $mode_archive; border-color: $mode_archive; color: $bg_base; }
+.sv-archive-row .sv-jump-open { width: 44px; }
+.sv-archive-speed { display: flex; align-items: center; gap: 5px; font-weight: 600; color: $text_muted; }
+.sv-archive-speed[hidden] { display: none; }
+.sv-archive-speed select {
+  width: 58px;
+  height: 22px;
+  background: $bg_elevated;
+  border: 1px solid $border_subtle;
+  border-radius: 5px;
+  font-size: 11px;
+  color: $text;
+}
+#sv-archive :focus-visible { outline: 2px solid $accent; outline-offset: 1px; }
+.sv-archive-slider {
+  appearance: none;
+  width: 100%;
+  height: 16px;
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.sv-archive-slider::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(to right, $accent var(--fill, 0%), $border_subtle var(--fill, 0%));
+}
+.sv-archive-slider::-webkit-slider-thumb {
+  appearance: none;
+  width: 12px;
+  height: 12px;
+  margin-top: -4px;
+  border: 0;
+  border-radius: 6px;
+  background: $accent;
+}
+.sv-archive-slider::-moz-range-track { height: 4px; border-radius: 2px; background: $border_subtle; }
+.sv-archive-slider::-moz-range-progress { height: 4px; border-radius: 2px; background: $accent; }
+.sv-archive-slider::-moz-range-thumb { width: 12px; height: 12px; border: 0; border-radius: 6px; background: $accent; }
+.sv-axis {
+  display: block;
+  width: 100%;
+  height: 19px;
+  --scan: $text_disabled;
+  --minor: $border_2;
+  --hour: $border_strong;
+  --labeled: $border_soft;
+  --text: $text_muted;
+  --day: $text_label;
+}
+
+#sv-jump {
+  width: 280px;
+  box-sizing: border-box;
+  padding: 20px 20px 16px;
+  background: $bg_base;
+  border: 1px solid $border;
+  border-radius: 10px;
+}
+#sv-jump label { display: flex; flex-direction: column; gap: 10px; font-size: 11px; color: $text_label; }
+#sv-jump input {
+  padding: 6px 10px;
+  background: $bg_elevated;
+  border: 1px solid $border_subtle;
+  border-radius: 6px;
+  font-family: inherit;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: $text;
+}
+.sv-jump-wrong { min-height: 14px; margin: 4px 0; font-size: 11px; color: $error_soft; }
+.sv-jump-row { display: flex; justify-content: flex-end; gap: 8px; }
+#sv-jump button {
+  padding: 7px 20px;
+  background: $accent;
+  border: 0;
+  border-radius: 6px;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  color: $bg_base;
+  cursor: pointer;
+}
+#sv-jump button:hover { background: $accent_hover; }
+#sv-jump .sv-jump-cancel { background: transparent; color: $text_secondary; }
+#sv-jump .sv-jump-cancel:hover { background: $bg_hover; }
+#sv-jump :focus-visible { outline: 2px solid $accent; outline-offset: 1px; }
+
+/* trails, at the bottom of the vehicle panel */
+.sv-trails {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-top: 6px;
+  border-top: 1px solid $divider;
+  font-size: 11px;
+}
+.sv-trails[hidden], .sv-trail-options[hidden], .sv-trails select[hidden] { display: none; }
+.sv-trail-options { display: flex; flex-direction: column; gap: 4px; }
+.sv-trail-row { display: flex; align-items: center; gap: 6px; }
+.sv-trails select {
+  height: 22px;
+  background: $bg_elevated;
+  border: 1px solid $border_subtle;
+  border-radius: 5px;
+  font-family: inherit;
+  font-size: 11px;
+  color: $text;
+}
+.sv-trail-quantity { flex: 1; min-width: 0; width: 120px; }
+.sv-trail-bar { flex: 1; min-width: 160px; width: 160px; height: 23px; color: $text_label; }
+.sv-trail-units { color: $text_label; }
+.sv-trail-status { color: $text_muted; }
+.sv-trail-status:empty { display: none; }
+@media (max-width: 600px) {
+  body:has(#sv-archive) .maplibregl-ctrl-bottom-left {
+    right: 60px !important;
+    bottom: calc(50px + var(--sv-lift, 0px)) !important;
+  }
+}

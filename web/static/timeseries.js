@@ -120,7 +120,10 @@
       asked[id] = true;
       var from = generation, have = data[id] || [];
       var since = have.length ? have[have.length - 1][0] : 0;
-      fetch(cfg.base + "/vehicle/history?id=" + encodeURIComponent(id) + "&since=" + since)
+      // ARCHIVE: nothing later than the visitor's clock
+      var until = window.StormArchive && window.StormArchive.time()
+        ? "&until=" + Math.floor(window.StormArchive.time() / 1000) : "";
+      fetch(cfg.base + "/vehicle/history?id=" + encodeURIComponent(id) + "&since=" + since + until)
         .then(function (r) { return r.ok ? r.json() : null; })
         .then(function (found) {
           if (from !== generation) return;

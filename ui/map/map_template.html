@@ -4029,7 +4029,8 @@
           img.onerror = function() {
             done();
           };
-          img.src = '__STORM_BASE__/plots/' + encodeURIComponent(d.id) + '.png?v=' + d.generation;
+          img.src = '__STORM_BASE__/plots/' + encodeURIComponent(d.id) + '.png?v=' + d.generation +
+            (d.token ? '&t=' + encodeURIComponent(d.token) : '');
         })(item);
       }
     }
@@ -4102,6 +4103,7 @@
           lat: _ad.lat,
           lon: _ad.lon,
           name: _label,
+          token: _ad.token,
           generation: _generation
         });
       }

@@ -116,25 +116,30 @@ class VehicleBoard:
             self._entry(v, age)
             self._plot(v, obs)
 
-    def history(self, vehicle_id: str, since: float = 0.0) -> dict | None:
+    def history(self, vehicle_id: str, since: float = 0.0, until: float | None = None) -> dict | None:
         """The vehicle's observations after ``since``, oldest first, as the
         desktop's timeseries plots them: [epoch, temperature, dewpoint, wind
-        kt, wind direction, pressure mb]. None for a vehicle not on the map."""
+        kt, wind direction, pressure mb]. None for a vehicle not on the map.
+        ``until`` is an ARCHIVE visitor's clock: nothing later is given, and the
+        vehicle needn't be on the map at the end of the day."""
         with self._lock:
-            if vehicle_id not in self._live.vehicles:
+            if until is None and vehicle_id not in self._live.vehicles:
                 return None
             kept = self._live.history.get(vehicle_id)
             if kept is None:
+                if vehicle_id not in self._live.vehicles:
+                    return None
                 return {"temp": units.temp_label(), "rows": []}
             times = kept.times
-            first = max(since, (times[-1] - HISTORY_S) if len(times) else 0.0)
+            end = len(times) if until is None else int(np.searchsorted(times, until, side="right"))
+            first = max(since, (times[end - 1] - HISTORY_S) if end else 0.0)
             start = int(np.searchsorted(times, first, side="right"))
-            columns = [units.temp(kept.column("temperature_c")[start:].astype(np.float64)),
-                       units.temp(kept.column("dewpoint_c")[start:].astype(np.float64)),
-                       kept.column("wind_speed_ms")[start:].astype(np.float64) * 1.94384,
-                       kept.column("wind_dir_deg")[start:].astype(np.float64),
-                       kept.column("pressure_mb")[start:].astype(np.float64)]
-            when = times[start:].tolist()
+            columns = [units.temp(kept.column("temperature_c")[start:end].astype(np.float64)),
+                       units.temp(kept.column("dewpoint_c")[start:end].astype(np.float64)),
+                       kept.column("wind_speed_ms")[start:end].astype(np.float64) * 1.94384,
+                       kept.column("wind_dir_deg")[start:end].astype(np.float64),
+                       kept.column("pressure_mb")[start:end].astype(np.float64)]
+            when = times[start:end].tolist()
         values = [[None if v != v else round(v, 2) for v in column.tolist()] for column in columns]
         return {"temp": units.temp_label(), "rows": [list(row) for row in zip(when, *values)]}
 

@@ -2,6 +2,8 @@
 // the page, and gives each visitor their own choice of layers.
 (function () {
   var cfg = window.STORM_WEB;
+  // ARCHIVE: the same day on this visitor's own clock (archive.js)
+  var ARCHIVE = !!cfg.archive && /[?&]mode=archive(&|$)/.test(location.search);
   var EMPTY = '{"type":"FeatureCollection","features":[]}';
 
   // The only page functions a server message may call (web/relay.py sends
@@ -86,6 +88,7 @@
 
   // what time it is for the data on screen: the server's clock in a replay
   function now() {
+    if (ARCHIVE) return window.StormArchive.time();
     if (!replayClock) return Date.now();
     return replayClock.now + (performance.now() - replayClock.at) * replayClock.speed;
   }
@@ -171,6 +174,27 @@
     else call(msg.fn, msg.args);
     updateStatus();
     updateLayers();
+  }
+
+  // ARCHIVE going back in time: take off what a message of this key put up
+  function unset(key) {
+    var at = key.indexOf(":"), kind = at < 0 ? key : key.slice(0, at), id = key.slice(at + 1);
+    var removes = { vehicle: "stormRemoveVehicle", annotation: "stormRemoveAnnotation",
+                    drawing: "stormRemoveDrawing", cone: "stormRemoveStormCone" };
+    var layers = { spc: "stormSetSpcGeoJSON", nws: "stormSetNwsWarningsGeoJSON",
+                   watches: "stormSetSpcWatchesGeoJSON", mds: "stormSetSpcMdsGeoJSON",
+                   scans: "stormSetScanSectors" };
+    if (removes[kind]) handle({ fn: removes[kind], args: [id] });
+    else if (layers[key]) {
+      var args = [];
+      for (var i = 0; i < EMPTY_LAYERS[layers[key]]; i++) args.push(EMPTY);
+      handle({ fn: layers[key], args: args });
+    } else if (kind === "plot") removePlot(id);
+    else if (kind === "surface") { delete stations[id]; drawSurface(); }
+    else if (kind === "satellite") {
+      var part = id.split(":");
+      setSatellite({ sector: part[0], band: part[1] || "vis", frames: [] });
+    } else if (key.indexOf("radar ") === 0) setScans({ product: key.slice(6), frames: [] });
   }
 
   function el(tag, cls, text) {
@@ -334,7 +358,9 @@
       var s = stations[id];
       if (!asos || !inBox(s)) return;
       wanted[id] = s.token;
-      if (surfaceDrawn[id] !== s.token) add.push({ id: id, lat: s.lat, lon: s.lon, name: s.name });
+      if (surfaceDrawn[id] !== s.token) {
+        add.push({ id: id, lat: s.lat, lon: s.lon, name: s.name, token: ARCHIVE ? s.token : "" });
+      }
     });
     var gone = Object.keys(surfaceDrawn).filter(function (id) { return !wanted[id]; });
     surfaceDrawn = wanted;
@@ -512,6 +538,7 @@
 
   // --- the loop: radar drives it while its data is on, else satellite ---------
   function driver() {
+    if (ARCHIVE) return "";                   // the clock does it: no loop
     if (cfg.radarSite && radarOn) return "radar";
     return satMode ? "satellite" : "";
   }
@@ -635,7 +662,9 @@
 
   function updateRadar() {
     var frame = current(), newest = frames[frames.length - 1];
-    if (els.message) els.message.textContent = frame && radarOn && !radarFailed ? frame.label : "";
+    var label = frame && radarOn && !radarFailed ? frame.label : "";
+    if (ARCHIVE) label = "Radar: " + (label || (radarFailed ? "couldn't draw" : radarOn ? "none yet" : "off"));
+    if (els.message) els.message.textContent = label;
     // how old the data is shows on the toolbar button, as on the desktop:
     // it goes by the newest scan, whichever one is on screen
     var state = "";
@@ -792,8 +821,8 @@
       if (frame) text = name + " " + new Date(frame.time).toISOString().slice(11, 16) + "Z";
       else text = name + (time ? " no frame" : " loading");
     }
-    els.satLine.hidden = !text;
-    els.satMessage.textContent = text;
+    els.satLine.hidden = !text && !ARCHIVE;
+    els.satMessage.textContent = ARCHIVE ? "Sat: " + (text || "off") : text;
     els.satTime.textContent = text && frame ? text.slice(-6) + ", " + ageText(minutesSince(frame.time)) + " old" : "";
     updateSatelliteAge();
   }
@@ -1158,7 +1187,7 @@
       size.appendChild(b);
     });
     pill.appendChild(size);
-    if (cfg.radarSite || cfg.satellite) {
+    if (!ARCHIVE && (cfg.radarSite || cfg.satellite)) {
       var loop = settingRow("LOOP", "What follows the radar loop");
       var veh = button("VEH", function () {
         follow = !follow;
@@ -1293,6 +1322,23 @@
     ["Playback", "frame_next", "]", "Next radar frame"],
     ["App", "help", "?", "Show / hide this list"]
   ];
+  var ARCHIVE_KEYS = [
+    ["Playback", "play", "Space", "Play / pause playback"],
+    ["Playback", "step_back", "\u2190 / [ / A", "Step back"],
+    ["Playback", "step_forward", "\u2192 / ] / D", "Step forward"],
+    ["Playback", "skip_start", "Home", "Jump to start"],
+    ["Playback", "skip_end", "End", "Jump to end"]
+  ];
+  var ARCHIVE_ACTIONS = { " ": "play", arrowleft: "step_back", "[": "step_back", a: "step_back",
+                          arrowright: "step_forward", "]": "step_forward", d: "step_forward",
+                          home: "skip_start", end: "skip_end" };
+
+  function keyList() {
+    if (!ARCHIVE) return KEYS;
+    // no loop, and SURFACE has no key in ARCHIVE, as on the desktop
+    var kept = KEYS.filter(function (k) { return k[0] !== "Playback" && k[1] !== "surface"; });
+    return kept.slice(0, -1).concat(ARCHIVE_KEYS, kept.slice(-1));
+  }
 
   function available(action) {
     if (action === "radar") return !!cfg.radarSite;
@@ -1314,7 +1360,7 @@
     box.setAttribute("aria-label", "Keyboard shortcuts");
     var columns = el("div", "sv-key-columns");
     var group = "", list = null;
-    KEYS.forEach(function (k) {
+    keyList().forEach(function (k) {
       if (!available(k[1])) return;
       if (k[0] !== group) {
         group = k[0];
@@ -1344,7 +1390,8 @@
 
   function bindKeys() {
     var tabbed = false;     // focus got where it is by Tab, so Space belongs to it
-    var drawerKeys = { r: "radar", s: "satellite", h: "hazards", o: "surface", v: "vehicles" };
+    var drawerKeys = { r: "radar", s: "satellite", h: "hazards", v: "vehicles" };
+    if (!ARCHIVE) drawerKeys.o = "surface";
     document.addEventListener("pointerdown", function () { tabbed = false; }, true);
     document.addEventListener("keydown", function (e) {
       if (e.key === "Tab") { tabbed = true; return; }
@@ -1355,7 +1402,18 @@
       if ((e.ctrlKey || e.metaKey || e.altKey) && !e.getModifierState("AltGraph")) return;
       if (e.target.matches("textarea, input:not([type=checkbox]):not([type=range])")) return;
       var space = e.key === " ", letter = e.key.toLowerCase();
-      if (space || e.key === "[" || e.key === "]") {
+      if (ARCHIVE) {
+        var action = ARCHIVE_ACTIONS[letter];
+        if (action && !(els.jump && els.jump.open)) {
+          // Space on a Tabbed-to button, and arrows on a slider or a list, are theirs
+          if (space && tabbed && e.target !== document.body) return;
+          if (e.target.matches("select, input[type=range]") && !space) return;
+          e.preventDefault();
+          if (!space || !e.repeat) window.StormArchive[action]();
+          return;
+        }
+      }
+      if (!ARCHIVE && (space || e.key === "[" || e.key === "]")) {
         if (!driver()) return;
         if (space && tabbed && e.target !== document.body) return;
         e.preventDefault();
@@ -1489,6 +1547,7 @@
     if (at < 0) selected.push(id); else selected.splice(at, 1);
     call("stormFlyTo", [details[id].lat, details[id].lon, 13]);
     updateVehicles();
+    if (ARCHIVE) window.StormTrails.draw();       // the picked vehicles' trails
   }
 
   function vehicleRow(v) {
@@ -1595,6 +1654,7 @@
     els.empty = el("div", "sv-empty", "AWAITING VEHICLES...");
     els.columns = el("div", "sv-columns");
     els.vehicles.append(head, els.empty, els.columns);
+    if (ARCHIVE) els.vehicles.appendChild(window.StormTrails.build());
     els.detail = el("div", "sv-pill");
     els.detail.id = "sv-detail";
     els.picked = el("div", "sv-title");
@@ -1604,6 +1664,25 @@
   }
 
   var closeDrawers = function () {};
+
+  // the desktop picks its mode at launch; here each is the page loaded anew
+  function buildModes() {
+    var box = el("nav", "sv-pill");
+    box.id = "sv-modes";
+    box.setAttribute("aria-label", "Mode");
+    [["MONITOR", false, "The day playing as if it were live"],
+     ["ARCHIVE", true, "The same day on your own clock"]].forEach(function (m) {
+      var link = el("a", m[1] ? "archive" : "", m[0]);
+      link.href = m[1] ? "?mode=archive" : location.pathname;
+      link.title = m[2];
+      if (m[1] === ARCHIVE) {
+        link.className += " on";
+        link.setAttribute("aria-current", "page");
+      }
+      box.appendChild(link);
+    });
+    document.body.appendChild(box);
+  }
 
   function toolButton(icon, label, tip, onClick) {
     var b = button("", onClick, "sv-tool");
@@ -1758,7 +1837,8 @@
     tabs.forEach(function (tab) {
       tab.button = button(tab.name, function () { current = tab; showTab(tab); });
       els.textTabs.appendChild(tab.button);
-      fetch(cfg.base + "/hazard/text?k=" + encodeURIComponent(tab.key))
+      var when = ARCHIVE ? "&t=" + Math.floor(now() / 1000) : "";
+      fetch(cfg.base + "/hazard/text?k=" + encodeURIComponent(tab.key) + when)
         .then(function (r) {
           if (r.status === 404) return { title: tab.name, text: "This product is no longer active." };
           if (!r.ok) throw new Error(r.status);
@@ -1810,6 +1890,52 @@
 
   function divider() { return el("span", "sv-div"); }
 
+  function buildArchiveStatus() {
+    var chip = el("button");
+    chip.type = "button";
+    chip.id = "sv-status";
+    chip.className = "chip";
+    els.coords = el("span", "sv-coords", "---.----, ---.----");
+    els.health = el("span", "ok", "\u25cf");
+    chip.append(els.coords, els.health);
+
+    var pop = el("section");
+    pop.id = "sv-popover";
+    pop.setAttribute("aria-label", "Archive status");
+    pop.hidden = true;
+    els.message = el("div", "sv-label");
+    els.satMessage = el("div", "sv-label");
+    els.satLine = els.satMessage;
+    els.obs = el("div", "sv-label", "OBS: loading");
+    els.count = el("div", "sv-label");
+    els.activity = el("div", "muted", "Loading the day…");
+    pop.append(el("div", "sv-head-title", "DATA"), els.message, els.satMessage, els.obs, els.count,
+               el("div", "sv-head-title", "ACTIVITY"), els.activity,
+               el("div", "muted sv-version", "STORM v" + cfg.version));
+    // the chip has no clock, badges or date: the playback bar does
+    els.mqtt = els.net = els.date = els.clock = null;
+
+    function setOpen(open) {
+      pop.hidden = !open;
+      chip.setAttribute("aria-expanded", open ? "true" : "false");
+      pop.style.bottom = (window.innerHeight - chip.getBoundingClientRect().top + 6) + "px";
+    }
+    chip.title = "Click for archive status";
+    chip.addEventListener("click", function () { setOpen(pop.hidden); });
+    document.addEventListener("pointerdown", function (e) {
+      if (!pop.hidden && !pop.contains(e.target) && !chip.contains(e.target)) setOpen(false);
+    });
+    document.body.append(chip, pop);
+    updateStatus();
+  }
+
+  // what ARCHIVE is waiting on or couldn't get, "" when neither
+  function activity(text, failed) {
+    if (!els.activity) return;
+    els.activity.textContent = text || "Nothing loading";
+    els.health.className = failed ? "error" : text ? "warn" : "ok";
+  }
+
   function buildStatus() {
     var pill = el("div");
     pill.id = "sv-status";
@@ -1855,6 +1981,17 @@
     else updateSatelliteAge();
   }
 
+  // ARCHIVE's clock is somewhere new: ages move on
+  function clockMoved(back) {
+    // a timeseries holds later reports than the clock now says
+    if (back && window.StormTimeseries) window.StormTimeseries.reset();
+    updateRadar();
+    if (satMode) drawSatellite();
+    else updateSatelliteAge();
+  }
+
+  function selectedVehicles() { return selected; }
+
   function badge(node, text, cls) {
     node.textContent = "● " + text;
     node.className = "sv-badge " + cls;
@@ -1863,6 +2000,7 @@
   function updateStatus() {
     if (!els.count) return;
     els.count.textContent = "VEHICLES: " + Object.keys(vehicles).length;
+    if (ARCHIVE) return;          // no broker or connection to speak of
     // what the server last said about its broker is stale while we can't hear it
     if (!linked || !broker) badge(els.mqtt, "MQTT —", "off");
     else if (broker === "ok") badge(els.mqtt, "MQTT OK", "ok");
@@ -1876,7 +2014,9 @@
   function pad(value, width) { return value.toFixed(4).padStart(width, " "); }
 
   function pointer(lat, lon) {
-    if (els.coords) els.coords.textContent = "LAT: " + pad(lat, 9) + "  LON: " + pad(lon, 10);
+    if (!els.coords) return;
+    els.coords.textContent = ARCHIVE ? lat.toFixed(4) + ", " + lon.toFixed(4)
+      : "LAT: " + pad(lat, 9) + "  LON: " + pad(lon, 10);
   }
 
   var started = false;
@@ -1884,12 +2024,14 @@
     if (started) return;
     started = true;
     buildToolbar();
-    buildStatus();
+    if (cfg.archive) buildModes();
+    if (ARCHIVE) buildArchiveStatus();
+    else buildStatus();
     drawSatellite();       // once the drawer and the pill it writes to exist
     buildSettings();
     window.StormLayers.create(cfg.layers);
     updateLayers();
-    if (cfg.radarSite || cfg.satellite) {
+    if (!ARCHIVE && (cfg.radarSite || cfg.satellite)) {
       buildTimeline();
       updateRadar();
       placeTimeline();
@@ -1910,6 +2052,12 @@
     buildHazardText();
     buildKeys();
     bindKeys();
+    if (ARCHIVE) {
+      window.StormArchive.start({ handle: handle, unset: unset, activity: activity, els: els,
+                                  refresh: clockMoved, selected: selectedVehicles,
+                                  placeLayers: placeLayers });
+      return;
+    }
     var source = new EventSource(cfg.base + "/events");
     source.onopen = function () { linked = true; updateStatus(); };
     source.onmessage = function (e) {

@@ -20,6 +20,7 @@ from web.hub import Hub
 from web.plots import RenderedPlots
 from web.radar import start_radar
 from web.relay import ItemBoard, VehicleBoard, relay_broker, relay_hazards
+from web.replay.archive import Archive
 from web.replay.play import Day, Replay
 from web.satellite import start_satellite
 from web.server import make_server
@@ -42,10 +43,13 @@ def play_replay(args, public_url: str) -> None:
                     speed=args.replay_speed)
     satellite = None if args.no_satellite or not replay.day.satellite else replay
     replay.start()
+    archive = Archive(replay.day, icon_for=settings.SETTINGS.archive.vehicle_icon)
+    archive.start()
     server = make_server(hub, args.host, args.port, public_url, replay, replay.day.site,
                          satellite, replay.texts, replay=True,
                          plots=replay.day.plots, history=replay.history,
-                         station_plot=replay.station_plot if replay.day.surface and replay.day.plots else None)
+                         station_plot=replay.station_plot if replay.day.surface and replay.day.plots else None,
+                         archive=archive)
     try:
         serve(server, args, public_url)
     finally:
