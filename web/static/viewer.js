@@ -1057,6 +1057,79 @@
     document.body.appendChild(els.item);
   }
 
+  // --- clicked hazards' text, as the desktop's panel on the right -------------
+  var asked = 0;            // the last click: replies to an earlier one are dropped
+
+  function showTab(tab) {
+    els.textTitle.textContent = tab.title;
+    els.textBody.textContent = tab.text;
+    els.textBody.scrollTop = 0;
+    els.textTabs.childNodes.forEach(function (b) { press(b, b === tab.button); });
+  }
+
+  // features: every hazard under the click, as the map page sends them
+  function showHazards(features) {
+    var tabs = [], seen = {};
+    features.forEach(function (f) {
+      var key = f.properties.text_key;
+      if (!key || seen[key]) return;
+      seen[key] = true;
+      tabs.push({ key: key, name: f.properties.text_tab, title: f.properties.text_tab,
+                  text: "Loading…" });
+    });
+    if (!tabs.length) return;
+    var click = ++asked, current = tabs[0];
+    els.textTabs.textContent = "";
+    els.textTabs.hidden = tabs.length < 2;
+    tabs.forEach(function (tab) {
+      tab.button = button(tab.name, function () { current = tab; showTab(tab); });
+      els.textTabs.appendChild(tab.button);
+      fetch(cfg.base + "/hazard/text?k=" + encodeURIComponent(tab.key))
+        .then(function (r) {
+          if (r.status === 404) return { title: tab.name, text: "This product is no longer active." };
+          if (!r.ok) throw new Error(r.status);
+          return r.json();
+        })
+        .catch(function () {
+          return { title: tab.name, text: "Couldn't load this text. Try again in a moment." };
+        })
+        .then(function (found) {
+          if (click !== asked) return;
+          tab.title = found.title;
+          tab.text = found.text;
+          if (tab === current) showTab(tab);
+        });
+    });
+    els.text.hidden = false;
+    showTab(current);
+  }
+
+  function closeHazards() {
+    asked++;
+    els.text.hidden = true;
+  }
+
+  function buildHazardText() {
+    els.text = el("section");
+    els.text.id = "sv-text";
+    els.text.setAttribute("aria-labelledby", "sv-text-title");
+    var head = el("div", "sv-text-head");
+    els.textTitle = el("h2");
+    els.textTitle.id = "sv-text-title";
+    var close = button("×", closeHazards, "sv-text-close");
+    close.setAttribute("aria-label", "Close");
+    head.append(els.textTitle, close);
+    els.textTabs = el("div", "sv-text-tabs");
+    els.textBody = el("div", "sv-text-body");
+    els.textBody.tabIndex = 0;       // scrolls from the keyboard
+    els.text.append(head, els.textTabs, els.textBody);
+    els.text.hidden = true;
+    document.body.appendChild(els.text);
+    document.addEventListener("keydown", function (e) {
+      if (e.key === "Escape" && !els.text.hidden) closeHazards();
+    });
+  }
+
   // --- status pill, bottom left, as the desktop's in VIEWER ------------------
   function line(parts) {
     var row = el("div", "sv-line");
@@ -1142,6 +1215,7 @@
       new ResizeObserver(placeTimeline).observe(document.getElementById("sv-status"));
     }
     buildItem();
+    buildHazardText();
     var source = new EventSource(cfg.base + "/events");
     source.onopen = function () { linked = true; updateStatus(); };
     source.onmessage = function (e) {
@@ -1151,7 +1225,8 @@
     source.onerror = function () { linked = false; updateStatus(); };
   }
 
-  window.StormViewer = { start: start, pointer: pointer, item: showItem, radarFailed: failed,
+  window.StormViewer = { start: start, pointer: pointer, item: showItem, hazards: showHazards,
+                         radarFailed: failed,
                          satelliteIdle: function () { tilesSince = 0; } };
   if (window._stormMapReady) start();
 })();

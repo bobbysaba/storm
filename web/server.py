@@ -79,7 +79,7 @@ def _file_under(folder: Path, relative: str) -> Path | None:
 
 
 def make_server(hub: Hub, host: str, port: int, public_url: str,
-                radar=None, radar_site: str = "", satellite=None) -> ThreadingHTTPServer:
+                radar=None, radar_site: str = "", satellite=None, texts=None) -> ThreadingHTTPServer:
     """``public_url`` is where browsers reach this server, with any path a proxy
     adds ("https://example.org/demo/storm"). Requests may come with that path
     or without it."""
@@ -113,6 +113,8 @@ def make_server(hub: Hub, host: str, port: int, public_url: str,
                 self._radar_texture(path.rsplit("/", 1)[1][:-4], head)
             elif path == "/satellite/frame.webp":
                 self._satellite_image(head)
+            elif path == "/hazard/text":
+                self._hazard_text(head)
             elif path == "/favicon.ico":
                 self.send_response(204)
                 self.send_header("Cache-Control", "public, max-age=86400")
@@ -166,6 +168,15 @@ def make_server(hub: Hub, host: str, port: int, public_url: str,
                 self._send(404, b"not found", "text/plain", head)
             else:
                 self._send(200, image, "image/webp", head, cache="public, max-age=3600, immutable")
+
+        def _hazard_text(self, head: bool):
+            # the key only looks up a hazard the server already has
+            key = parse_qs(urlsplit(self.path).query).get("k", [""])[0]
+            found = texts.get(key) if texts else None
+            if found is None:
+                self._send(404, b"not found", "text/plain", head)
+            else:
+                self._send(200, json.dumps(found).encode(), "application/json", head)
 
         def _events(self, head: bool):
             client = hub.connect()

@@ -28,7 +28,7 @@ HAZARD_CALLS = {
 }
 
 
-def relay_hazards(feed, hub: Hub) -> None:
+def relay_hazards(feed, hub: Hub, texts=None) -> None:
     """Fetch every hazard layer, for Day 1, and send what arrives. Which layers
     a visitor sees is theirs to choose in the page, so the feed doesn't depend
     on who is looking."""
@@ -40,8 +40,10 @@ def relay_hazards(feed, hub: Hub) -> None:
     feed.set_spc_mds_enabled(True)
     feed.set_nws_enabled(True)
     for event, (fn, key) in HAZARD_CALLS.items():
-        getattr(feed, event).connect(
-            lambda *args, fn=fn, key=key: hub.publish(fn, list(args), key=key))
+        def send(*args, fn=fn, key=key):
+            args = texts.tag(key, list(args)) if texts else list(args)
+            hub.publish(fn, args, key=key)
+        getattr(feed, event).connect(send)
     feed.fetch_error.connect(lambda msg: log.warning("hazards: %s", msg))
 
 

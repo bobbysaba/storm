@@ -357,6 +357,69 @@ body:has(#sv-gear) .maplibregl-ctrl-top-right { margin-right: 40px; }
 #sv-item .sv-close:hover { border-color: $border_strong; background: $bg_hover; }
 #sv-item .sv-close:focus-visible { outline: 2px solid $accent; outline-offset: 1px; }
 
+/* clicked hazards' text, as the desktop's outlook panel */
+#sv-text {
+  position: absolute;
+  top: 54px;
+  right: 8px;
+  bottom: 48px;
+  z-index: 7;
+  box-sizing: border-box;
+  width: 340px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px 12px;
+  background: $bg_panel@0.95;
+  border: 1px solid $border_soft@0.55;
+  border-radius: 12px;
+  font-family: "Segoe UI", "Helvetica Neue", sans-serif;
+}
+#sv-text[hidden], .sv-text-tabs[hidden] { display: none; }
+.sv-text-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+#sv-text h2 { margin: 0; padding-top: 4px; font-size: 10px; font-weight: 700; letter-spacing: 1.2px; color: $info; }
+.sv-text-close {
+  padding: 0 4px;
+  background: transparent;
+  border: 0;
+  color: $text_muted;
+  font-size: 16px;
+  cursor: pointer;
+}
+.sv-text-close:hover { color: $text; }
+.sv-text-tabs { display: flex; flex-wrap: wrap; gap: 4px; }
+.sv-text-tabs button {
+  padding: 4px 12px;
+  background: $white@0.05;
+  border: 1px solid $border_soft@0.5;
+  border-radius: 4px;
+  color: $text_label;
+  font: 600 10px "Segoe UI", "Helvetica Neue", sans-serif;
+  cursor: pointer;
+}
+.sv-text-tabs button:hover { background: $info@0.12; border-color: $info@0.4; color: $text_secondary; }
+.sv-text-tabs button.on { background: $info@0.18; border-color: $info; color: $info; }
+.sv-text-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding: 4px 8px 0 4px;
+  font-size: 11px;
+  line-height: 1.4;
+  color: $text_secondary;
+  user-select: text;
+  scrollbar-width: thin;
+  scrollbar-color: $border transparent;
+}
+#sv-text button:focus-visible, .sv-text-body:focus-visible { outline: 2px solid $accent; outline-offset: 1px; }
+/* a phone: a sheet over the lower part, so the clicked place stays in view */
+@media (max-width: 640px) {
+  #sv-text { left: 8px; width: auto; top: 45%; bottom: 8px; font-size: 12px; }
+  .sv-text-body { font-size: 12px; }
+}
+
 @media (prefers-reduced-motion: reduce) { .sv-drawer { transition: none; } }
 
 /* a phone: clear of the map's attribution, zoom and legend buttons */

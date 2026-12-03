@@ -5,6 +5,7 @@ map page the desktop window uses (`ui/map/map_template.html`). Read-only so
 far: live reflectivity from one radar with its loop, GOES satellite, the SPC outlooks, watches, MDs and NWS
 warnings, the team's vehicles, and its annotations, drawings and storm cones
 (click one for its details).
+Clicking an outlook, MD, watch or warning opens its text.
 It is the start of the hosted demo, and of a browser version of STORM.
 
 ```bash
@@ -49,6 +50,12 @@ with that path or without it.
   hazards drawer, vehicle panel, time bar and status pill. `static/shim.js` stands in for the Qt bridge
   the page expects.
 
+## Hazard text
+
+`hazard_text.py` tags each hazard the server sends with a key. A browser asks
+`/hazard/text?k=KEY`, which only looks up a hazard the server holds; the product
+is fetched once for all visitors and kept for 2 minutes.
+
 ## Satellite
 
 CONUS is nowCOAST map tiles that each browser loads itself. The MESO sectors are
@@ -77,6 +84,6 @@ input into a fetch or a file path on the server.
 
 Velocity and the other radar products, choosing a radar site, looping satellite without radar,
 surface observations, scan sectors, placing or editing shared items, the shared-items
-fetch for brokers without retained wildcard messages, the discussion text,
+fetch for brokers without retained wildcard messages,
 station plots and timeseries, the layers pill and settings, the time bar's keyboard shortcuts and ARCHIVE.
 MONITOR first; the order is in the pull request that added this.

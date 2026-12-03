@@ -6,7 +6,7 @@
 (function () {
   var NOOP_SLOTS = [
     "on_map_click",
-      "on_feature_click",
+    "on_feature_click",
     "on_annotation_click",
     "on_annotation_drag_end",
     "on_drawing_drag_end",
@@ -42,6 +42,11 @@
       if (window.StormViewer) window.StormViewer.item(slot[1], id);
     };
   });
+
+  // a click on hazard polygons opens their text
+  bridge.on_feature_click = function (json) {
+    if (window.StormViewer) window.StormViewer.hazards(JSON.parse(json));
+  };
 
   // new CONUS tiles are in: the loop can step on
   bridge.on_satellite_idle = function () {

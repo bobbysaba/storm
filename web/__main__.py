@@ -13,6 +13,7 @@ from network.broker import BrokerClient
 from network.drawing_sync import DrawingSync
 from network.storm_cone_sync import StormConeSync
 from network.vehicle_sync import VehicleSync
+from web.hazard_text import HazardText
 from web.hub import Hub
 from web.radar import start_radar
 from web.relay import ItemBoard, VehicleBoard, relay_broker, relay_hazards
@@ -46,7 +47,8 @@ def main() -> None:
 
     hub = Hub(max_clients=args.max_clients)
     feed = HazardFeed()
-    relay_hazards(feed, hub)
+    texts = HazardText()
+    relay_hazards(feed, hub, texts)
     feed.start()
 
     board = VehicleBoard(hub, icon_for=settings.SETTINGS.archive.vehicle_icon)
@@ -76,7 +78,7 @@ def main() -> None:
 
     radar, radar_feed = start_radar(radar_site, hub, board.positions_at) if radar_site else (None, None)
     satellite, satellite_feed = (None, None) if args.no_satellite else start_satellite(hub)
-    server = make_server(hub, args.host, args.port, public_url, radar, radar_site, satellite)
+    server = make_server(hub, args.host, args.port, public_url, radar, radar_site, satellite, texts)
     for sig in (signal.SIGINT, signal.SIGTERM):
         signal.signal(sig, lambda *_: threading.Thread(target=server.shutdown, daemon=True).start())
     log.info("serving %s (listening on %s:%d)", public_url, args.host, args.port)
