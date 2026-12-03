@@ -35,9 +35,10 @@ WEBP_QUALITY = 85
 POLL_S = 10
 CONUS_POLL_S = 120
 REQUEST_TIMEOUT = 20
-# how far apart the older frames of a loop are: no further than the 3 minutes a
-# frame may trail the loop time and still be shown (ui/loop_sync.py)
-LOOP_STRIDE_S = 3 * 60
+# how far apart the older frames of a loop are: well inside the 3 minutes a frame
+# may trail the loop time and still be shown (ui/loop_sync.py), since scans come
+# a few seconds over a minute apart at times
+LOOP_STRIDE_S = 2 * 60
 _TRIES = 3
 
 _KEY_RE = re.compile(r"<Key>([^<]+)</Key>")

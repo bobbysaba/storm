@@ -379,6 +379,7 @@
       var f = frameAt(list, radar.time, TOLERANCE_S[satMode]);
       if (!f || satFetched[f.token]) return;
       var img = satFetched[f.token] = new Image();
+      img.crossOrigin = "anonymous";      // as the map's, so it reuses this download
       img.src = imageUrl(f.token);
     });
   }

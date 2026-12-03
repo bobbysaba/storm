@@ -38,7 +38,7 @@ def test_a_loop_starts_with_the_newest_and_spaced_older_scans():
     assert minutes[-10:] == list(range(49, 59))
     assert minutes[0] >= 58 - 40
     # no gap a loop frame would fall into
-    assert all(b - a <= 3 + 1 for a, b in zip(minutes, minutes[1:]))
+    assert all(b - a <= 2 for a, b in zip(minutes, minutes[1:]))
 
 
 def test_after_the_first_listing_only_later_keys_are_asked_for(monkeypatch):
@@ -105,7 +105,7 @@ def test_old_images_are_dropped():
     board = satellite.SatelliteBoard(Hub(), clock=lambda: T0)
     for m in range(90):
         board.on_frame("meso1", "vis", T0 + timedelta(minutes=m), b"x", BBOX)
-    assert len(board._images) <= 10 + 14
+    assert len(board._images) <= 10 + 20
     assert len(board._retired) <= satellite.KEEP_RETIRED
     assert board.image(f"meso1-vis-{int(T0.timestamp())}") is None
 
