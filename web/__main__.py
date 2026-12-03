@@ -71,7 +71,7 @@ def main() -> None:
             items.tick()
     threading.Thread(target=tick, daemon=True).start()
 
-    radar, radar_feed = start_radar(radar_site, hub) if radar_site else (None, None)
+    radar, radar_feed = start_radar(radar_site, hub, board.positions_at) if radar_site else (None, None)
     server = make_server(hub, args.host, args.port, public_url, radar, radar_site)
     for sig in (signal.SIGINT, signal.SIGTERM):
         signal.signal(sig, lambda *_: threading.Thread(target=server.shutdown, daemon=True).start())

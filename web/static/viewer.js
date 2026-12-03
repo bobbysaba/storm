@@ -32,7 +32,9 @@
 
   var EMPTY_LAYERS = { stormSetSpcGeoJSON: 6, stormSetNwsWarningsGeoJSON: 1,
                        stormSetSpcWatchesGeoJSON: 1, stormSetSpcMdsGeoJSON: 1 };
-  var vehicles = {};        // on the map, by id
+  var vehicles = {};        // on the map, by id: what draws each where it is now
+  var follow = false;       // vehicles follow the loop (VEH), off as on the desktop
+  var past = false;         // the markers are showing where they were
   var details = {};         // what the panel shows for each
   var items = {};           // shared items on the map: [removing call, id]
   var info = {};            // what a click on each shared item shows
@@ -101,7 +103,11 @@
       delete info[gone];
       if (gone === opened) closeItem();
     }
-    if (msg.fn === "stormAddVehicle") vehicles[msg.args[0]] = true;
+    if (msg.fn === "stormAddVehicle") {
+      vehicles[msg.args[0]] = msg.args;
+      // while the loop has the markers, a new report mustn't jump one to now
+      if (past) { placeVehicle(msg.args[0]); updateStatus(); return; }
+    }
     if (msg.fn === "stormRemoveVehicle") {
       delete vehicles[msg.args[0]];
       delete details[msg.args[0]];
@@ -155,6 +161,30 @@
     warnings = json;
     drawWarnings();
     updateLegend();
+  }
+
+  // --- vehicles following the loop, as the desktop's VEH ---------------------
+  // the loop time on screen, or null when live
+  function pastFrame() {
+    return follow && radarOn && (looping || shownAt) ? current() : null;
+  }
+
+  function placeVehicle(id) {
+    var frame = pastFrame(), now = vehicles[id];
+    var was = frame && (frame.vehicles || {})[id];
+    if (!frame) call("stormAddVehicle", now);
+    else if (!was) call("stormRemoveVehicle", [id]);      // not heard from by then
+    else {
+      var at = new Date(frame.time).toISOString().slice(11, 16) + "Z";
+      call("stormAddVehicle", [id, was[0], was[1], now[3], now[4], id + " \u00b7 " + at, true]);
+    }
+  }
+
+  function placeVehicles() {
+    var frame = pastFrame();
+    if (!frame && !past) return;      // live: the server's calls have them right
+    past = !!frame;
+    Object.keys(vehicles).forEach(placeVehicle);
   }
 
   // --- radar: the server sends each scan, this browser draws it --------------
@@ -243,6 +273,7 @@
       if (want) call("stormSetRadarGL", [frame.meta, want]);
       else call("stormHideRadarGL", []);
     }
+    placeVehicles();
     updateRadar();
   }
 
@@ -468,6 +499,34 @@
     drawer.appendChild(row);
     updateRadar();
     return drawer;
+  }
+
+  function buildSettings() {
+    var gear = button("", function () {
+      pill.hidden = !pill.hidden;
+      press(gear, !pill.hidden);
+    });
+    gear.id = "sv-gear";
+    gear.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" ' +
+      'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + cfg.icons.gear + "</svg>";
+    gear.title = "Settings";
+    gear.setAttribute("aria-label", "Settings");
+    press(gear, false);
+
+    var pill = el("div", "sv-pill");
+    pill.id = "sv-settings";
+    pill.hidden = true;
+    var label = el("span", "sv-setting", "LOOP");
+    label.title = "What follows the radar loop";
+    var veh = button("VEH", function () {
+      follow = !follow;
+      press(veh, follow);
+      placeVehicles();
+    }, "sv-veh");
+    veh.title = "Vehicles follow the loop, shown where they were";
+    press(veh, follow);
+    pill.append(label, veh);
+    document.body.append(gear, pill);
   }
 
   // --- toolbar and hazards drawer, laid out as the desktop's ----------------
@@ -847,6 +906,7 @@
     buildStatus();
     if (cfg.radarSite) {
       buildTimeline();
+      buildSettings();
       updateRadar();
       placeTimeline();
       // the status pill's size decides where the bar goes

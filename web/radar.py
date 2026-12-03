@@ -27,8 +27,10 @@ COMPRESS_LEVEL = 6
 
 
 class RadarBoard:
-    def __init__(self, hub: Hub):
+    def __init__(self, hub: Hub, positions_at=lambda when: {}):
+        """``positions_at`` says where the team's vehicles were at a scan's time."""
         self._hub = hub
+        self._positions_at = positions_at
         self._lock = threading.Lock()
         self._textures: OrderedDict[str, dict[str, bytes]] = OrderedDict()
         self._frames: list = []             # (scan time, what browsers are told), oldest first
@@ -52,7 +54,8 @@ class RadarBoard:
                  "meta": payload["meta"], "token": token}
         self._frames.append((scan.scan_time, frame))
         self._frames = [f for f in self._frames if f[0] >= scan.scan_time - WINDOW][-FRAMES:]
-        self._hub.status("radar", {"frames": [f for _, f in self._frames]})
+        self._hub.status("radar", {"frames": [dict(f, vehicles=self._positions_at(when))
+                                              for when, f in self._frames]})
         log.info("radar: %s", scan.label)
 
     def texture(self, token: str, name: str) -> bytes | None:
@@ -60,9 +63,9 @@ class RadarBoard:
             return self._textures.get(token, {}).get(name)
 
 
-def start_radar(site: str, hub: Hub) -> tuple[RadarBoard, RadarFeed]:
+def start_radar(site: str, hub: Hub, positions_at) -> tuple[RadarBoard, RadarFeed]:
     """Follow one site, starting with the scans the loop needs."""
-    board = RadarBoard(hub)
+    board = RadarBoard(hub, positions_at)
     feed = RadarFeed(backfill=FRAMES)
     feed.new_data.connect(board.on_data)
     feed.fetch_error.connect(lambda why: log.warning("radar: %s", why))

@@ -1,6 +1,6 @@
 /* The desktop's chrome in the browser. Values follow ui/theme.py and the
    widgets it styles; color names are ui/palette.py tokens, filled in by web/server.py. */
-#sv-top, #sv-status, #sv-timeline {
+#sv-top, #sv-status, #sv-timeline, #sv-gear, #sv-settings {
   font-family: "Segoe UI", "Helvetica Neue", sans-serif;
   color: $text;
   z-index: 5;
@@ -265,6 +265,41 @@
   font-variant-numeric: tabular-nums;
 }
 .sv-time-label.looping { color: $warn; }
+
+/* gear, top right, and its settings pill; the map's attribution sits left of it */
+#sv-gear {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  background: $bg_panel@0.95;
+  border: 1px solid $border_soft@0.55;
+  border-radius: 10px;
+  cursor: pointer;
+}
+#sv-gear svg { width: 16px; height: 16px; }
+#sv-gear.on { background: $accent; color: $bg_base; }
+#sv-settings { position: absolute; top: 44px; right: 8px; z-index: 6; display: flex; align-items: center; padding: 6px 8px; }
+#sv-settings[hidden] { display: none; }
+.sv-setting { width: 72px; font-size: 11px; font-weight: 600; letter-spacing: 0.5px; color: $text_muted; }
+.sv-veh {
+  height: 26px;
+  padding: 3px 10px;
+  font: 500 11px "Segoe UI", "Helvetica Neue", sans-serif;
+  color: $text_secondary;
+  background: $bg_elevated;
+  border: 1px solid $border;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.sv-veh.on { border-color: $info; color: $info; }
+#sv-gear:focus-visible, .sv-veh:focus-visible { outline: 2px solid $accent; outline-offset: 1px; }
+body:has(#sv-gear) .maplibregl-ctrl-top-right { margin-right: 40px; }
 
 /* a shared item's details, as the desktop's dialog */
 #sv-item {
