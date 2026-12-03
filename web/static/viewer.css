@@ -300,6 +300,11 @@
 .sv-veh.on { border-color: $info; color: $info; }
 #sv-gear:focus-visible, .sv-veh:focus-visible { outline: 2px solid $accent; outline-offset: 1px; }
 body:has(#sv-gear) .maplibregl-ctrl-top-right { margin-right: 40px; }
+/* narrower than this, a centred toolbar would run into the attribution */
+@media (max-width: 940px) {
+  #sv-top { top: 44px; }
+  #sv-settings { top: 90px; }
+}
 
 /* a shared item's details, as the desktop's dialog */
 #sv-item {
