@@ -38,7 +38,7 @@ def page_head(base: str, radar_site: str = "") -> str:
     # the version, icons and legend are the desktop's own
     cfg = json.dumps({"base": base, "version": config.VERSION, "radarSite": radar_site,
                       "radarAge": list(config.LAYER_AGE_THRESHOLDS_MIN["radar"]),
-                      "icons": {k: TOOLBAR_SVGS[k] for k in ("radar", "hazards", "vehicles")},
+                      "icons": {k: TOOLBAR_SVGS[k] for k in ("radar", "hazards", "vehicles", "gear")},
                       "legend": PRODUCT_LEGENDS,
                       "nwsLegend": NWS_PHENOM_LEGEND}).replace("</", "<\\/")
     # without a viewport, phones lay the page out at desktop width and shrink it

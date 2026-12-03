@@ -9,9 +9,10 @@ import numpy as np
 import pytest
 from PIL import Image
 
+from core.observation import Observation
 from core.radar_scan import RadarScan
 from data.radar.feed import RadarFeed
-from web import radar, server
+from web import radar, relay, server
 from web.hub import Hub
 
 T0 = datetime(2026, 5, 6, 18, tzinfo=timezone.utc)
@@ -87,6 +88,22 @@ def test_scans_from_before_a_gap_leave_the_loop(board):
         b.on_data("KTLX", "N0B", _scan(minutes))
     (frames,) = _loops(hub)
     assert [f["time"] for f in frames] == [(T0 + timedelta(minutes=60)).isoformat()]
+
+
+def test_each_loop_scan_says_where_the_vehicles_were(monkeypatch):
+    monkeypatch.setattr(radar, "decode_nexrad_l3", lambda site, product, raw: raw)
+    vehicles = relay.VehicleBoard(Hub())
+    for minutes, lat in ((2, 35.0), (3, 35.1), (12, 36.0)):
+        when = T0 + timedelta(minutes=minutes)
+        vehicles.on_obs(Observation(vehicle_id="probe1", timestamp=when, lat=lat, lon=-97.0), now=when)
+    hub = Hub()
+    b = radar.RadarBoard(hub, vehicles.positions_at)
+    for minutes in (0, 3, 15):
+        b.on_data("KTLX", "N0B", _scan(minutes))
+    (frames,) = _loops(hub)
+    # not heard from yet; a fix at that time; the last fix once past it
+    assert [f["vehicles"] for f in frames] == [{}, {"probe1": [35.1, -97.0]},
+                                               {"probe1": [36.0, -97.0]}]
 
 
 def test_a_scan_the_browser_cant_draw_is_left_out(board):

@@ -98,6 +98,14 @@ class VehicleBoard:
             self._marker(v, age)
             self._entry(v, age)
 
+    def positions_at(self, when: datetime) -> dict:
+        """Where each vehicle was at ``when``, {id: [lat, lon]}, without the
+        ones not heard from by then. The radar loop shows these."""
+        with self._lock:
+            found = {v.id: v.track.position_at(when.timestamp())
+                     for v in self._live.vehicles.values()}
+        return {vehicle_id: list(pos) for vehicle_id, pos in found.items() if pos}
+
     def tick(self, now: datetime | None = None) -> None:
         """Recolor the vehicles whose data has aged into another tier, and
         remove the ones that have gone quiet."""

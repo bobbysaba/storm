@@ -22,6 +22,8 @@ by default `http://HOST:PORT`), so a tunnel on another port loads a blank map.
 Every visitor sees the same radar, KTLX unless you pass `--radar-site` (`""`
 for none). The time bar plays the last scans (up to six, within 35 minutes);
 a browser downloads the older ones when its visitor first plays or steps.
+With VEH on (under the gear, off by default) vehicles are drawn where they were
+at the loop time.
 
 Behind a proxy that adds a path, say where browsers reach it:
 `python -m web --public-url https://example.org/demo/storm`. Requests may come
@@ -64,6 +66,5 @@ input into a fetch or a file path on the server.
 Velocity and the other radar products, choosing a radar site, satellite, surface
 observations, scan sectors, placing or editing shared items, the shared-items
 fetch for brokers without retained wildcard messages, the discussion text,
-station plots and timeseries, the layers pill and settings, the time bar's keyboard shortcuts, vehicles following the
-loop (the desktop's VEH, off by default) and ARCHIVE.
+station plots and timeseries, the layers pill and settings, the time bar's keyboard shortcuts and ARCHIVE.
 MONITOR first; the order is in the pull request that added this.
