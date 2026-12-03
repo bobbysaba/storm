@@ -10,6 +10,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ### Added
 - GOES satellite in the browser viewer: CONUS visible (nowCOAST) and the two MESO sectors, visible or infrared (infrared after dark unless you choose), following the radar loop. The server renders the MESO sectors from NOAA's files on AWS; `--no-satellite` turns satellite off.
 
+### Fixed
+- An SPC outlook layer that fails to download is tried again at the next poll (2 minutes) instead of after 15. Until then the map could show a significant area without its probabilities.
+
 ### Removed
 - `python main.py --demo` and the `demo/` containers that streamed the desktop app to a browser with Xpra. They were never deployed; the browser viewer (`web/`) replaces them, and its made-up team moved to `web/demo/`.
 
