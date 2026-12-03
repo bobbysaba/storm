@@ -369,8 +369,9 @@
     if (!bar || !status) return;
     var side = status.getBoundingClientRect().right + 8;
     var room = window.innerWidth - 2 * side;
-    var beside = room >= 420;
-    bar.style.width = Math.min(720, beside ? room : window.innerWidth - 16) + "px";
+    var narrowest = 420;
+    var beside = room >= narrowest;
+    bar.style.width = Math.min(720, beside ? room : Math.min(narrowest, window.innerWidth - 16)) + "px";
     bar.style.bottom = beside ? "8px" : (window.innerHeight - status.getBoundingClientRect().top + 6) + "px";
   }
 
