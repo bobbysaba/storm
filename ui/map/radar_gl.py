@@ -97,10 +97,11 @@ def _bins_fit(scan: RadarScan) -> bool:
     return cmap.N + 3 <= MAX_TEXTURE
 
 
-def _png(array: np.ndarray, mode: str) -> bytes:
+def _png(array: np.ndarray, mode: str, compress_level: int = 1) -> bytes:
     buf = io.BytesIO()
-    # compress_level 1: these are re-sent every scan and decoded once, so speed beats size
-    Image.fromarray(array, mode).save(buf, format="PNG", compress_level=1)
+    # level 1: on the desktop these are re-sent every scan and decoded once, so
+    # speed beats size
+    Image.fromarray(array, mode).save(buf, format="PNG", compress_level=compress_level)
     return buf.getvalue()
 
 
@@ -190,10 +191,11 @@ def earth_params(scan: RadarScan) -> dict:
     }
 
 
-def build_payload(scan: RadarScan) -> dict:
-    """Everything the WebGL layer needs for one scan.  Thread-safe."""
+def build_payload(scan: RadarScan, compress_level: int = 1) -> dict:
+    """Everything the WebGL layer needs for one scan.  Thread-safe.
+    ``compress_level`` is the data texture's PNG compression."""
     if scan.value_table is not None:
-        data_png = _png(np.ascontiguousarray(scan.raw), "L")
+        data_png = _png(np.ascontiguousarray(scan.raw), "L", compress_level)
         lut = ro._code_lut(scan)
         wide = False
     else:
@@ -202,7 +204,7 @@ def build_payload(scan: RadarScan) -> dict:
         rgb = np.zeros(codes.shape + (3,), dtype=np.uint8)
         rgb[..., 0] = codes & 0xFF
         rgb[..., 1] = codes >> 8
-        data_png = _png(rgb, "RGB")
+        data_png = _png(rgb, "RGB", compress_level)
         wide = True
     return {
         "data_png": data_png,

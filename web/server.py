@@ -9,7 +9,7 @@ import logging
 import queue
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import unquote, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 
 import config
 from ui import palette as P
@@ -33,11 +33,12 @@ CONTENT_TYPES = {
 }
 
 
-def page_head(base: str) -> str:
+def page_head(base: str, radar_site: str = "") -> str:
     """The tags that connect the map page to this server (in place of Qt's)."""
     # the version, icons and legend are the desktop's own
-    cfg = json.dumps({"base": base, "version": config.VERSION,
-                      "icons": {k: TOOLBAR_SVGS[k] for k in ("hazards", "vehicles")},
+    cfg = json.dumps({"base": base, "version": config.VERSION, "radarSite": radar_site,
+                      "radarAge": list(config.LAYER_AGE_THRESHOLDS_MIN["radar"]),
+                      "icons": {k: TOOLBAR_SVGS[k] for k in ("radar", "hazards", "vehicles")},
                       "legend": PRODUCT_LEGENDS,
                       "nwsLegend": NWS_PHENOM_LEGEND}).replace("</", "<\\/")
     return (f'<link href="{base}/web/viewer.css" rel="stylesheet"/>\n'
@@ -46,9 +47,10 @@ def page_head(base: str) -> str:
             f'  <script src="{base}/web/viewer.js"></script>')
 
 
-def build_page(base: str) -> bytes:
+def build_page(base: str, radar_site: str = "") -> bytes:
     from ui.map import html
-    return html.build_map_html(base=base, head=page_head(base), online_basemap=True).encode("utf-8")
+    return html.build_map_html(base=base, head=page_head(base, radar_site),
+                               online_basemap=True).encode("utf-8")
 
 
 def stylesheet(path: Path) -> bytes:
@@ -67,13 +69,14 @@ def _file_under(folder: Path, relative: str) -> Path | None:
     return path if path.is_file() else None
 
 
-def make_server(hub: Hub, host: str, port: int, public_url: str) -> ThreadingHTTPServer:
+def make_server(hub: Hub, host: str, port: int, public_url: str,
+                radar=None, radar_site: str = "") -> ThreadingHTTPServer:
     """``public_url`` is where browsers reach this server, with any path a proxy
     adds ("https://example.org/demo/storm"). Requests may come with that path
     or without it."""
     base = public_url.rstrip("/")
     prefix = urlsplit(base).path
-    page = build_page(base)
+    page = build_page(base, radar_site if radar else "")
 
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
@@ -97,6 +100,8 @@ def make_server(hub: Hub, host: str, port: int, public_url: str) -> ThreadingHTT
                 self._send(200, page, "text/html; charset=utf-8", head, cache="no-cache")
             elif path == "/events":
                 self._events(head)
+            elif path in ("/radar/gl/data.png", "/radar/gl/az.png", "/radar/gl/lut.png"):
+                self._radar_texture(path.rsplit("/", 1)[1][:-4], head)
             elif path == "/favicon.ico":
                 self.send_response(204)
                 self.send_header("Cache-Control", "public, max-age=86400")
@@ -133,6 +138,15 @@ def make_server(hub: Hub, host: str, port: int, public_url: str) -> ThreadingHTT
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("X-Frame-Options", "DENY")
             self.send_header("Referrer-Policy", "no-referrer")
+
+        def _radar_texture(self, name: str, head: bool):
+            # the token only looks up a scan the server already has
+            token = parse_qs(urlsplit(self.path).query).get("t", [""])[0]
+            png = radar.texture(token, name) if radar else None
+            if png is None:
+                self._send(404, b"not found", "text/plain", head)
+            else:
+                self._send(200, png, "image/png", head, cache="public, max-age=3600, immutable")
 
         def _events(self, head: bool):
             client = hub.connect()

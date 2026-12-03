@@ -2,8 +2,9 @@
 
 A server that runs STORM's headless core and shows what it learns on the same
 map page the desktop window uses (`ui/map/map_template.html`). Read-only so
-far: the SPC outlooks, watches, MDs and NWS warnings, the team's vehicles, and
-its annotations, drawings and storm cones (click one for its details).
+far: live reflectivity from one radar with its loop, the SPC outlooks, watches, MDs and NWS
+warnings, the team's vehicles, and its annotations, drawings and storm cones
+(click one for its details).
 It is the start of the hosted demo, and of a browser version of STORM.
 
 ```bash
@@ -18,6 +19,10 @@ computer without opening a port, tunnel to it with the same port on both ends:
 page links to its assets at the address the server was given (`--public-url`,
 by default `http://HOST:PORT`), so a tunnel on another port loads a blank map.
 
+Every visitor sees the same radar, KTLX unless you pass `--radar-site` (`""`
+for none). The time bar plays the last scans (up to six, within 35 minutes);
+a browser downloads the older ones when its visitor first plays or steps.
+
 Behind a proxy that adds a path, say where browsers reach it:
 `python -m web --public-url https://example.org/demo/storm`. Requests may come
 with that path or without it.
@@ -31,10 +36,15 @@ with that path or without it.
   vehicles (`network/broker.py`, `core/live_vehicles.py`). The server fetches
   every hazard layer once, whoever is looking; which layers a visitor sees is
   their own choice, made in the page.
+- `radar.py` follows one site (`data/radar/feed.py`) and turns each scan
+  into the textures the map page's WebGL layer draws (`ui/map/radar_gl.py`),
+  once for all visitors. Browsers are told each loop scan's time and token, and
+  fetch `/radar/gl/*.png?t=TOKEN`. A browser without WebGL says it couldn't
+  draw the radar.
 - `server.py` serves the page, its assets and `/events`, a stream of
   server-sent events. A thread per browser; it needs only the standard library.
 - `static/viewer.js` runs the server's calls on the page and has the toolbar,
-  hazards drawer, vehicle panel and status pill. `static/shim.js` stands in for the Qt bridge
+  hazards drawer, vehicle panel, time bar and status pill. `static/shim.js` stands in for the Qt bridge
   the page expects.
 
 ## Looking like the desktop
@@ -51,7 +61,9 @@ input into a fetch or a file path on the server.
 
 ## What isn't here yet
 
-Radar, satellite, surface observations, scan sectors, placing or editing shared
-items, the shared-items fetch for brokers without retained wildcard messages,
-the discussion text, station plots and timeseries, the layers pill and settings, station plots, the loop and ARCHIVE.
+Velocity and the other radar products, choosing a radar site, satellite, surface
+observations, scan sectors, placing or editing shared items, the shared-items
+fetch for brokers without retained wildcard messages, the discussion text,
+station plots and timeseries, the layers pill and settings, the time bar's keyboard shortcuts, vehicles following the
+loop (the desktop's VEH, off by default) and ARCHIVE.
 MONITOR first; the order is in the pull request that added this.

@@ -314,7 +314,7 @@ def test_a_full_server_answers_503(running):
 
 def test_the_viewer_runs_without_qt():
     code = ("import sys; sys.modules['PyQt6'] = None\n"
-            "import web.__main__, web.server, web.relay, web.hub\n"
+            "import web.__main__, web.server, web.relay, web.hub, web.radar\n"
             "from web.hub import Hub\n"
             "from web.relay import VehicleBoard\n"
             "from web.server import build_page\n"

@@ -7,12 +7,14 @@ import threading
 
 import settings
 from data.hazards.feed import HazardFeed
+from data.radar.feed import normalize_site
 from network.annotation_sync import AnnotationSync
 from network.broker import BrokerClient
 from network.drawing_sync import DrawingSync
 from network.storm_cone_sync import StormConeSync
 from network.vehicle_sync import VehicleSync
 from web.hub import Hub
+from web.radar import start_radar
 from web.relay import ItemBoard, VehicleBoard, relay_broker, relay_hazards
 from web.server import make_server
 
@@ -27,7 +29,12 @@ def main() -> None:
     ap.add_argument("--public-url", help="where browsers reach this, including any path a "
                     "proxy adds (default http://HOST:PORT)")
     ap.add_argument("--max-clients", type=int, default=500)
+    ap.add_argument("--radar-site", default="KTLX",
+                    help='the radar every visitor sees (default KTLX; "" for no radar)')
     args = ap.parse_args()
+    radar_site = normalize_site(args.radar_site)
+    if args.radar_site and not radar_site:
+        ap.error(f"--radar-site: {args.radar_site!r} isn't a station ID such as KTLX")
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     if not args.public_url and args.host in ("", "0.0.0.0", "::"):
         ap.error("--public-url is needed when listening on all interfaces: "
@@ -64,7 +71,8 @@ def main() -> None:
             items.tick()
     threading.Thread(target=tick, daemon=True).start()
 
-    server = make_server(hub, args.host, args.port, public_url)
+    radar, radar_feed = start_radar(radar_site, hub) if radar_site else (None, None)
+    server = make_server(hub, args.host, args.port, public_url, radar, radar_site)
     for sig in (signal.SIGINT, signal.SIGTERM):
         signal.signal(sig, lambda *_: threading.Thread(target=server.shutdown, daemon=True).start())
     log.info("serving %s (listening on %s:%d)", public_url, args.host, args.port)
@@ -73,6 +81,8 @@ def main() -> None:
     finally:
         stop.set()
         feed.stop()
+        if radar_feed:
+            radar_feed.stop()
         client.disconnect()
 
 

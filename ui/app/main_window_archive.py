@@ -6,7 +6,7 @@ from pathlib import Path
 
 from PyQt6.QtCore import QTimer
 
-from ui.map.radar_overlay import RadarOverlay
+from ui.map.radar_layer import RadarOverlay
 from data.stations.sounding_stations import build_stations_geojson
 
 log = logging.getLogger("ui.app.main_window")

@@ -34,8 +34,8 @@ class MainWindowDebugMixin:
             loop_timer = getattr(self, "_loop_timer", None)
             scan_cache = getattr(self, "_scan_cache", {})
             lines.append(
-                f"fetcher running: {fetcher._running}  "
-                f"site: {fetcher._site}  products: {fetcher._products}"
+                f"fetcher running: {fetcher.feed._running}  "
+                f"site: {fetcher.feed._site}  products: {fetcher.feed._products}"
             )
             lines.append(
                 f"map ready: {getattr(self.map_widget, '_map_ready', '?')}  "

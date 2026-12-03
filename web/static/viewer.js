@@ -40,6 +40,15 @@
   var selected = [];        // ids, in the order they were picked
   var panelOpen = false;
   var broker = "";          // "ok", "offline" or "none", from the server
+  var frames = [];          // the recent scans, oldest first: label, time, meta, token
+  var shownAt = "";         // the scan this visitor stepped to; "" follows the newest
+  var looping = false;
+  var speed = 1;            // index into SPEEDS
+  var loopTimer = null;
+  var fetched = {};         // textures asked for ahead of playing, by token
+  var radarOn = true;       // this visitor's "show data"
+  var radarDrawn = "";      // the token on the map
+  var radarFailed = false;  // this browser couldn't draw it
   var linked = false;       // is the event stream open
   var els = {};
 
@@ -65,6 +74,10 @@
       call(fn, args);
     });
     broker = "";
+    frames = [];
+    shownAt = "";
+    setLooping(false);
+    drawRadar();
     setWarnings(EMPTY);
     updateStatus();
   }
@@ -72,6 +85,7 @@
   function handle(msg) {
     if (msg.reset) { reset(); return; }
     if (typeof msg.broker === "string") { broker = msg.broker; updateStatus(); return; }
+    if (msg.radar) { setFrames(msg.radar.frames); return; }
     if (msg.vehicle) { details[msg.vehicle.id] = msg.vehicle; updateVehicles(); return; }
     if (msg.item) {
       var key = msg.item.kind + " " + msg.item.id;
@@ -143,6 +157,319 @@
     updateLegend();
   }
 
+  // --- radar: the server sends each scan, this browser draws it --------------
+  function frameIndex() {
+    for (var i = 0; i < frames.length; i++) if (frames[i].token === shownAt) return i;
+    return frames.length - 1;
+  }
+
+  function current() { return frames[frameIndex()] || null; }
+
+  function setFrames(next) {
+    frames = next;
+    radarFailed = false;
+    // the scan a visitor is looking at has left the loop: show the oldest kept
+    if (shownAt && !frames.some(function (f) { return f.token === shownAt; })) {
+      shownAt = frames.length ? frames[0].token : "";
+    }
+    var keep = {};
+    frames.forEach(function (f) { if (fetched[f.token]) keep[f.token] = fetched[f.token]; });
+    var wanted = Object.keys(fetched).length > 0;
+    fetched = keep;
+    if (wanted) fetchFrames();
+    drawRadar();
+  }
+
+  // The older scans are downloaded only once a visitor plays or steps, so a
+  // quick look costs one scan.
+  function fetchFrames() {
+    frames.forEach(function (f) {
+      if (fetched[f.token]) return;
+      fetched[f.token] = ["data", "az", "lut"].map(function (name) {
+        var img = new Image();
+        img.crossOrigin = "anonymous";      // as the page's, so it reuses this download
+        img.src = cfg.base + "/radar/gl/" + name + ".png?t=" + f.token;
+        return img;
+      });
+    });
+  }
+
+  function showFrame(i) {
+    // the newest is live: it keeps following new scans
+    shownAt = i >= frames.length - 1 && !looping ? "" : frames[i].token;
+    drawRadar();
+  }
+
+  function advance() {
+    // not until the last one is up, so a slow connection doesn't skip frames
+    if (!frames.length || window.stormRadarGLLoading()) return;
+    shownAt = frames[(frameIndex() + 1) % frames.length].token;
+    drawRadar();
+  }
+
+  function setLooping(on) {
+    looping = on;
+    clearInterval(loopTimer);
+    if (on) {
+      fetchFrames();
+      shownAt = current().token;
+      loopTimer = setInterval(advance, SPEEDS[speed][1]);
+    }
+  }
+
+  function togglePlay() {
+    setLooping(!looping);
+    if (!looping) shownAt = "";     // stopping returns to the newest, as the desktop does
+    drawRadar();
+  }
+
+  function step(delta) {
+    fetchFrames();
+    showFrame(Math.max(0, Math.min(frames.length - 1, frameIndex() + delta)));
+  }
+
+  function goLive() {
+    setLooping(false);
+    shownAt = "";
+    drawRadar();
+  }
+
+  function drawRadar() {
+    var frame = current();
+    var want = frame && radarOn ? frame.token : "";
+    if (want !== radarDrawn) {
+      radarDrawn = want;
+      radarFailed = false;      // trying again; the page says if this fails too
+      if (want) call("stormSetRadarGL", [frame.meta, want]);
+      else call("stormHideRadarGL", []);
+    }
+    updateRadar();
+  }
+
+  function updateRadar() {
+    var frame = current(), newest = frames[frames.length - 1];
+    if (els.message) els.message.textContent = frame && radarOn && !radarFailed ? frame.label : "";
+    // how old the data is shows on the toolbar button, as on the desktop:
+    // it goes by the newest scan, whichever one is on screen
+    var state = "";
+    if (radarFailed) {
+      state = "error";
+    } else if (newest && radarOn) {
+      var age = minutesSince(newest.time);
+      if (age >= cfg.radarAge[1]) state = "stale";
+      else if (age >= cfg.radarAge[0]) state = "warn";
+    }
+    if (els.radarButton) {
+      els.radarButton.classList.toggle("dot-stale", state === "stale");
+      els.radarButton.classList.toggle("dot-error", state === "error");
+    }
+    if (els.radarError) els.radarError.hidden = !radarFailed;
+    updateTimeline();
+  }
+
+  function minutesSince(time) {
+    return Math.max(0, Math.floor((Date.now() - new Date(time)) / 60000));
+  }
+
+  // --- time bar, bottom centre, as the desktop's (ui/widgets/loop_timeline.py) -
+  var SPEEDS = [["0.5\u00d7", 1000], ["1\u00d7", 500], ["2\u00d7", 250], ["3\u00d7", 167]];
+  var STRIP_PAD = 4;        // px kept clear at each end of the strip
+
+  // first and last scan times, in ms
+  function span() {
+    var lo = Date.parse(frames[0].time), hi = Date.parse(frames[frames.length - 1].time);
+    return hi > lo ? [lo, hi] : [lo - 60000, hi];
+  }
+
+  function placeAt(node, time) {
+    var s = span();
+    var frac = (Date.parse(time) - s[0]) / (s[1] - s[0]);
+    node.style.left = "calc(" + STRIP_PAD + "px + (100% - " + 2 * STRIP_PAD + "px) * " + frac + ")";
+  }
+
+  var ticked = "";          // the scans the ticks were last built from
+
+  function updateTimeline() {
+    var bar = els.timeline;
+    if (!bar) return;
+    bar.hidden = !radarOn;
+    if (bar.hidden) return;
+    var frame = current(), live = !looping && !shownAt, several = frames.length > 1;
+    [els.back, els.play, els.fwd].forEach(function (b) { b.disabled = !several; });
+    var shows = looping ? "pause" : "play";
+    if (els.play.dataset.icon !== shows) {
+      els.play.dataset.icon = shows;
+      els.play.innerHTML = icon(shows);
+    }
+    els.play.setAttribute("aria-label", looping ? "Pause the loop" : "Play the loop");
+    press(els.live, live);
+
+    var text = "--:--Z";
+    if (frame) {
+      text = new Date(frame.time).toISOString().slice(11, 16) + "Z";
+      if (!live) text += " \u00b7 \u2212" + minutesSince(frame.time) + "m";
+    }
+    els.time.textContent = text;
+    els.time.classList.toggle("looping", !!frame && !live);
+
+    var now = frames.map(function (f) { return f.token; }).join();
+    if (now !== ticked) {
+      ticked = now;
+      els.ticks.textContent = "";
+      frames.forEach(function (f) {
+        var tick = el("span", "sv-tick");
+        placeAt(tick, f.time);
+        els.ticks.appendChild(tick);
+      });
+    }
+    els.cursor.hidden = !frame || live;
+    if (!els.cursor.hidden && !scrubbing) placeAt(els.cursor, frame.time);
+  }
+
+  // click or drag on the strip: the cursor follows, the nearest scan is drawn on release
+  var scrubbing = false;
+
+  function stripFraction(e) {
+    var r = els.strip.getBoundingClientRect();
+    return Math.max(0, Math.min(1, (e.clientX - r.left - STRIP_PAD) / Math.max(1, r.width - 2 * STRIP_PAD)));
+  }
+
+  function drag(e) {
+    els.cursor.hidden = false;
+    els.cursor.style.left = "calc(" + STRIP_PAD + "px + (100% - " + 2 * STRIP_PAD + "px) * " + stripFraction(e) + ")";
+  }
+
+  function release(e) {
+    if (!scrubbing) return;
+    scrubbing = false;
+    if (frames.length < 2) return updateTimeline();
+    var s = span(), at = s[0] + (s[1] - s[0]) * stripFraction(e), best = 0;
+    frames.forEach(function (f, i) {
+      if (Math.abs(Date.parse(f.time) - at) < Math.abs(Date.parse(frames[best].time) - at)) best = i;
+    });
+    setLooping(false);
+    fetchFrames();
+    showFrame(best);
+  }
+
+  var ICONS = {
+    play: "M8 5l11 7-11 7z",
+    pause: "M7 5h4v14H7zM13 5h4v14h-4z",
+    back: "M11 6v12l-8-6zM21 6v12l-8-6z",
+    fwd: "M13 6l8 6-8 6zM3 6l8 6-8 6z"
+  };
+
+  function icon(name) {
+    return '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="' + ICONS[name] + '"/></svg>';
+  }
+
+  // between the corner overlays, or above the status pill when it won't fit there
+  function placeTimeline() {
+    var bar = els.timeline, status = document.getElementById("sv-status");
+    if (!bar || !status) return;
+    var side = status.getBoundingClientRect().right + 8;
+    var room = window.innerWidth - 2 * side;
+    var narrowest = 420;
+    var beside = room >= narrowest;
+    bar.style.width = Math.min(720, beside ? room : Math.min(narrowest, window.innerWidth - 16)) + "px";
+    bar.style.bottom = beside ? "8px" : (window.innerHeight - status.getBoundingClientRect().top + 6) + "px";
+  }
+
+  function buildTimeline() {
+    var bar = els.timeline = el("div", "sv-pill");
+    bar.id = "sv-timeline";
+    function control(name, label, onClick) {
+      var b = button("", onClick, "sv-step");
+      b.innerHTML = icon(name);
+      b.title = label;
+      b.setAttribute("aria-label", label);
+      return b;
+    }
+    els.back = control("back", "Step back one frame", function () { step(-1); });
+    els.play = control("play", "Play / pause the loop", togglePlay);
+    els.fwd = control("fwd", "Step forward one frame", function () { step(1); });
+
+    els.strip = el("div", "sv-strip");
+    els.ticks = el("div");
+    els.cursor = el("span", "sv-cursor");
+    els.strip.append(el("span", "sv-track"), els.ticks, els.cursor);
+    els.strip.addEventListener("pointerdown", function (e) {
+      if (e.button !== 0 || frames.length < 2) return;
+      scrubbing = true;
+      els.strip.setPointerCapture(e.pointerId);
+      drag(e);
+    });
+    els.strip.addEventListener("pointermove", function (e) { if (scrubbing) drag(e); });
+    els.strip.addEventListener("pointerup", release);
+    els.strip.addEventListener("pointercancel", function () { scrubbing = false; updateTimeline(); });
+
+    els.time = el("span", "sv-time-label");
+    els.live = button("LIVE", goLive, "sv-live");
+    els.live.title = "Back to the latest frame";
+
+    var rate = el("select", "sv-speed");
+    rate.title = "Playback speed";
+    rate.setAttribute("aria-label", "Playback speed");
+    SPEEDS.forEach(function (s, i) { rate.add(new Option(s[0], i)); });
+    rate.value = speed;
+    rate.addEventListener("change", function () {
+      speed = Number(rate.value);
+      if (looping) setLooping(true);
+    });
+
+    bar.append(els.back, els.play, els.fwd, els.strip, els.time, els.live, rate);
+    document.body.appendChild(bar);
+    window.addEventListener("resize", placeTimeline);
+  }
+
+  function ageText(minutes) {
+    if (minutes < 60) return minutes + "m";
+    var hours = Math.floor(minutes / 60);
+    if (hours >= 24) return Math.floor(hours / 24) + "d";
+    return hours + "h" + String(minutes % 60).padStart(2, "0") + "m";
+  }
+
+  function failed() {
+    radarFailed = true;
+    updateRadar();
+  }
+
+  function buildRadar() {
+    var drawer = el("div", "sv-pill sv-drawer");
+    drawer.id = "sv-radar";
+    var row = el("div", "sv-row");
+    var site = el("span", "sv-day", "Stations: " + cfg.radarSite);
+    site.title = "The browser viewer shows " + cfg.radarSite;
+    var product = el("span", "sv-day", "REFLECTIVITY (SR)");
+
+    var show = el("label", "sv-check");
+    var box = el("input");
+    box.type = "checkbox";
+    box.checked = radarOn;
+    box.addEventListener("change", function () {
+      radarOn = box.checked;
+      if (!radarOn) { setLooping(false); shownAt = ""; }
+      drawRadar();
+    });
+    show.append(box, document.createTextNode("show data"));
+
+    var opacity = el("label", "sv-opacity", "OPACITY");
+    var slider = el("input");
+    slider.type = "range";
+    slider.min = 10;          // as the desktop's: 0 would read as hidden
+    slider.max = 100;
+    slider.value = 75;
+    slider.addEventListener("input", function () { call("stormSetRadarOpacity", [slider.value / 100]); });
+    opacity.appendChild(slider);
+
+    els.radarError = el("span", "sv-scan", "This browser couldn't draw the radar");
+    els.radarError.hidden = true;
+    row.append(site, product, show, opacity, els.radarError);
+    drawer.appendChild(row);
+    updateRadar();
+    return drawer;
+  }
+
   // --- toolbar and hazards drawer, laid out as the desktop's ----------------
   // one SPC product at a time, and the rest on or off
   var SPC_PRODUCTS = [["outlook", "OUTLOOK"], ["tor", "TOR"], ["wind", "WIND"], ["hail", "HAIL"]];
@@ -205,7 +532,7 @@
   }
 
   function buildDrawer() {
-    var drawer = el("div", "sv-pill");
+    var drawer = el("div", "sv-pill sv-drawer");
     drawer.id = "sv-hazards";
     var row = el("div", "sv-row");
 
@@ -359,22 +686,36 @@
     top.id = "sv-top";
     var bar = el("div", "sv-pill");
     bar.id = "sv-toolbar";
-    var drawer = buildDrawer();
-    var open = false;
-    var hazards = toolButton("hazards", "HAZARDS", "Show/hide SPC and NWS hazard overlays", function () {
-      open = !open;
-      press(hazards, open);
-      drawer.classList.toggle("open", open);
-    });
+    // one drawer at a time, as on the desktop
+    var drawers = [];
+    function drawerButton(icon, label, tip, drawer) {
+      var b = toolButton(icon, label, tip, function () {
+        var open = !drawer.classList.contains("open");
+        drawers.forEach(function (d) {
+          var on = open && d[1] === drawer;
+          press(d[0], on);
+          d[1].classList.toggle("open", on);
+        });
+      });
+      drawers.push([b, drawer]);
+      return b;
+    }
+    if (cfg.radarSite) {
+      els.radarButton = drawerButton("radar", "RADAR", "Show/hide radar controls", buildRadar());
+      updateRadar();
+    }
+    drawerButton("hazards", "HAZARDS", "Show/hide SPC and NWS hazard overlays", buildDrawer());
     var team = toolButton("vehicles", "VEHICLES", "Toggle vehicle panel", function () {
       panelOpen = !panelOpen;
       press(team, panelOpen);
       updateVehicles();
     });
-    bar.append(hazards, el("span", "sv-group"), team);
+    drawers.forEach(function (d) { bar.appendChild(d[0]); });
+    bar.append(el("span", "sv-group"), team);
     buildVehicles();
     // stacked in the desktop's order; the vehicle panel stays open beside a drawer
-    top.append(bar, els.vehicles, els.detail, drawer);
+    top.append(bar, els.vehicles, els.detail);
+    drawers.forEach(function (d) { top.appendChild(d[1]); });
     document.body.appendChild(top);
     setSpcMode(mode);
     updateLegend();
@@ -471,6 +812,7 @@
     var now = new Date();
     els.date.textContent = now.getUTCDate() + " " + MONTHS[now.getUTCMonth()] + " " + now.getUTCFullYear();
     els.clock.textContent = now.toISOString().slice(11, 19) + " UTC";
+    updateRadar();
   }
 
   function badge(node, text, cls) {
@@ -503,6 +845,13 @@
     started = true;
     buildToolbar();
     buildStatus();
+    if (cfg.radarSite) {
+      buildTimeline();
+      updateRadar();
+      placeTimeline();
+      // the status pill's size decides where the bar goes
+      new ResizeObserver(placeTimeline).observe(document.getElementById("sv-status"));
+    }
     buildItem();
     var source = new EventSource(cfg.base + "/events");
     source.onopen = function () { linked = true; updateStatus(); };
@@ -513,6 +862,6 @@
     source.onerror = function () { linked = false; updateStatus(); };
   }
 
-  window.StormViewer = { start: start, pointer: pointer, item: showItem };
+  window.StormViewer = { start: start, pointer: pointer, item: showItem, radarFailed: failed };
   if (window._stormMapReady) start();
 })();

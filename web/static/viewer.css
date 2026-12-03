@@ -1,6 +1,6 @@
 /* The desktop's chrome in the browser. Values follow ui/theme.py and the
    widgets it styles; color names are ui/palette.py tokens, filled in by web/server.py. */
-#sv-top, #sv-status {
+#sv-top, #sv-status, #sv-timeline {
   font-family: "Segoe UI", "Helvetica Neue", sans-serif;
   color: $text;
   z-index: 5;
@@ -47,8 +47,8 @@
 #sv-toolbar .sv-tool:hover { background: $bg_hover; border-color: $border_strong; color: $text_bright; }
 #sv-toolbar .sv-tool.on { background: $accent; border-color: $accent; color: $bg_base; }
 
-/* hazards drawer: mode buttons are tinted blue, not accent-filled */
-#sv-hazards {
+/* the drawers; in hazards, mode buttons are tinted blue, not accent-filled */
+.sv-drawer {
   visibility: hidden;
   max-height: 0;
   overflow: hidden;
@@ -56,7 +56,7 @@
   padding: 0 8px;
   transition: max-height 180ms ease-in-out, visibility 180ms;
 }
-#sv-hazards.open { visibility: visible; max-height: 240px; border-width: 1px; padding: 5px 8px; }
+.sv-drawer.open { visibility: visible; max-height: 240px; border-width: 1px; padding: 5px 8px; }
 .sv-row, .sv-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .sv-row button, .sv-day {
   box-sizing: border-box;
@@ -78,6 +78,25 @@
   border-color: $border_soft@0.48;
   color: $text;
 }
+.sv-check, .sv-opacity { display: flex; align-items: center; gap: 5px; height: 24px; font-size: 11px; color: $text; }
+.sv-opacity { color: $text_secondary; letter-spacing: 0.5px; margin-left: 4px; }
+.sv-check input { margin: 0; accent-color: $accent; }
+.sv-opacity input { width: 90px; margin: 0; accent-color: $accent; }
+#sv-radar .sv-day { text-align: center; }
+.sv-drawer input:focus-visible { outline: 2px solid $accent; outline-offset: 1px; }
+.sv-scan { margin-left: 4px; font-size: 11px; color: $error_soft; }
+#sv-toolbar .sv-tool { position: relative; }
+#sv-toolbar .sv-tool.dot-stale::after, #sv-toolbar .sv-tool.dot-error::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 8px;
+  height: 8px;
+  border-radius: 4px;
+  background: $warn;
+}
+#sv-toolbar .sv-tool.dot-error::after { background: $error; }
 .sv-sep { align-self: stretch; width: 1px; margin: 4px 2px; background: $border; }
 .sv-legend { gap: 6px; padding: 3px 4px 1px; font-size: 11px; color: $text_secondary; }
 .sv-legend[hidden] { display: none; }
@@ -198,6 +217,55 @@
 #sv-status .off { color: $text_disabled; }
 #sv-status .mode_viewer { color: $mode_viewer; }
 
+/* time bar, bottom centre (ui/theme.py #loopTimeline) */
+#sv-timeline {
+  position: absolute;
+  left: 50%;
+  bottom: 8px;
+  transform: translateX(-50%);
+  height: 40px;
+  padding: 4px 8px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+#sv-timeline[hidden] { display: none; }
+#sv-timeline button, #sv-timeline select {
+  flex: none;
+  height: 26px;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  padding: 3px 7px;
+  font: 500 11px "Segoe UI", "Helvetica Neue", sans-serif;
+  color: $text_secondary;
+  cursor: pointer;
+}
+#sv-timeline button:hover:enabled, #sv-timeline select:hover {
+  background: $bg_hover;
+  border-color: $border_strong;
+  color: $text_bright;
+}
+#sv-timeline button:disabled { color: $text_disabled; cursor: default; }
+#sv-timeline :focus-visible { outline: 2px solid $accent; outline-offset: 1px; }
+.sv-step svg { display: block; width: 14px; height: 14px; }
+#sv-timeline .sv-live.on { background: $accent; border-color: $accent; color: $bg_base; }
+#sv-timeline select { appearance: none; text-align: center; }
+#sv-timeline option { background: $bg_panel; color: $text; }
+.sv-strip { position: relative; flex: 1; min-width: 60px; height: 26px; cursor: pointer; touch-action: none; }
+.sv-track { position: absolute; left: 4px; right: 4px; top: 13px; height: 1px; background: $border_soft; }
+.sv-tick { position: absolute; top: 6px; width: 1.5px; height: 6px; margin-left: -0.75px; background: $text_secondary; }
+.sv-cursor { position: absolute; top: 1px; bottom: 1px; width: 2px; margin-left: -1px; background: $accent; }
+.sv-cursor[hidden] { display: none; }
+.sv-time-label {
+  flex: none;
+  font-size: 12px;
+  font-weight: 600;
+  color: $text_secondary;
+  font-variant-numeric: tabular-nums;
+}
+.sv-time-label.looping { color: $warn; }
+
 /* a shared item's details, as the desktop's dialog */
 #sv-item {
   margin: auto;                 /* the map page resets margins, which un-centres it */
@@ -244,7 +312,7 @@
 #sv-item .sv-close:hover { border-color: $border_strong; background: $bg_hover; }
 #sv-item .sv-close:focus-visible { outline: 2px solid $accent; outline-offset: 1px; }
 
-@media (prefers-reduced-motion: reduce) { #sv-hazards { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .sv-drawer { transition: none; } }
 
 /* a phone: clear of the map's attribution, zoom and legend buttons */
 @media (max-width: 640px) {
