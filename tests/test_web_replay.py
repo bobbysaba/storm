@@ -98,3 +98,24 @@ def test_a_folder_from_another_format_is_refused(tmp_path):
     (tmp_path / "manifest.json").write_text(json.dumps({"format": FORMAT + 1}))
     with pytest.raises(ValueError):
         Day(tmp_path)
+
+
+def test_a_station_report_arrives_after_its_delay_with_the_vehicles_plot(tmp_path):
+    from web import plots
+
+    (tmp_path / "plots").mkdir()
+    (tmp_path / "plots" / "x.png").write_bytes(b"png")
+    station = {"name": "Grand Island", "lat": 41.0, "lon": -98.3,
+               "rows": [[START - 200, 20.0, 10.0, 5.0, 180.0, 1005.0], [START - 20, 21.0, 10.0, 5.0, 180.0, 1005.0]]}
+    replay, hub, clock = _replay(tmp_path, surface={"surface:asos:KGRI": station})
+    assert replay.day.plots and isinstance(replay.day.plots, plots.PreparedPlots)
+    replay.step()
+    messages = _drain(hub.connect())
+    first = [m["surface"] for m in messages if "surface" in m]
+    assert [s["id"] for s in first] == ["surface:asos:KGRI"]
+    assert [m["plot"]["id"] for m in messages if "plot" in m] == ["probe1"]
+    clock.now = 170                  # the second report is 3 minutes old
+    replay.step()
+    later = [m["surface"] for m in _drain(hub.connect()) if "surface" in m]
+    assert later[0]["token"] != first[0]["token"]
+    assert len(replay.history("probe1")["rows"]) == 2

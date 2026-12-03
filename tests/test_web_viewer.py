@@ -384,7 +384,8 @@ def test_the_panel_is_told_what_the_desktop_would_show(monkeypatch):
     (got,) = _panel(_drain(hub.connect()))
     assert got == {"id": "p1", "type": "car", "tier": lv.FRESH, "color": relay.AGE_COLORS[lv.FRESH],
                    "age": "<1m", "lat": 35.0, "lon": -97.0, "time": "06 May 2026 1800 UTC",
-                   "temp": "86°F", "dew": "--", "wind": "19kt @ 195°", "pres": "965.0mb"}
+                   "temp": "86°F", "dew": "--", "wind": "19kt @ 195°", "pres": "965.0mb",
+                   "met": True}
 
 
 def test_the_panels_age_moves_on_without_redrawing_the_marker_each_minute():

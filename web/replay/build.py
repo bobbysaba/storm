@@ -5,7 +5,8 @@ fetched and rendered once.
         --case storm-demo-20260517.zip --out replay/20260517
 
 Vehicles and shared items come from the case package; hazards and their text,
-radar and satellite from the public archives, as they stood at each time.
+radar, satellite and ASOS from the public archives, as they stood at each time.
+Every station plot is rendered here too.
 Needs the desktop's environment (Qt is imported, not shown). Replies are cached
 under OUT/.cache and finished images are kept, so a second run only does what
 is missing.
@@ -394,7 +395,89 @@ def build_satellite(out: Path, cache: Path, start: datetime, end: datetime, work
     write_json(out / "satellite.json", frames)
 
 
-PARTS = ("vehicles", "items", "hazards", "radar", "satellite")
+# -- surface stations -----------------------------------------------------------
+
+def build_surface(out: Path, bbox: list[float], start: datetime, end: datetime) -> None:
+    """ASOS reports from IEM, as the desktop's ARCHIVE fetches them, for every
+    station a visitor can draw a box around."""
+    from archive.fetchers import asos_archive_fetcher as asos
+    from data.fetchers.surface_fetcher import load_asos_station_roster
+
+    roster = load_asos_station_roster()
+    ids = asos.stations_in_bbox(roster, *bbox)
+    # a report this old is long since red, but is still the station's latest
+    first = start - HISTORY - timedelta(hours=2)
+    stations = {}
+    for station, observations in sorted(asos.fetch_asos_history(ids, roster, start).items()):
+        rows = [[int(o.timestamp.timestamp()), o.lat, o.lon, o.temperature_c, o.dewpoint_c,
+                 o.wind_speed_ms, o.wind_dir_deg, o.pressure_mb]
+                for o in observations if first <= o.timestamp <= end]
+        if rows:
+            stations[f"surface:asos:{station}"] = {
+                "name": roster[station]["name"], "lat": rows[0][1], "lon": rows[0][2],
+                "rows": [[row[0], *row[3:]] for row in rows]}
+    if not stations:
+        raise RuntimeError("IEM returned no ASOS reports for the box")
+    log.info("surface: %d of %d stations reported", len(stations), len(ids))
+    write_json(out / "surface.json", stations)
+
+
+# -- station plots ---------------------------------------------------------------
+
+def render_plot(job: tuple) -> None:
+    from ui.layers.station_plot_layer import render_cached
+
+    key, color, path = job
+    Path(path).write_bytes(render_cached(key, color))
+
+
+def plot_jobs(out: Path) -> dict[str, tuple]:
+    """{name: (what it shows, center color)} for every station plot the replay
+    can come to."""
+    from core.observation import Observation
+    from ui import palette as P
+    from ui.layers.station_plot_layer import _display_key
+    from web import plots
+
+    wanted: dict[str, tuple] = {}
+
+    def add(key: tuple, color: str) -> None:
+        wanted[plots.name(key, color)] = (key, color)
+
+    def obs(t, temp, dew, speed, direction, pressure) -> Observation:
+        return Observation(vehicle_id="", lat=0.0, lon=0.0,
+                           timestamp=datetime.fromtimestamp(t, timezone.utc), temperature_c=temp,
+                           dewpoint_c=dew, wind_speed_ms=speed, wind_dir_deg=direction,
+                           pressure_mb=pressure)
+
+    for rows in json.loads((out / "vehicles.json").read_text()).values():
+        for t, _lat, _lon, temp, dew, speed, direction, pressure, _heading in rows:
+            add(*plots.vehicle_plot(obs(t, temp, dew, speed, direction, pressure)))
+    for station in json.loads((out / "surface.json").read_text()).values():
+        for row in station["rows"]:
+            key = _display_key(obs(*row))
+            for color in (P.OK, P.WARN, P.ERROR):       # by the report's age
+                add(key, color)
+    return wanted
+
+
+def build_plots(out: Path, workers: int) -> None:
+    folder = out / "plots"
+    folder.mkdir(parents=True, exist_ok=True)
+    wanted = plot_jobs(out)
+    for stale in folder.glob("*.png"):
+        if stale.stem not in wanted:
+            stale.unlink()
+    jobs = [(key, color, str(folder / f"{token}.png")) for token, (key, color) in wanted.items()
+            if not (folder / f"{token}.png").is_file()]
+    log.info("station plots: %d, %d to render", len(wanted), len(jobs))
+    with ProcessPoolExecutor(max_workers=workers) as pool:
+        for n, _ in enumerate(pool.map(render_plot, jobs, chunksize=50), 1):
+            if n % 2000 == 0:
+                log.info("station plots: %d of %d", n, len(jobs))
+
+
+PARTS = ("vehicles", "items", "hazards", "radar", "satellite", "surface", "plots")
 
 
 def main() -> None:
@@ -409,8 +492,10 @@ def main() -> None:
                     help="when it loops back to the start")
     ap.add_argument("--data-end", type=parse_iso, default=parse_iso("2026-05-18T01:00:00Z"),
                     help="how far the data reaches, for a later --end")
+    ap.add_argument("--surface-bbox", type=float, nargs=4, metavar=("WEST", "SOUTH", "EAST", "NORTH"),
+                    default=[-104.5, 38.0, -94.0, 44.0], help="where the surface stations are")
     ap.add_argument("--only", choices=PARTS, action="append", help="build just this part")
-    ap.add_argument("--workers", type=int, default=2, help="satellite render processes")
+    ap.add_argument("--workers", type=int, default=2, help="render processes")
     args = ap.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     if not args.start < args.end <= args.data_end:
@@ -428,6 +513,10 @@ def main() -> None:
         build_radar(args.site, args.out, cache, args.start, args.data_end)
     if "satellite" in parts:
         build_satellite(args.out, cache, args.start, args.data_end, args.workers)
+    if "surface" in parts:
+        build_surface(args.out, args.surface_bbox, args.start, args.data_end)
+    if "plots" in parts:
+        build_plots(args.out, args.workers)
     write_json(args.out / "manifest.json", {
         "format": FORMAT, "site": args.site, "start": iso(args.start), "end": iso(args.end),
         "data_start": iso(args.start - HISTORY), "data_end": iso(args.data_end)})

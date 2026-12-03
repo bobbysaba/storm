@@ -5,6 +5,8 @@ import logging
 import threading
 from datetime import datetime, timedelta, timezone
 
+import numpy as np
+
 from core import live_vehicles, units
 from core.annotation import ANNOTATION_TYPE_MAP
 from core.drawing import DRAWING_TYPE_MAP, FRONT_TYPE_KEYS
@@ -13,11 +15,15 @@ from core.vehicle_history import VehicleHistoryStore
 from network.expiry import seconds_until_reset
 from ui import palette as P
 from web.hub import Hub
+from web.plots import vehicle_plot
 
 log = logging.getLogger(__name__)
 
 # by age tier (core/live_vehicles.py): fresh, caution, aging, stale
 AGE_COLORS = (P.OK, P.WARN, P.WARN_5, P.ERROR)
+
+# how far back a vehicle's timeseries goes
+HISTORY_S = 12 * 3600
 
 # which feed event sets which page function, and the key it is kept under
 HAZARD_CALLS = {
@@ -69,16 +75,19 @@ def describe(v, age_min: float) -> dict:
             "age": live_vehicles.age_label(age_min), "lat": v.lat, "lon": v.lon,
             "time": obs.timestamp.astimezone(timezone.utc).strftime("%d %b %Y %H%M UTC"),
             "temp": temp(obs.temperature_c), "dew": temp(obs.dewpoint_c), "wind": wind,
-            "pres": "--" if obs.pressure_mb is None else f"{obs.pressure_mb:.1f}mb"}
+            "pres": "--" if obs.pressure_mb is None else f"{obs.pressure_mb:.1f}mb",
+            "met": live_vehicles.has_met_data(obs)}
 
 
 class VehicleBoard:
     """The team's vehicles, kept like the desktop's and sent to the hub: a
-    marker and a panel entry per vehicle, recolored as its data ages, gone after
-    live_vehicles.HIDE_AFTER_MIN. Safe to call from any thread."""
+    marker, a panel entry and a station plot per vehicle, recolored as its data
+    ages, gone after live_vehicles.HIDE_AFTER_MIN. Safe to call from any
+    thread."""
 
-    def __init__(self, hub: Hub, icon_for=lambda vid: None):
+    def __init__(self, hub: Hub, icon_for=lambda vid: None, plots=None):
         self._hub = hub
+        self._plots = plots
         self._lock = threading.Lock()
         self._live = LiveVehicles(VehicleHistoryStore(), icon_for=icon_for)
         self._shown: dict[str, str] = {}        # the age each one was last sent with
@@ -99,6 +108,29 @@ class VehicleBoard:
             v, _ = self._live.update(obs)
             self._marker(v, age)
             self._entry(v, age)
+            self._plot(v, obs)
+
+    def history(self, vehicle_id: str, since: float = 0.0) -> dict | None:
+        """The vehicle's observations after ``since``, oldest first, as the
+        desktop's timeseries plots them: [epoch, temperature, dewpoint, wind
+        kt, wind direction, pressure mb]. None for a vehicle not on the map."""
+        with self._lock:
+            if vehicle_id not in self._live.vehicles:
+                return None
+            kept = self._live.history.get(vehicle_id)
+            if kept is None:
+                return {"temp": units.temp_label(), "rows": []}
+            times = kept.times
+            first = max(since, (times[-1] - HISTORY_S) if len(times) else 0.0)
+            start = int(np.searchsorted(times, first, side="right"))
+            columns = [units.temp(kept.column("temperature_c")[start:].astype(np.float64)),
+                       units.temp(kept.column("dewpoint_c")[start:].astype(np.float64)),
+                       kept.column("wind_speed_ms")[start:].astype(np.float64) * 1.94384,
+                       kept.column("wind_dir_deg")[start:].astype(np.float64),
+                       kept.column("pressure_mb")[start:].astype(np.float64)]
+            when = times[start:].tolist()
+        values = [[None if v != v else round(v, 2) for v in column.tolist()] for column in columns]
+        return {"temp": units.temp_label(), "rows": [list(row) for row in zip(when, *values)]}
 
     def positions_at(self, when: datetime) -> dict:
         """Where each vehicle was at ``when``, {id: [lat, lon]}, without the
@@ -132,6 +164,12 @@ class VehicleBoard:
             [v.id, v.lat, v.lon, AGE_COLORS[live_vehicles.age_tier(age)], v.icon_type, v.id, False],
             key=self._key(v.id))
 
+    def _plot(self, v, obs) -> None:
+        if self._plots is None:
+            return
+        self._hub.status("plot", {"id": v.id, "lat": v.lat, "lon": v.lon,
+                                  "token": self._plots.add(*vehicle_plot(obs))}, key=f"plot:{v.id}")
+
     def _entry(self, v, age: float) -> None:
         self._shown[v.id] = live_vehicles.age_label(age)
         self._sent_age[v.id] = age
@@ -142,6 +180,7 @@ class VehicleBoard:
         self._shown.pop(vehicle_id, None)
         self._sent_age.pop(vehicle_id, None)
         self._hub.forget(f"panel:{vehicle_id}")
+        self._hub.forget(f"plot:{vehicle_id}")
         self._hub.drop(self._key(vehicle_id), "stormRemoveVehicle", [vehicle_id])
 
 

@@ -25,8 +25,6 @@
     "on_js_console",
     "on_sounding_click",
     "on_obs_station_click",
-    "on_asos_bbox",
-    "on_asos_box_cancelled",
     "on_user_drag",
     "on_satellite_idle",
     "on_radar_gl_failed",
@@ -46,6 +44,14 @@
   // a click on hazard polygons opens their text
   bridge.on_feature_click = function (json) {
     if (window.StormViewer) window.StormViewer.hazards(JSON.parse(json));
+  };
+
+  // the box drawn for surface stations, or giving up on one
+  bridge.on_asos_bbox = function (west, south, east, north) {
+    if (window.StormViewer) window.StormViewer.asosBox(west, south, east, north);
+  };
+  bridge.on_asos_box_cancelled = function () {
+    if (window.StormViewer) window.StormViewer.asosCancelled();
   };
 
   // new CONUS tiles are in: the loop can step on

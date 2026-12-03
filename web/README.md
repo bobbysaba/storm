@@ -4,8 +4,9 @@ A server that runs STORM's headless core and shows what it learns on the same
 map page the desktop window uses (`ui/map/map_template.html`). Read-only so
 far: one radar's reflectivity, velocity, correlation coefficient and specific
 differential phase with their loops, GOES satellite, the SPC outlooks, watches, MDs and NWS
-warnings, the team's vehicles, and its annotations, drawings and storm cones
-(click one for its details).
+warnings, the team's vehicles with their station plots and timeseries, and its
+annotations, drawings and storm cones (click one for its details). A replay
+also has surface (ASOS) station plots.
 Clicking an outlook, MD, watch or warning opens its text.
 It is the start of the hosted demo, and of a browser version of STORM.
 
@@ -62,6 +63,20 @@ with that path or without it.
 `/hazard/text?k=KEY`, which only looks up a hazard the server holds; the product
 is fetched once for all visitors and kept for 2 minutes.
 
+## Observations
+
+Station plots are the desktop's own images (`ui/layers/station_plot_layer.py`),
+named by what they show (`web/plots.py`): a live server renders one when first
+asked, and a replay's are all rendered by the build. TIMESERIES in a vehicle's
+details asks `/vehicle/history?id=ID&since=EPOCH`, which only looks up a vehicle
+on the map; `static/timeseries.js` draws it as the desktop's window does, except
+that a zoom is kept when new data arrives.
+
+SURFACE is in a replay only. The server has the day's ASOS reports for a fixed
+area and sends every station (`web/surface.py`); the box a visitor draws picks
+among them in their browser. A live server would have to fetch for a box a
+visitor sent, so it has none yet.
+
 ## Satellite
 
 CONUS is nowCOAST map tiles that each browser loads itself. The MESO sectors are
@@ -97,7 +112,7 @@ public archives; its docstring has the command, and
 
 ## What isn't here yet
 
-Radar tilts and dealiasing (ARCHIVE tools), choosing a radar site, surface observations,
-scan sectors, placing or editing shared items, the shared-items fetch for brokers
-without retained wildcard messages, station plots and timeseries, the layers pill and settings, and ARCHIVE.
+Radar tilts and dealiasing (ARCHIVE tools), choosing a radar site, surface observations
+from a live server, scan sectors, placing or editing shared items, the shared-items fetch for brokers
+without retained wildcard messages, the layers pill and settings, and ARCHIVE.
 MONITOR first; the order is in the pull request that added this.

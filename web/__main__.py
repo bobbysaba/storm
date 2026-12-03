@@ -16,6 +16,7 @@ from network.storm_cone_sync import StormConeSync
 from network.vehicle_sync import VehicleSync
 from web.hazard_text import HazardText
 from web.hub import Hub
+from web.plots import RenderedPlots
 from web.radar import start_radar
 from web.relay import ItemBoard, VehicleBoard, relay_broker, relay_hazards
 from web.replay.play import Day, Replay
@@ -41,7 +42,9 @@ def play_replay(args, public_url: str) -> None:
     satellite = None if args.no_satellite or not replay.day.satellite else replay
     replay.start()
     server = make_server(hub, args.host, args.port, public_url, replay, replay.day.site,
-                         satellite, replay.texts, replay=True)
+                         satellite, replay.texts, replay=True,
+                         plots=replay.day.plots, history=replay.history,
+                         station_plot=replay.station_plot if replay.day.surface and replay.day.plots else None)
     try:
         serve(server, args, public_url)
     finally:
@@ -83,7 +86,8 @@ def main() -> None:
     relay_hazards(feed, hub, texts)
     feed.start()
 
-    board = VehicleBoard(hub, icon_for=settings.SETTINGS.archive.vehicle_icon)
+    plots = RenderedPlots()
+    board = VehicleBoard(hub, icon_for=settings.SETTINGS.archive.vehicle_icon, plots=plots)
     broker = settings.SETTINGS.mqtt_for(viewer=True)
     client = BrokerClient(client_id=broker.client_id("web"), read_only=True,
                           topic_root=broker.topic_root, daily_reset_utc=broker.daily_reset_utc)
@@ -110,7 +114,8 @@ def main() -> None:
 
     radar, radar_feed = start_radar(radar_site, hub, board.positions_at) if radar_site else (None, None)
     satellite, satellite_feed = (None, None) if args.no_satellite else start_satellite(hub, board.positions_at)
-    server = make_server(hub, args.host, args.port, public_url, radar, radar_site, satellite, texts)
+    server = make_server(hub, args.host, args.port, public_url, radar, radar_site, satellite, texts,
+                         plots=plots, history=board.history)
     try:
         serve(server, args, public_url)
     finally:

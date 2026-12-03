@@ -16,10 +16,12 @@ from core.storm_cone import StormCone
 from data.satellite.frames import MESO_KEEP_S
 from web.hazard_text import HazardText
 from web.hub import Hub
+from web.plots import PreparedPlots
 from web.radar import RadarBoard
 from web.relay import HAZARD_CALLS, ItemBoard, VehicleBoard
 from web.replay import FORMAT
 from web.satellite import SatelliteBoard
+from web.surface import SurfaceBoard
 
 log = logging.getLogger(__name__)
 
@@ -27,6 +29,7 @@ STEP_S = 0.5
 # how long after a scan starts a live viewer would have had it
 RADAR_DELAY_S = 60
 SATELLITE_DELAY_S = 30
+SURFACE_DELAY_S = 180
 CONUS_FRAMES = 10
 ITEMS = {"annotation": (Annotation, "on_annotation"), "drawing": (DrawingAnnotation, "on_drawing"),
          "cone": (StormCone, "on_cone")}
@@ -58,6 +61,12 @@ class Day:
         satellite = read("satellite.json") if (folder / "satellite.json").is_file() else []
         self.satellite = sorted(satellite, key=lambda f: f["t"])
         self.conus = {f["token"]: f for f in self.satellite if f["sector"] == "conus"}
+        # {station id: {name, lat, lon, rows}}; rows are [epoch, temp, dew, wind, direction, pressure]
+        stations = read("surface.json") if (folder / "surface.json").is_file() else {}
+        self.stations = stations
+        self.surface = sorted(([row[0], station, row] for station, s in stations.items() for row in s["rows"]),
+                              key=lambda r: r[0])
+        self.plots = PreparedPlots(folder / "plots")
 
 
 class _Cursor:
@@ -74,7 +83,8 @@ class _Cursor:
 
 class Replay:
     """Stands where the live server has its feeds. Has the radar's ``texture``,
-    the satellite's ``image`` and the hazards' ``texts`` for the HTTP server."""
+    the satellite's ``image``, the hazards' ``texts``, and the vehicles'
+    ``history`` and station plots for the HTTP server."""
 
     def __init__(self, day: Day, hub: Hub, icon_for=lambda vid: None, speed: float = 1.0,
                  clock=time.monotonic):
@@ -86,7 +96,7 @@ class Replay:
         self._lap = -1
         self._stop = threading.Event()
         self.texts = HazardText(fetch=self._text)
-        self._radar = self._vehicles = self._satellite = None
+        self._radar = self._vehicles = self._satellite = self._surface = None
 
     def position(self) -> tuple[int, float]:
         """(how many times the day has started over, the replay's time now)."""
@@ -108,13 +118,15 @@ class Replay:
 
     def _rewind(self) -> None:
         day = self.day
-        self._vehicles = VehicleBoard(self.hub, icon_for=self._icon_for)
+        self._vehicles = VehicleBoard(self.hub, icon_for=self._icon_for, plots=day.plots or None)
+        self._surface = SurfaceBoard(self.hub, day.plots)
         self._items = ItemBoard(self.hub, 8)
         self._radar = RadarBoard(self.hub, self._vehicles.positions_at)
         self._satellite = SatelliteBoard(self.hub, clock=lambda: utc(self._now),
                                          positions_at=self._vehicles.positions_at)
         self.texts.clear()
         self._due_vehicles = _Cursor(day.vehicles)
+        self._due_surface = _Cursor(day.surface, at=lambda r: r[0] + SURFACE_DELAY_S)
         self._due_items = _Cursor(day.items)
         self._due_hazards = {layer: _Cursor(found) for layer, found in day.hazards.items()}
         self._due_radar = _Cursor(day.radar, at=lambda s: s["t"] + RADAR_DELAY_S)
@@ -131,6 +143,12 @@ class Replay:
                               wind_dir_deg=direction, pressure_mb=pressure, heading_deg=heading)
             self._vehicles.on_obs(obs, utc(t))
         self._vehicles.tick(utc(now))
+        # a station only needs its newest report of those now due
+        latest = {station: row for _, station, row in self._due_surface.due(now)}
+        for station, row in latest.items():
+            self._surface.on_obs(station, self.day.stations[station]["name"],
+                                 self._station_obs(station, row), utc(now))
+        self._surface.tick(utc(now))
         for t, kind, record in self._due_items.due(now):
             if record.get("deleted"):
                 self._items.remove(kind, record["id"])
@@ -165,6 +183,13 @@ class Replay:
             self._satellite.on_conus([(utc(f["t"]), {"token": f["token"], "bbox": f["bbox"]})
                                       for f in self._conus])
 
+    def _station_obs(self, station: str, row: list) -> Observation:
+        t, temp, dew, speed, direction, pressure = row
+        where = self.day.stations[station]
+        return Observation(vehicle_id=station, timestamp=utc(t), lat=where["lat"], lon=where["lon"],
+                           temperature_c=temp, dewpoint_c=dew, wind_speed_ms=speed,
+                           wind_dir_deg=direction, pressure_mb=pressure)
+
     def _add_radar(self, scan: dict) -> None:
         folder = self.day.folder / "radar"
         textures = {name: (folder / f"{scan['token']}.{name}.png").read_bytes()
@@ -184,6 +209,12 @@ class Replay:
         if token in self.day.conus:
             return self._file(token)
         return self._satellite.image(token) if self._satellite else None
+
+    def history(self, vehicle_id: str, since: float = 0.0) -> dict | None:
+        return self._vehicles.history(vehicle_id, since) if self._vehicles else None
+
+    def station_plot(self, station_id: str) -> bytes | None:
+        return self._surface.image(station_id) if self._surface else None
 
     def _text(self, kind: str, identifier: str) -> str:
         sent = [text for t, text in self.day.texts.get(f"{kind}|{identifier}", []) if t <= self._now]

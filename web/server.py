@@ -15,6 +15,7 @@ import config
 from core.goes_ir import IR_MAX_K, IR_MIN_K, IR_STOPS
 from ui import palette as P
 from ui.hazard_legend import NWS_PHENOM_LEGEND, PRODUCT_LEGENDS
+from ui.layers.surface_plot_layer import ASOS_FRESH_MIN
 from ui.toolbar_icons import TOOLBAR_SVGS
 from web.hub import Hub
 from web.radar import PRODUCTS
@@ -36,14 +37,19 @@ CONTENT_TYPES = {
 }
 
 
-def page_head(base: str, radar_site: str = "", satellite: bool = False, replay: bool = False) -> str:
+def page_head(base: str, radar_site: str = "", satellite: bool = False, replay: bool = False,
+              surface: bool = False) -> str:
     """The tags that connect the map page to this server (in place of Qt's)."""
     # the version, icons and legend are the desktop's own
     cfg = json.dumps({"base": base, "version": config.VERSION, "radarSite": radar_site,
                       "radarProducts": PRODUCTS,
                       "radarAge": list(config.LAYER_AGE_THRESHOLDS_MIN["radar"]),
                       "icons": {k: TOOLBAR_SVGS[k]
-                                for k in ("radar", "satellite", "hazards", "vehicles", "gear")},
+                                for k in ("radar", "satellite", "hazards", "surface", "vehicles",
+                                          "gear")},
+                      "surface": surface,
+                      "surfaceAge": list(ASOS_FRESH_MIN),
+                      "ageColors": [P.OK, P.WARN, P.ERROR],
                       "satellite": satellite,
                       "replay": replay,
                       "satelliteAge": list(config.LAYER_AGE_THRESHOLDS_MIN["satellite"]),
@@ -56,12 +62,14 @@ def page_head(base: str, radar_site: str = "", satellite: bool = False, replay: 
             f'  <link href="{base}/web/viewer.css" rel="stylesheet"/>\n'
             f"  <script>window.STORM_WEB = {cfg};</script>\n"
             f'  <script src="{base}/web/shim.js"></script>\n'
+            f'  <script src="{base}/web/timeseries.js"></script>\n'
             f'  <script src="{base}/web/viewer.js"></script>')
 
 
-def build_page(base: str, radar_site: str = "", satellite: bool = False, replay: bool = False) -> bytes:
+def build_page(base: str, radar_site: str = "", satellite: bool = False, replay: bool = False,
+               surface: bool = False) -> bytes:
     from ui.map import html
-    return html.build_map_html(base=base, head=page_head(base, radar_site, satellite, replay),
+    return html.build_map_html(base=base, head=page_head(base, radar_site, satellite, replay, surface),
                                online_basemap=True).encode("utf-8")
 
 
@@ -83,13 +91,15 @@ def _file_under(folder: Path, relative: str) -> Path | None:
 
 def make_server(hub: Hub, host: str, port: int, public_url: str,
                 radar=None, radar_site: str = "", satellite=None, texts=None,
-                replay: bool = False) -> ThreadingHTTPServer:
+                replay: bool = False, plots=None, history=None,
+                station_plot=None) -> ThreadingHTTPServer:
     """``public_url`` is where browsers reach this server, with any path a proxy
     adds ("https://example.org/demo/storm"). Requests may come with that path
     or without it."""
     base = public_url.rstrip("/")
     prefix = urlsplit(base).path
-    page = build_page(base, radar_site if radar else "", satellite is not None, replay)
+    page = build_page(base, radar_site if radar else "", satellite is not None, replay,
+                      station_plot is not None)
 
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
@@ -117,6 +127,12 @@ def make_server(hub: Hub, host: str, port: int, public_url: str,
                 self._radar_texture(path.rsplit("/", 1)[1][:-4], head)
             elif path == "/satellite/frame.webp":
                 self._satellite_image(head)
+            elif path == "/plot.png":
+                self._vehicle_plot(head)
+            elif path.startswith("/plots/") and path.endswith(".png"):
+                self._station_plot(path[len("/plots/"):-len(".png")], head)
+            elif path == "/vehicle/history":
+                self._history(head)
             elif path == "/hazard/text":
                 self._hazard_text(head)
             elif path == "/favicon.ico":
@@ -172,6 +188,35 @@ def make_server(hub: Hub, host: str, port: int, public_url: str,
                 self._send(404, b"not found", "text/plain", head)
             else:
                 self._send(200, image, "image/webp", head, cache="public, max-age=3600, immutable")
+
+        def _vehicle_plot(self, head: bool):
+            token = parse_qs(urlsplit(self.path).query).get("t", [""])[0]
+            png = plots.image(token) if plots else None
+            if png is None:
+                self._send(404, b"not found", "text/plain", head)
+            else:
+                self._send(200, png, "image/png", head, cache="public, max-age=3600, immutable")
+
+        def _station_plot(self, station_id: str, head: bool):
+            # where the map page looks for a surface station's plot; it changes
+            png = station_plot(station_id) if station_plot else None
+            if png is None:
+                self._send(404, b"not found", "text/plain", head)
+            else:
+                self._send(200, png, "image/png", head)
+
+        def _history(self, head: bool):
+            # the id only looks up a vehicle the server holds
+            query = parse_qs(urlsplit(self.path).query)
+            try:
+                since = float(query.get("since", ["0"])[0])
+            except ValueError:
+                since = 0.0
+            found = history(query.get("id", [""])[0], since) if history else None
+            if found is None:
+                self._send(404, b"not found", "text/plain", head)
+            else:
+                self._send(200, json.dumps(found, separators=(",", ":")).encode(), "application/json", head)
 
         def _hazard_text(self, head: bool):
             # the key only looks up a hazard the server already has

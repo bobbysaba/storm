@@ -33,6 +33,18 @@
   var EMPTY_LAYERS = { stormSetSpcGeoJSON: 6, stormSetNwsWarningsGeoJSON: 1,
                        stormSetSpcWatchesGeoJSON: 1, stormSetSpcMdsGeoJSON: 1 };
   var vehicles = {};        // on the map, by id: what draws each where it is now
+  var stationPlots = true;  // this visitor's "station plots", as the desktop's
+  var plots = {};           // each vehicle's plot, by id: where, what, how new
+  var plotImages = {};      // plot images fetched, by token
+  var stations = {};        // surface stations the server has, by id
+  var asos = false;         // this visitor's ASOS button
+  var asosBox = null;       // [west, south, east, north] they drew
+  var asosDrawing = false;
+  var surfacePlots = true;  // "show plots" in the surface drawer
+  var surfaceDrawn = {};    // station plots on the map, by id: their token
+  var surfaceDue = false;
+  var asosNote = "";        // what the drawer says when there is no count to give
+  var boxedAt = -1e9;       // when a box was last finished
   var follow = false;       // vehicles follow the loop (VEH), off as on the desktop
   var past = false;         // the markers are showing where they were
   var details = {};         // what the panel shows for each
@@ -82,6 +94,10 @@
   function reset() {
     Object.keys(vehicles).forEach(function (id) { call("stormRemoveVehicle", [id]); });
     vehicles = {};
+    Object.keys(plots).forEach(removePlot);
+    stations = {};
+    drawSurface();
+    if (window.StormTimeseries) window.StormTimeseries.reset();
     details = {};
     updateVehicles();
     // one deleted while we weren't listening won't be sent again: clear them all
@@ -117,6 +133,8 @@
     if (msg.radar) { setScans(msg.radar); return; }
     if (msg.satellite) { setSatellite(msg.satellite); return; }
     if (msg.vehicle) { details[msg.vehicle.id] = msg.vehicle; updateVehicles(); return; }
+    if (msg.plot) { setPlot(msg.plot); return; }
+    if (msg.surface) { setStation(msg.surface); return; }
     if (msg.item) {
       var key = msg.item.kind + " " + msg.item.id;
       info[key] = msg.item;
@@ -139,6 +157,7 @@
     if (msg.fn === "stormRemoveVehicle") {
       delete vehicles[msg.args[0]];
       delete details[msg.args[0]];
+      removePlot(msg.args[0]);
       updateVehicles();
     }
     if (msg.fn === "stormSetNwsWarningsGeoJSON") setWarnings(msg.args[0]);
@@ -214,7 +233,187 @@
     var frame = pastFrame();
     if (!frame && !past) return;      // live: the server's calls have them right
     past = !!frame;
+    showStationPlots();               // a plot is the latest report, not that time's
     Object.keys(vehicles).forEach(placeVehicle);
+  }
+
+  // --- vehicle station plots: the desktop's images, fetched by token ----------
+  function showStationPlots() {
+    call("stormSetStationPlotsVisible", [stationPlots && !past]);
+  }
+
+  function plotImage(token) {
+    if (plotImages[token]) return plotImages[token];
+    var kept = Object.keys(plotImages);
+    if (kept.length > 300) kept.slice(0, 150).forEach(function (k) { delete plotImages[k]; });
+    var got = plotImages[token] = fetch(cfg.base + "/plot.png?t=" + token)
+      .then(function (r) {
+        if (!r.ok) throw new Error(r.status);
+        return r.blob();
+      })
+      .then(function (blob) {
+        return new Promise(function (done) {
+          var reader = new FileReader();
+          reader.onload = function () { done(reader.result.split(",")[1]); };
+          reader.readAsDataURL(blob);
+        });
+      });
+    got.catch(function () { delete plotImages[token]; });
+    return got;
+  }
+
+  function setPlot(msg) {
+    var plot = plots[msg.id] || (plots[msg.id] = { asked: 0, drawn: 0, token: "" });
+    plot.lat = msg.lat;
+    plot.lon = msg.lon;
+    if (msg.token === plot.token) {
+      call("stormMoveStationPlot", [msg.id, msg.lat, msg.lon]);
+      return;
+    }
+    plot.token = msg.token;
+    var order = ++plot.asked;
+    plotImage(msg.token).then(function (png) {
+      // on a slow link an older image still beats none, but never replaces a newer one
+      if (plots[msg.id] !== plot || order < plot.drawn) return;
+      plot.drawn = order;
+      call("stormAddStationPlot", [msg.id, plot.lat, plot.lon, png]);
+    }).catch(function () {});
+  }
+
+  function removePlot(id) {
+    delete plots[id];
+    call("stormRemoveStationPlot", [id]);
+  }
+
+  // --- surface stations (ASOS): the visitor draws a box, as in ARCHIVE --------
+  function setStation(msg) {
+    stations[msg.id] = msg;
+    if (surfaceDue) return;
+    surfaceDue = true;                // one pass for a whole batch of messages
+    setTimeout(drawSurface, 50);
+  }
+
+  function inBox(s) {
+    return asosBox && s.lon >= asosBox[0] && s.lon <= asosBox[2] && s.lat >= asosBox[1] && s.lat <= asosBox[3];
+  }
+
+  function drawSurface() {
+    surfaceDue = false;
+    var add = [], wanted = {};
+    Object.keys(stations).forEach(function (id) {
+      var s = stations[id];
+      if (!asos || !inBox(s)) return;
+      wanted[id] = s.token;
+      if (surfaceDrawn[id] !== s.token) add.push({ id: id, lat: s.lat, lon: s.lon, name: s.name });
+    });
+    var gone = Object.keys(surfaceDrawn).filter(function (id) { return !wanted[id]; });
+    surfaceDrawn = wanted;
+    if (gone.length) call("stormRemoveSurfaceStationPlotBatch", [gone]);
+    if (add.length) call("stormAddSurfaceStationPlotBatch", [add]);
+    updateSurface();
+  }
+
+  function boxMode(on) {
+    if (on === asosDrawing) return;
+    asosDrawing = on;
+    document.body.classList.toggle("sv-boxing", on);
+    call("stormSetAsosBoxMode", [on]);      // off also gives the map back
+  }
+
+  function drawBox() {
+    asosBox = null;
+    asosNote = "ASOS — drag a box on the map";
+    boxMode(false);
+    boxMode(true);
+    drawSurface();
+  }
+
+  function setAsos(want) {
+    asos = want;
+    asosNote = "";
+    if (asos && !asosBox) { drawBox(); return; }
+    boxMode(false);
+    drawSurface();
+  }
+
+  function boxDrawn(west, south, east, north) {
+    boxedAt = performance.now();
+    boxMode(false);
+    asosBox = [west, south, east, north];
+    asosNote = "";
+    drawSurface();
+  }
+
+  function boxCancelled() {
+    boxMode(false);
+    if (!asosBox) { asos = false; asosNote = "ASOS: box canceled"; }
+    updateSurface();
+  }
+
+  // letting go of a box also clicks the map: that click opens nothing
+  function boxing() { return asosDrawing || performance.now() - boxedAt < 600; }
+
+  // the map page draws its box with the mouse; a finger stands in for one
+  function touchAsMouse(e) {
+    if (!asosDrawing || !e.target.closest || !e.target.closest(".maplibregl-canvas-container")) return;
+    e.preventDefault();
+    var finger = e.changedTouches[0];
+    var type = { touchstart: "mousedown", touchmove: "mousemove", touchend: "mouseup" }[e.type];
+    e.target.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, button: 0,
+                                                  clientX: finger.clientX, clientY: finger.clientY }));
+  }
+
+  function updateSurface() {
+    if (!els.asos) return;
+    press(els.asos, asos);
+    els.newBox.hidden = !asos;
+    var count = Object.keys(surfaceDrawn).length;
+    var text = asosNote;
+    if (!text) {
+      if (!asos) text = asosBox ? "ASOS off" : "ASOS: turn on, then drag a box on the map";
+      else if (count) text = "ASOS: " + count + (count === 1 ? " station" : " stations");
+      else if (Object.keys(stations).length) text = "ASOS: no stations in that box. This replay has Nebraska and nearby.";
+      else text = "ASOS: no reports yet";
+    }
+    els.surfaceStatus.textContent = text;
+    els.surfaceLegend.hidden = !asos;
+  }
+
+  function buildSurface() {
+    var drawer = el("div", "sv-pill sv-drawer");
+    drawer.id = "sv-surface";
+    var row = el("div", "sv-row");
+    els.asos = button("ASOS", function () { setAsos(!asos); });
+    els.asos.title = "Replay the ASOS stations inside a box you draw on the map";
+    var column = el("div", "sv-column-tight");
+    var show = el("label", "sv-check");
+    var check = el("input");
+    check.type = "checkbox";
+    check.checked = surfacePlots;
+    check.addEventListener("change", function () {
+      surfacePlots = check.checked;
+      call("stormSetSurfaceStationPlotsVisible", [surfacePlots]);
+    });
+    show.append(check, document.createTextNode("show plots"));
+    els.newBox = button("new ASOS bbox", drawBox, "sv-link");
+    els.newBox.title = "Draw another box (replaces these stations)";
+    column.append(show, els.newBox);
+    row.append(els.asos, el("span", "sv-sep"), column);
+    els.surfaceStatus = el("div", "sv-surface-status");
+    els.surfaceStatus.setAttribute("role", "status");
+    var legend = els.surfaceLegend = el("div", "sv-surface-legend", "Report age at the clock: ");
+    var ages = cfg.surfaceAge;
+    ["≤ " + ages[0] + " min", "≤ " + ages[1] + " min", "> " + ages[1] + " min"].forEach(function (label, i) {
+      var dot = el("span", "", "●");
+      dot.style.color = cfg.ageColors[i];
+      legend.append(dot, document.createTextNode(" " + label + "  "));
+    });
+    drawer.append(row, els.surfaceStatus, legend);
+    ["touchstart", "touchmove", "touchend"].forEach(function (type) {
+      document.addEventListener(type, touchAsMouse, { capture: true, passive: false });
+    });
+    updateSurface();
+    return drawer;
   }
 
   // --- radar: the server sends each scan, this browser draws it --------------
@@ -1012,6 +1211,7 @@
 
   // --- vehicle panel and details, as the desktop's ---------------------------
   var listed = "";          // what the rows were last built from
+  var detailed = "";        // and the details
 
   function dot(color) {
     var d = el("span", "sv-dot", "●");
@@ -1076,8 +1276,18 @@
     [["Temp", v.temp], ["Dew", v.dew], ["Wind", v.wind], ["Pres", v.pres]].forEach(function (o) {
       grid.append(el("span", "", o[0]), el("span", "sv-value", o[1]));
     });
+    if (v.met) {
+      var series = button("TIMESERIES", function () { openSeries(v.id); }, "sv-series-open");
+      series.dataset.series = v.id;
+      top.insertBefore(series, top.querySelector(".sv-space"));
+    }
     box.append(top, el("div", "sv-time", v.time), grid);
     return box;
+  }
+
+  function openSeries(id) {
+    var met = Object.keys(details).filter(function (k) { return details[k].met; }).sort();
+    window.StormTimeseries.open(id, met);
   }
 
   function updateVehicles() {
@@ -1089,8 +1299,17 @@
     els.detail.hidden = !panelOpen || !shown.length;
     if (els.detail.hidden) return;
     els.picked.textContent = "DETAILS (" + shown.length + ")";
+    var focused = document.activeElement && document.activeElement.dataset.series;
+    // rebuilt only when it reads differently, so a click on a button isn't lost
+    var now = JSON.stringify(shown.map(function (id) { return details[id]; }));
+    if (now === detailed) return;
+    detailed = now;
     els.sections.textContent = "";
     shown.forEach(function (id) { els.sections.appendChild(detailSection(details[id])); });
+    if (focused) {
+      var again = els.sections.querySelector('[data-series="' + CSS.escape(focused) + '"]');
+      if (again) again.focus();
+    }
   }
 
   function buildVehicles() {
@@ -1098,7 +1317,16 @@
     els.vehicles.id = "sv-vehicles";
     var head = el("div", "sv-head");
     els.total = el("span", "sv-total", "0");
-    head.append(el("span", "sv-title", "VEHICLES"), els.total);
+    var show = el("label", "sv-check sv-plots");
+    var check = el("input");
+    check.type = "checkbox";
+    check.checked = stationPlots;
+    check.addEventListener("change", function () {
+      stationPlots = check.checked;
+      showStationPlots();
+    });
+    show.append(check, document.createTextNode("station plots"));
+    head.append(el("span", "sv-title", "VEHICLES"), els.total, el("span", "sv-space"), show);
     els.empty = el("div", "sv-empty", "AWAITING VEHICLES...");
     els.columns = el("div", "sv-columns");
     els.vehicles.append(head, els.empty, els.columns);
@@ -1148,6 +1376,10 @@
                                    buildSatellite());
     }
     drawerButton("hazards", "HAZARDS", "Show/hide SPC and NWS hazard overlays", buildDrawer());
+    if (cfg.surface) {
+      drawerButton("surface", "SURFACE", "Show/hide ASOS replay (stations inside a box you draw)",
+                   buildSurface());
+    }
     var team = toolButton("vehicles", "VEHICLES", "Toggle vehicle panel", function () {
       panelOpen = !panelOpen;
       press(team, panelOpen);
@@ -1397,8 +1629,10 @@
     source.onerror = function () { linked = false; updateStatus(); };
   }
 
-  window.StormViewer = { start: start, pointer: pointer, item: showItem, hazards: showHazards,
-                         radarFailed: failed,
+  window.StormViewer = { start: start, pointer: pointer,
+                         item: function (kind, id) { if (!boxing()) showItem(kind, id); },
+                         hazards: function (found) { if (!boxing()) showHazards(found); },
+                         radarFailed: failed, asosBox: boxDrawn, asosCancelled: boxCancelled,
                          satelliteIdle: function () { tilesSince = 0; } };
   if (window._stormMapReady) start();
 })();
