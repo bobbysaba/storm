@@ -41,7 +41,9 @@ def page_head(base: str, radar_site: str = "") -> str:
                       "icons": {k: TOOLBAR_SVGS[k] for k in ("radar", "hazards", "vehicles")},
                       "legend": PRODUCT_LEGENDS,
                       "nwsLegend": NWS_PHENOM_LEGEND}).replace("</", "<\\/")
-    return (f'<link href="{base}/web/viewer.css" rel="stylesheet"/>\n'
+    # without a viewport, phones lay the page out at desktop width and shrink it
+    return ('<meta name="viewport" content="width=device-width, initial-scale=1"/>\n'
+            f'  <link href="{base}/web/viewer.css" rel="stylesheet"/>\n'
             f"  <script>window.STORM_WEB = {cfg};</script>\n"
             f'  <script src="{base}/web/shim.js"></script>\n'
             f'  <script src="{base}/web/viewer.js"></script>')

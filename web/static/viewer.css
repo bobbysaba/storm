@@ -324,3 +324,7 @@
   #sv-detail .sv-head { flex-wrap: wrap; white-space: normal; }
   .sv-grid { grid-template-columns: repeat(2, auto); }
 }
+/* small screens: both vehicle panels scroll, and stay clear of the time bar */
+@media (max-width: 640px), (max-height: 500px) {
+  #sv-vehicles, #sv-detail { max-height: 22vh; }
+}
