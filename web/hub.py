@@ -8,6 +8,7 @@ allows (web/static/viewer.js), so data from a feed or the broker can't run code.
 import json
 import queue
 import threading
+from contextlib import contextmanager
 
 RESET = json.dumps({"reset": True})
 
@@ -27,6 +28,7 @@ class Hub:
         self._state: dict[str, str] = {}        # key -> the message that sets it
         self._max_clients = max_clients
         self._queue_size = queue_size
+        self._held = False                      # inside rebuild()
 
     @property
     def client_count(self) -> int:
@@ -65,6 +67,27 @@ class Hub:
             if self._state.pop(key, None) is not None:
                 self._send_locked(self.message(fn, args))
 
+    @contextmanager
+    def rebuild(self):
+        """Replace the whole picture: what is published inside starts from
+        nothing and isn't sent as it goes. Every browser then gets what a new
+        one would, a reset and the state."""
+        with self._lock:
+            self._held = True
+            self._state.clear()
+        try:
+            yield
+        finally:
+            with self._lock:
+                self._held = False
+                for client in self._clients:
+                    # what it hasn't read yet describes the old picture
+                    with client.messages.mutex:
+                        client.messages.queue.clear()
+                        client.messages.maxsize = self._queue_size + len(self._state) + 1
+                    for msg in (RESET, *self._state.values()):
+                        client.messages.put_nowait(msg)
+
     def connect(self) -> Client | None:
         """A new browser, sent a reset and then the current state; None if the
         server is full."""
@@ -83,6 +106,8 @@ class Hub:
             self._clients.discard(client)
 
     def _send_locked(self, msg: str) -> None:
+        if self._held:
+            return
         for client in list(self._clients):
             try:
                 client.messages.put_nowait(msg)

@@ -1,0 +1,433 @@
+"""Prepare a replay day for the web viewer: everything web/replay/play.py plays,
+fetched and rendered once.
+
+    STORM_CONFIG=web/demo/storm.replay.toml python -m web.replay.build \\
+        --case storm-demo-20260517.zip --out replay/20260517
+
+Vehicles and shared items come from the case package; hazards and their text,
+radar and satellite from the public archives, as they stood at each time.
+Needs the desktop's environment (Qt is imported, not shown). Replies are cached
+under OUT/.cache and finished images are kept, so a second run only does what
+is missing.
+"""
+import argparse
+import hashlib
+import json
+import logging
+import re
+import time
+import zipfile
+from concurrent.futures import ProcessPoolExecutor
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+from urllib.request import Request, urlopen
+
+import settings
+from data import endpoints
+from data.hazards import discussion
+from web.replay import FORMAT
+
+log = logging.getLogger("replay.build")
+
+# how far before the window the data starts: as far as a loop reaches back
+HISTORY = timedelta(minutes=40)
+RADAR_BUCKET = "https://unidata-nexrad-level3.s3.amazonaws.com"
+RADAR_PRODUCT = "N0B"
+# CONUS as the desktop's ARCHIVE draws it (archive/fetchers/satellite_archive_fetcher.py)
+CONUS_BBOX = [-116.0, 28.0, -82.0, 49.0]
+HAZARD_STEP = timedelta(minutes=1)
+WATCH_STEP = timedelta(minutes=2)
+EMPTY = '{"type":"FeatureCollection","features":[]}'
+
+
+def iso(when: datetime) -> str:
+    return when.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def parse_iso(text: str) -> datetime:
+    return datetime.fromisoformat(text.replace("Z", "+00:00")).astimezone(timezone.utc)
+
+
+def steps(start: datetime, end: datetime, step: timedelta):
+    when = start
+    while when <= end:
+        yield when
+        when += step
+
+
+def get(url: str, cache: Path | None = None) -> bytes:
+    path = cache / hashlib.sha256(url.encode()).hexdigest()[:24] if cache else None
+    if path and path.is_file():
+        return path.read_bytes()
+    for attempt in range(5):
+        try:
+            with urlopen(Request(url, headers=discussion.HEADERS), timeout=60) as resp:
+                body = resp.read()
+            break
+        except Exception as exc:
+            if attempt == 4:
+                raise
+            log.warning("retrying %s: %s", url, exc)
+            time.sleep(3 * (attempt + 1))
+    if path:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(body)
+        time.sleep(0.25)            # IEM throttles bursts
+    return body
+
+
+def s3_keys(bucket: str, prefix: str, cache: Path) -> list[str]:
+    xml = get(f"{bucket}/?list-type=2&prefix={prefix}", cache).decode()
+    if "<IsTruncated>true" in xml:
+        raise RuntimeError(f"more than one page of keys under {prefix}")
+    return re.findall(r"<Key>([^<]+)</Key>", xml)
+
+
+def write_json(path: Path, value) -> None:
+    path.write_text(json.dumps(value, separators=(",", ":")), encoding="utf-8")
+    log.info("wrote %s (%.1f MB)", path.name, path.stat().st_size / 1e6)
+
+
+# -- the case package: vehicles and shared items ------------------------------
+
+def package_members(case: Path, kind: str):
+    """(source URL, bytes) of the package's files of one kind."""
+    with zipfile.ZipFile(case) as z:
+        for entry in json.loads(z.read("package.json"))["data"]:
+            if entry["kind"] == kind:
+                yield entry["url"], z.read(entry["member"])
+
+
+def build_vehicles(case: Path, out: Path, start: datetime, end: datetime) -> None:
+    from archive.vehicle_obs import cleanup_track
+    from settings import code_providers
+
+    found: dict[str, list] = {}
+    for url, body in package_members(case, "mesonet"):
+        named = re.search(r"/([^/]+)/raw/(\d{8})\.txt$", url)
+        if not named:
+            continue
+        vehicle, day = named[1], datetime.strptime(named[2], "%Y%m%d").date()
+        if abs((day - start.date()).days) > 1:
+            continue
+        # the files are in their logger's own layout, which its provider knows
+        parsed = code_providers.first_hook(settings.SETTINGS, "parse_vehicle_file",
+                                           text=body.decode("utf-8", "replace"),
+                                           vehicle_id=vehicle, file_date=day)
+        if parsed is None:
+            raise RuntimeError("no provider in storm.toml reads the package's vehicle files")
+        found.setdefault(vehicle, []).extend(parsed[1])
+    rows = {}
+    for vehicle, observations in sorted(found.items()):
+        inside = [o for o in observations if start - HISTORY <= o.timestamp <= end]
+        track, _, _ = cleanup_track(inside)
+        # one fix every two seconds is as often as the replay reports
+        kept = [o for o in track if int(o.timestamp.timestamp()) % 2 == 0]
+        if kept:
+            rows[vehicle] = [[int(o.timestamp.timestamp()), o.lat, o.lon, o.temperature_c, o.dewpoint_c,
+                              o.wind_speed_ms, o.wind_dir_deg, o.pressure_mb, o.heading_deg]
+                             for o in kept]
+            log.info("vehicle %s: %d fixes", vehicle, len(kept))
+    write_json(out / "vehicles.json", rows)
+
+
+def build_items(case: Path, out: Path, end: datetime) -> None:
+    items = []
+    for url, body in package_members(case, "mqtt history"):
+        named = re.search(r"storm\.(annotations|cones|drawings)\.\d{8}$", url)
+        if not named:
+            continue                    # scan sectors: the viewer doesn't draw them yet
+        kind = {"annotations": "annotation", "cones": "cone", "drawings": "drawing"}[named[1]]
+        for line in body.decode("utf-8", "replace").splitlines():
+            if not line.strip():
+                continue
+            record = json.loads(line)
+            stamp = record.get("deleted_at") if record.get("deleted") else record.get("created_at")
+            if stamp and parse_iso(stamp) <= end:
+                items.append([parse_iso(stamp).timestamp(), kind, record])
+    items.sort(key=lambda item: item[0])
+    log.info("items: %d records", len(items))
+    write_json(out / "items.json", items)
+
+
+# -- hazards, as they stood at each time -------------------------------------
+
+def changes(pairs) -> list:
+    """[epoch, args] for each time the args differ from the time before."""
+    out: list = []
+    for when, args in pairs:
+        if not out or out[-1][1] != args:
+            out.append([int(when.timestamp()), args])
+    return out
+
+
+def build_hazards(out: Path, cache: Path, start: datetime, end: datetime) -> None:
+    from archive.fetchers import hazard_archive_fetcher as archive
+    from archive.fetchers import spc_shapefiles
+
+    first = start - HISTORY
+    fetcher = archive.ArchiveHazardFetcher(first)
+    outlooks: dict[datetime, list] = {}
+
+    def outlook(when: datetime) -> list:
+        cycle = archive._current_outlook_cycle(when, 1)
+        if cycle not in outlooks:
+            got: list = []
+            keep = lambda *payload: got.append(list(payload))
+            fetcher.spc_received.connect(keep)
+            fetcher._fetch_outlook(1, cycle)
+            fetcher.spc_received.disconnect(keep)
+            if not got or got[0][0] == EMPTY:
+                raise RuntimeError(f"no categorical outlook for the {iso(cycle)} cycle")
+            outlooks[cycle] = got[0]
+        return outlooks[cycle]
+
+    def warnings(when: datetime) -> list:
+        url = f"{endpoints.IEM_STORM_BASED_WARNINGS}?ts={iso(when)}"
+        return [archive._normalize_sbw_geojson(get(url, cache).decode())]
+
+    def watches(when: datetime) -> list:
+        url = f"{endpoints.IEM_SPC_WATCHES}?ts={when.strftime('%Y%m%d%H%M')}"
+        return [archive._normalize_watch_geojson(get(url, cache).decode())]
+
+    # one request for every discussion around the window, then filtered by time
+    lo, hi = first - timedelta(hours=3), end + timedelta(hours=3)
+    query = "&".join(f"{name}{n}={getattr(t, name)}" for n, t in ((1, lo), (2, hi))
+                     for name in ("year", "month", "day", "hour", "minute"))
+    md_zip = get(f"{endpoints.IEM_SPC_MD_GIS}?{query}", cache)
+    if not md_zip.startswith(b"PK"):
+        raise RuntimeError(f"IEM didn't send the discussions: {md_zip[:200]!r}")
+
+    def mds(when: datetime) -> list:
+        features = spc_shapefiles.parse_mcd_zip(md_zip, when)
+        return [archive._normalize_mcd_geojson(json.dumps({"type": "FeatureCollection", "features": features}))]
+
+    hazards = {
+        "spc": changes((t, outlook(t)) for t in steps(first, end, HAZARD_STEP)),
+        "nws": changes((t, warnings(t)) for t in steps(first, end, HAZARD_STEP)),
+        "watches": changes((t, watches(t)) for t in steps(first, end, WATCH_STEP)),
+        "mds": changes((t, mds(t)) for t in steps(first, end, HAZARD_STEP)),
+    }
+    for layer, found in hazards.items():
+        log.info("hazards %s: %d changes", layer, len(found))
+    write_json(out / "hazards.json", hazards)
+    write_json(out / "texts.json", build_texts(hazards, cache, first, end))
+
+
+# -- the text behind each hazard, as issued -----------------------------------
+
+def issued(text: str, near: datetime) -> float:
+    """When a product was sent, from its WMO heading (day, hour, minute)."""
+    found = re.search(r"^[A-Z]{4}\d\d [A-Z]{4} (\d\d)(\d\d)(\d\d)", text, re.M)
+    if not found:
+        return 0.0
+    day, hour, minute = (int(v) for v in found.groups())
+    for shift in (0, -1, 1):
+        month = (near.replace(day=15) + timedelta(days=31 * shift)).replace(day=1)
+        try:
+            when = month.replace(day=day, hour=hour, minute=minute, second=0)
+        except ValueError:
+            continue
+        if abs(when - near) < timedelta(days=15):
+            return when.timestamp()
+    return 0.0
+
+
+def afos(pil: str, start: datetime, end: datetime, cache: Path) -> list[str]:
+    url = (f"{endpoints.IEM_AFOS}?pil={pil}&limit=100&fmt=text"
+           f"&sdate={start:%Y-%m-%d}&edate={end + timedelta(days=1):%Y-%m-%d}")
+    body = get(url, cache).decode("utf-8", "replace")
+    return [p.strip("\x01\x02\x03\r\n ") for p in body.split("\x03") if p.strip("\x01\x02\x03\r\n ")]
+
+
+def warning_products(identifier: str, cache: Path) -> list[str]:
+    query = {k: v[0] for k, v in parse_qs(urlparse(identifier).query).items()}
+    url = (f"{endpoints.IEM_VTEC_EVENT}?wfo={query['wfo']}&year={query['year']}"
+           f"&phenomena={query['phenomena']}&significance={query['significance']}"
+           f"&etn={int(query['eventid'])}")
+    data = json.loads(get(url, cache))
+    if not data.get("event_exists"):
+        return []
+    return [p["text"] for p in [data.get("report") or {}] + list(data.get("svs") or []) if p.get("text")]
+
+
+def build_texts(hazards: dict, cache: Path, first: datetime, end: datetime) -> dict:
+    """{"kind|identifier": [[epoch sent, text], ...]} for every product a
+    visitor can click, oldest first."""
+    sources = {"spc": "spc-cat", "mds": "spc-mds", "watches": "spc-watches", "nws": "nws-warnings"}
+    wanted: dict[tuple[str, str], None] = {}
+    for layer, found in hazards.items():
+        for _, args in found:
+            for collection in args:
+                for feature in json.loads(collection).get("features", []):
+                    raw = {"source": sources[layer], "properties": feature.get("properties") or {}}
+                    for _title, kind, identifier in discussion.targets(raw, 1):
+                        wanted[kind, identifier] = None
+    texts = {}
+    for kind, identifier in wanted:
+        if kind == "swo":
+            # the early outlooks were sent the same UTC day
+            products = afos(f"SWODY{identifier}", first, end, cache)
+        elif kind == "watch":
+            number = re.compile(rf"Watch Number {int(identifier)}\b", re.I)
+            products = [p for p in afos(f"SEL{int(identifier) % 10}", first - timedelta(days=1), end, cache)
+                        if number.search(p)]
+        elif kind == "mcd":
+            products = [get(endpoints.spc_md_text(identifier), cache).decode("utf-8", "replace").strip()]
+        else:
+            products = warning_products(identifier, cache)
+        if not products:
+            log.warning("no text for %s %s", kind, identifier)
+            continue
+        texts[f"{kind}|{identifier}"] = sorted([issued(p, first), p] for p in products)
+    log.info("texts: %d products", len(texts))
+    return texts
+
+
+# -- radar ---------------------------------------------------------------------
+
+def build_radar(site: str, out: Path, cache: Path, start: datetime, end: datetime) -> None:
+    from data.radar.radar_decoder import decode_nexrad_l3
+    from ui.map import radar_gl
+
+    folder = out / "radar"
+    folder.mkdir(parents=True, exist_ok=True)
+    first = start - HISTORY
+    site3 = site[1:]
+    keys = []
+    for day in sorted({first.date(), end.date()}):
+        keys += s3_keys(RADAR_BUCKET, f"{site3}_{RADAR_PRODUCT}_{day:%Y_%m_%d}_", cache)
+    scans = []
+    for key in keys:
+        when = datetime.strptime(key[-19:], "%Y_%m_%d_%H_%M_%S").replace(tzinfo=timezone.utc)
+        if not first <= when <= end:
+            continue
+        scan = decode_nexrad_l3(site, RADAR_PRODUCT, get(f"{RADAR_BUCKET}/{key}", cache))
+        if scan is None or not radar_gl.supports(scan):
+            log.warning("radar: %s can't be drawn", key)
+            continue
+        payload = radar_gl.build_payload(scan, compress_level=9)
+        token = f"{scan.site}-{scan.product}-{int(scan.scan_time.timestamp())}"
+        for name in ("data", "az", "lut"):
+            (folder / f"{token}.{name}.png").write_bytes(payload[f"{name}_png"])
+        scans.append({"t": int(scan.scan_time.timestamp()), "token": token, "label": scan.label,
+                      "time": scan.scan_time.isoformat(), "meta": payload["meta"]})
+    log.info("radar: %d scans", len(scans))
+    write_json(out / "radar.json", sorted(scans, key=lambda s: s["t"]))
+
+
+# -- satellite -----------------------------------------------------------------
+
+def render_one(job: tuple) -> dict | None:
+    """One GOES scan to WebP, in a worker process; its line of satellite.json."""
+    key, sector, band, when, folder = job
+    from io import BytesIO
+
+    from PIL import Image
+
+    from archive.fetchers import goes_scan
+    from data.satellite.feed import WEBP_QUALITY, WIDTHS
+
+    token = f"{sector}-{band}-{int(when.timestamp())}"
+    image_path, box_path = Path(folder) / f"{token}.webp", Path(folder) / f"{token}.json"
+    if not (image_path.is_file() and box_path.is_file()):
+        url = f"{endpoints.s3_bucket_url(endpoints.GOES19_BUCKET)}/{key}"
+        for attempt in range(3):
+            try:
+                if sector == "conus":
+                    scan = goes_scan.load_scan(url, "conus", CONUS_BBOX, ranged=band == "vis")
+                else:
+                    scan = goes_scan.load_scan(url, sector, None, width=WIDTHS[band])
+                break
+            except Exception as exc:
+                log.warning("satellite: %s: %s", key.rsplit("/", 1)[-1], exc)
+                time.sleep(3)
+        else:
+            return None
+        pixels = goes_scan.scan_pixels(scan, band)
+        image = Image.fromarray(pixels, "RGBA" if band == "ir" else "LA").convert("RGBA")
+        buffer = BytesIO()
+        image.save(buffer, "WEBP", quality=WEBP_QUALITY)
+        image_path.write_bytes(buffer.getvalue())
+        box_path.write_text(json.dumps(scan.bbox))
+    return {"t": int(when.timestamp()), "sector": sector, "band": band, "token": token,
+            "bbox": json.loads(box_path.read_text())}
+
+
+def satellite_jobs(cache: Path, folder: Path, first: datetime, end: datetime) -> list[tuple]:
+    from data.satellite.feed import BANDS, CHANNELS, SECTORS, parse_keys
+
+    bucket = endpoints.s3_bucket_url(endpoints.GOES19_BUCKET)
+    hours = sorted({t.strftime("%Y/%j/%H") for t in steps(first, end, timedelta(minutes=10))}
+                   | {end.strftime("%Y/%j/%H")})
+    streams = [("ABI-L2-CMIPM", f"M{s[-1]}", s, b) for s in SECTORS for b in BANDS]
+    streams.append(("ABI-L2-CMIPC", "C", "conus", "vis"))
+    jobs = []
+    for product, scene, sector, band in streams:
+        for hour in hours:
+            prefix = f"{product}/{hour}/OR_ABI-L2-CMIP{scene}-M6{CHANNELS[band]}"
+            for scan in parse_keys("".join(f"<Key>{k}</Key>" for k in s3_keys(bucket, prefix, cache)),
+                                   sector, band):
+                if first <= scan.timestamp <= end:
+                    jobs.append((scan.key, sector, band, scan.timestamp, str(folder)))
+    return sorted(jobs, key=lambda j: j[3])
+
+
+def build_satellite(out: Path, cache: Path, start: datetime, end: datetime, workers: int) -> None:
+    folder = out / "satellite"
+    folder.mkdir(parents=True, exist_ok=True)
+    jobs = satellite_jobs(cache, folder, start - HISTORY, end)
+    log.info("satellite: %d scans to render", len(jobs))
+    frames = []
+    with ProcessPoolExecutor(max_workers=workers) as pool:
+        for n, frame in enumerate(pool.map(render_one, jobs), 1):
+            if frame:
+                frames.append(frame)
+            if n % 100 == 0:
+                log.info("satellite: %d of %d", n, len(jobs))
+    log.info("satellite: %d images, %d failed", len(frames), len(jobs) - len(frames))
+    write_json(out / "satellite.json", frames)
+
+
+PARTS = ("vehicles", "items", "hazards", "radar", "satellite")
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(prog="python -m web.replay.build", description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--case", type=Path, required=True, help="the day's STORM case package")
+    ap.add_argument("--out", type=Path, required=True)
+    ap.add_argument("--site", default="KUEX")
+    ap.add_argument("--start", type=parse_iso, default=parse_iso("2026-05-17T21:30:00Z"),
+                    help="when the replay starts (default %(default)s)")
+    ap.add_argument("--end", type=parse_iso, default=parse_iso("2026-05-18T00:00:00Z"),
+                    help="when it loops back to the start")
+    ap.add_argument("--data-end", type=parse_iso, default=parse_iso("2026-05-18T01:00:00Z"),
+                    help="how far the data reaches, for a later --end")
+    ap.add_argument("--only", choices=PARTS, action="append", help="build just this part")
+    ap.add_argument("--workers", type=int, default=2, help="satellite render processes")
+    args = ap.parse_args()
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    if not args.start < args.end <= args.data_end:
+        ap.error("need --start < --end <= --data-end")
+    args.out.mkdir(parents=True, exist_ok=True)
+    cache = args.out / ".cache"
+    parts = args.only or PARTS
+    if "vehicles" in parts:
+        build_vehicles(args.case, args.out, args.start, args.data_end)
+    if "items" in parts:
+        build_items(args.case, args.out, args.data_end)
+    if "hazards" in parts:
+        build_hazards(args.out, cache, args.start, args.data_end)
+    if "radar" in parts:
+        build_radar(args.site, args.out, cache, args.start, args.data_end)
+    if "satellite" in parts:
+        build_satellite(args.out, cache, args.start, args.data_end, args.workers)
+    write_json(args.out / "manifest.json", {
+        "format": FORMAT, "site": args.site, "start": iso(args.start), "end": iso(args.end),
+        "data_start": iso(args.start - HISTORY), "data_end": iso(args.data_end)})
+
+
+if __name__ == "__main__":
+    main()

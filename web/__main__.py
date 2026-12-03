@@ -4,6 +4,7 @@ import argparse
 import logging
 import signal
 import threading
+from pathlib import Path
 
 import settings
 from data.hazards.feed import HazardFeed
@@ -17,11 +18,34 @@ from web.hazard_text import HazardText
 from web.hub import Hub
 from web.radar import start_radar
 from web.relay import ItemBoard, VehicleBoard, relay_broker, relay_hazards
+from web.replay.play import Day, Replay
 from web.satellite import start_satellite
 from web.server import make_server
 
 log = logging.getLogger("web")
 TICK_S = 5
+
+
+def serve(server, args, public_url: str) -> None:
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        signal.signal(sig, lambda *_: threading.Thread(target=server.shutdown, daemon=True).start())
+    log.info("serving %s (listening on %s:%d)", public_url, args.host, args.port)
+    server.serve_forever()
+
+
+def play_replay(args, public_url: str) -> None:
+    """The prepared day in place of the broker and every feed."""
+    hub = Hub(max_clients=args.max_clients)
+    replay = Replay(Day(args.replay), hub, icon_for=settings.SETTINGS.archive.vehicle_icon,
+                    speed=args.replay_speed)
+    satellite = None if args.no_satellite or not replay.day.satellite else replay
+    replay.start()
+    server = make_server(hub, args.host, args.port, public_url, replay, replay.day.site,
+                         satellite, replay.texts, replay=True)
+    try:
+        serve(server, args, public_url)
+    finally:
+        replay.stop()
 
 
 def main() -> None:
@@ -35,6 +59,9 @@ def main() -> None:
                     help='the radar every visitor sees (default KTLX; "" for no radar)')
     ap.add_argument("--no-satellite", action="store_true",
                     help="no GOES imagery (the server renders the MESO sectors itself)")
+    ap.add_argument("--replay", type=Path, metavar="DIR",
+                    help="play a day prepared by web.replay.build instead of live data")
+    ap.add_argument("--replay-speed", type=float, default=1.0, help="replay seconds per second")
     args = ap.parse_args()
     radar_site = normalize_site(args.radar_site)
     if args.radar_site and not radar_site:
@@ -44,6 +71,11 @@ def main() -> None:
         ap.error("--public-url is needed when listening on all interfaces: "
                  "the page links to its assets at the address browsers use")
     public_url = args.public_url or f"http://{args.host}:{args.port}"
+    if args.replay:
+        if args.replay_speed <= 0:
+            ap.error("--replay-speed must be above 0")
+        play_replay(args, public_url)
+        return
 
     hub = Hub(max_clients=args.max_clients)
     feed = HazardFeed()
@@ -79,11 +111,8 @@ def main() -> None:
     radar, radar_feed = start_radar(radar_site, hub, board.positions_at) if radar_site else (None, None)
     satellite, satellite_feed = (None, None) if args.no_satellite else start_satellite(hub)
     server = make_server(hub, args.host, args.port, public_url, radar, radar_site, satellite, texts)
-    for sig in (signal.SIGINT, signal.SIGTERM):
-        signal.signal(sig, lambda *_: threading.Thread(target=server.shutdown, daemon=True).start())
-    log.info("serving %s (listening on %s:%d)", public_url, args.host, args.port)
     try:
-        server.serve_forever()
+        serve(server, args, public_url)
     finally:
         stop.set()
         feed.stop()

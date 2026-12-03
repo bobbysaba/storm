@@ -61,6 +61,14 @@
   var satFetched = {};      // images asked for ahead of the loop, by token
   var tilesSince = 0;       // when new CONUS tiles were asked for; 0 once in
   var els = {};
+  var replayClock = null;   // a replay's time: {now, speed, at}; null when live
+  var satModeDrawn = "";
+
+  // what time it is for the data on screen: the server's clock in a replay
+  function now() {
+    if (!replayClock) return Date.now();
+    return replayClock.now + (performance.now() - replayClock.at) * replayClock.speed;
+  }
 
   function call(fn, args) {
     if (typeof window[fn] === "function") window[fn].apply(null, args);
@@ -98,6 +106,10 @@
   function handle(msg) {
     if (msg.reset) { reset(); return; }
     if (typeof msg.broker === "string") { broker = msg.broker; updateStatus(); return; }
+    if (msg.clock) {
+      replayClock = { now: msg.clock.now, speed: msg.clock.speed, at: performance.now() };
+      return;
+    }
     if (msg.radar) { setFrames(msg.radar.frames); return; }
     if (msg.satellite) { setSatellite(msg.satellite); return; }
     if (msg.vehicle) { details[msg.vehicle.id] = msg.vehicle; updateVehicles(); return; }
@@ -314,7 +326,7 @@
   }
 
   function minutesSince(time) {
-    return Math.max(0, Math.floor((Date.now() - new Date(time)) / 60000));
+    return Math.max(0, Math.floor((now() - new Date(time)) / 60000));
   }
 
   // --- satellite: CONUS tiles from nowCOAST, MESO images from the server ------
@@ -373,11 +385,11 @@
 
   // the images the loop will want, only once a visitor plays or steps
   function fetchSatellite() {
-    if (satMode.indexOf("meso") !== 0) return;
     var list = satFrames();
     frames.forEach(function (radar) {
       var f = frameAt(list, radar.time, TOLERANCE_S[satMode]);
-      if (!f || satFetched[f.token]) return;
+      // live CONUS is map tiles, which have no token to ask for
+      if (!f || !f.token || satFetched[f.token]) return;
       var img = satFetched[f.token] = new Image();
       img.crossOrigin = "anonymous";      // as the map's, so it reuses this download
       img.src = imageUrl(f.token);
@@ -403,7 +415,8 @@
       call("stormSetSatelliteOpacity", [satOpacity]);
       if (want !== satDrawn) {
         satDrawn = want;
-        call("stormSetSatelliteMode", [satMode]);
+        // setting the mode again would clear a CONUS image before the next is in
+        if (satMode !== satModeDrawn) call("stormSetSatelliteMode", [satModeDrawn = satMode]);
         call("stormSetSatelliteVisible", [true]);
         if (frame.iso) {
           if (time) tilesSince = Date.now();
@@ -1155,8 +1168,15 @@
     var space = el("span", "sv-space");
     pill.appendChild(line([el("span", "muted", "STORM v" + cfg.version), els.message]));
     pill.appendChild(els.satLine);
-    pill.appendChild(line([el("span", "sv-badge mode_viewer", "● VIEWER"), divider(),
-                           els.coords, divider(), els.count]));
+    var badges = [el("span", "sv-badge mode_viewer", "● VIEWER")];
+    if (cfg.replay) {
+      var replay = el("span", "sv-badge warn", "● REPLAY");
+      replay.title = "A recorded day playing back, not current weather";
+      badges.push(replay);
+      pill.classList.add("replay");        // wider, for the second badge
+    }
+    pill.appendChild(line(badges.concat([divider(),
+                           els.coords, divider(), els.count])));
     pill.appendChild(line([els.mqtt, divider(), els.net, space, els.date, divider(), els.clock]));
     document.body.appendChild(pill);
     tickClock();
@@ -1167,11 +1187,13 @@
   var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
   function tickClock() {
-    var now = new Date();
-    els.date.textContent = now.getUTCDate() + " " + MONTHS[now.getUTCMonth()] + " " + now.getUTCFullYear();
-    els.clock.textContent = now.toISOString().slice(11, 19) + " UTC";
+    var time = new Date(now());
+    // a replay has no date to show until the server has said
+    if (cfg.replay && !replayClock) return;
+    els.date.textContent = time.getUTCDate() + " " + MONTHS[time.getUTCMonth()] + " " + time.getUTCFullYear();
+    els.clock.textContent = time.toISOString().slice(11, 19) + " UTC";
     updateRadar();
-    if (satMode && now.getUTCSeconds() === 0) drawSatellite();     // ages move on
+    if (satMode && time.getUTCSeconds() === 0) drawSatellite();     // ages move on
     else updateSatelliteAge();
   }
 

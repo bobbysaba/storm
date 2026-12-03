@@ -80,6 +80,15 @@ A message is `{"fn": "stormAddVehicle", "args": [...]}`, never script text, and
 the page runs only the names in `viewer.js`'s allow list. Don't pass a browser's
 input into a fetch or a file path on the server.
 
+## Replaying a day
+
+`python -m web --replay DIR` plays a prepared day in place of the broker and
+every feed, on the server's own clock, and starts over at the end. Browsers
+date everything by that clock and show a REPLAY badge. `--replay-speed 20`
+runs it faster. `web/replay/build.py` makes `DIR` from a case package and the
+public archives; its docstring has the command, and
+`web/demo/storm.replay.toml` the settings for 17 May 2026.
+
 ## What isn't here yet
 
 Velocity and the other radar products, choosing a radar site, looping satellite without radar,

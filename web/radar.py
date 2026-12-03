@@ -45,18 +45,22 @@ class RadarBoard:
         payload = radar_gl.build_payload(scan, compress_level=COMPRESS_LEVEL)
         # names this one scan for good: browsers cache its textures by it
         token = f"{scan.site}-{scan.product}-{int(scan.scan_time.timestamp())}"
+        self.add(token, scan.scan_time, scan.label, payload["meta"],
+                 {name: payload[f"{name}_png"] for name in ("data", "az", "lut")})
+
+    def add(self, token: str, when, label: str, meta: dict, textures: dict[str, bytes]) -> None:
+        """A drawn scan, newer than any held: keep it and tell the browsers."""
         # stored before browsers hear of it, so they never ask too early
         with self._lock:
-            self._textures[token] = {name: payload[f"{name}_png"] for name in ("data", "az", "lut")}
+            self._textures[token] = textures
             while len(self._textures) > KEEP:
                 self._textures.popitem(last=False)
-        frame = {"label": scan.label, "time": scan.scan_time.isoformat(),
-                 "meta": payload["meta"], "token": token}
-        self._frames.append((scan.scan_time, frame))
-        self._frames = [f for f in self._frames if f[0] >= scan.scan_time - WINDOW][-FRAMES:]
+        frame = {"label": label, "time": when.isoformat(), "meta": meta, "token": token}
+        self._frames.append((when, frame))
+        self._frames = [f for f in self._frames if f[0] >= when - WINDOW][-FRAMES:]
         self._hub.status("radar", {"frames": [dict(f, vehicles=self._positions_at(when))
                                               for when, f in self._frames]})
-        log.info("radar: %s", scan.label)
+        log.info("radar: %s", label)
 
     def texture(self, token: str, name: str) -> bytes | None:
         with self._lock:

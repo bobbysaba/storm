@@ -212,6 +212,7 @@
 .sv-coords { white-space: pre; font-variant-numeric: tabular-nums; }
 .sv-count { margin-left: auto; }
 .sv-space { flex: 1; }
+#sv-status.replay { width: 478px; }
 #sv-status .sv-badge { font-size: 12px; font-weight: 600; letter-spacing: 1px; }
 .sv-clock { font-size: 12px; font-variant-numeric: tabular-nums; }
 #sv-status .sv-label { color: $text_label; overflow: hidden; text-overflow: ellipsis; }
@@ -428,7 +429,7 @@ body:has(#sv-gear) .maplibregl-ctrl-top-right { margin-right: 40px; }
   /* four toolbar buttons have to fit */
   #sv-toolbar { gap: 2px; padding: 3px 4px; }
   #sv-toolbar .sv-tool { padding: 3px 6px; }
-  #sv-status { bottom: 40px; width: calc(100vw - 64px); }
+  #sv-status, #sv-status.replay { bottom: 40px; width: calc(100vw - 64px); }
   .sv-line { flex-wrap: wrap; height: auto; row-gap: 2px; }
   .sv-div, .sv-space { display: none; }
   .sv-count { margin-left: 0; }

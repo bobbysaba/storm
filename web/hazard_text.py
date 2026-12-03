@@ -62,6 +62,11 @@ class HazardText:
             self._layers[layer] = found
         return tagged
 
+    def clear(self) -> None:
+        """Hold nothing, and so no text fetched before now."""
+        with self._lock:
+            self._layers = {}
+
     def get(self, key: str) -> dict | None:
         """{"title", "text"} for a held hazard, fetching if needed (blocking);
         None for a key the server doesn't hold."""

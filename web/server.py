@@ -35,7 +35,7 @@ CONTENT_TYPES = {
 }
 
 
-def page_head(base: str, radar_site: str = "", satellite: bool = False) -> str:
+def page_head(base: str, radar_site: str = "", satellite: bool = False, replay: bool = False) -> str:
     """The tags that connect the map page to this server (in place of Qt's)."""
     # the version, icons and legend are the desktop's own
     cfg = json.dumps({"base": base, "version": config.VERSION, "radarSite": radar_site,
@@ -43,6 +43,7 @@ def page_head(base: str, radar_site: str = "", satellite: bool = False) -> str:
                       "icons": {k: TOOLBAR_SVGS[k]
                                 for k in ("radar", "satellite", "hazards", "vehicles", "gear")},
                       "satellite": satellite,
+                      "replay": replay,
                       "satelliteAge": list(config.LAYER_AGE_THRESHOLDS_MIN["satellite"]),
                       # coldest first: [kelvin, [r, g, b]]
                       "irStops": IR_STOPS, "irRange": [IR_MIN_K, IR_MAX_K],
@@ -56,9 +57,9 @@ def page_head(base: str, radar_site: str = "", satellite: bool = False) -> str:
             f'  <script src="{base}/web/viewer.js"></script>')
 
 
-def build_page(base: str, radar_site: str = "", satellite: bool = False) -> bytes:
+def build_page(base: str, radar_site: str = "", satellite: bool = False, replay: bool = False) -> bytes:
     from ui.map import html
-    return html.build_map_html(base=base, head=page_head(base, radar_site, satellite),
+    return html.build_map_html(base=base, head=page_head(base, radar_site, satellite, replay),
                                online_basemap=True).encode("utf-8")
 
 
@@ -79,13 +80,14 @@ def _file_under(folder: Path, relative: str) -> Path | None:
 
 
 def make_server(hub: Hub, host: str, port: int, public_url: str,
-                radar=None, radar_site: str = "", satellite=None, texts=None) -> ThreadingHTTPServer:
+                radar=None, radar_site: str = "", satellite=None, texts=None,
+                replay: bool = False) -> ThreadingHTTPServer:
     """``public_url`` is where browsers reach this server, with any path a proxy
     adds ("https://example.org/demo/storm"). Requests may come with that path
     or without it."""
     base = public_url.rstrip("/")
     prefix = urlsplit(base).path
-    page = build_page(base, radar_site if radar else "", satellite is not None)
+    page = build_page(base, radar_site if radar else "", satellite is not None, replay)
 
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"

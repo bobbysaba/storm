@@ -1,0 +1,20 @@
+# storm.toml for the replay (python -m web --replay) and for building it
+# (python -m web.replay.build): 17 May 2026 in central Nebraska. No broker:
+# the vehicles and shared items are in the prepared files.
+
+[mqtt]
+host = ""
+daily_reset_utc = 8
+
+[map]
+home_lat = 40.7
+home_lon = -97.9
+zoom = 7
+time_zones = ["America/Chicago"]
+
+[archive]
+vehicle_icons = { "probe*" = "mesonet", dltruck = "lidar", hailcam = "hailcam" }
+
+# the logger layout the one-second vehicle files use (profiles/nssl.toml)
+[providers.nssl]
+enabled = true
