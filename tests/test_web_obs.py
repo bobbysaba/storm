@@ -47,6 +47,25 @@ def test_the_plot_leaves_with_the_vehicle():
     assert _messages(hub, "plot") == []
 
 
+def test_a_loop_time_has_the_plot_the_vehicle_had_then():
+    store = plots.RenderedPlots()
+    board = VehicleBoard(Hub(), plots=store)
+    board.on_obs(_obs(0, temp=20.0), NOW)
+    board.on_obs(_obs(60, temp=30.0), NOW)
+    then = board.positions_at(NOW + timedelta(seconds=30))["probe1"]
+    latest = board.positions_at(NOW + timedelta(seconds=90))["probe1"]
+    assert then[2] == plots.name(*plots.vehicle_plot(_obs(temp=20.0)))
+    assert latest[2] == plots.name(*plots.vehicle_plot(_obs(temp=30.0)))
+    assert store.image(then[2]).startswith(b"\x89PNG")
+    assert board.positions_at(NOW - timedelta(seconds=1)) == {}
+
+
+def test_without_plots_a_loop_time_has_only_positions():
+    board = VehicleBoard(Hub())
+    board.on_obs(_obs(), NOW)
+    assert board.positions_at(NOW) == {"probe1": [41.0, -98.0]}
+
+
 def test_history_is_in_display_units_after_a_time():
     board = VehicleBoard(Hub())
     board.on_obs(_obs(0), NOW)

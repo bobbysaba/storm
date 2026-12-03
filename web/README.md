@@ -67,7 +67,8 @@ is fetched once for all visitors and kept for 2 minutes.
 
 Station plots are the desktop's own images (`ui/layers/station_plot_layer.py`),
 named by what they show (`web/plots.py`): a live server renders one when first
-asked, and a replay's are all rendered by the build. TIMESERIES in a vehicle's
+asked, and a replay's are all rendered by the build. With VEH on, a loop frame
+shows the plot each vehicle had at that time (the desktop hides them). TIMESERIES in a vehicle's
 details asks `/vehicle/history?id=ID&since=EPOCH`, which only looks up a vehicle
 on the map; `static/timeseries.js` draws it as the desktop's window does, except
 that a zoom is kept when new data arrives.

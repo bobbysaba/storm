@@ -14,7 +14,7 @@ from ui.layers.station_plot_layer import _display_key, render_cached
 
 # a vehicle plot's center dot; a surface station's is its report's age color
 VEHICLE_COLOR = "#E8EAF0"
-KEEP = 4096
+KEEP = 20000        # a loop's older plots must still render
 
 
 def name(key: tuple, color: str) -> str:

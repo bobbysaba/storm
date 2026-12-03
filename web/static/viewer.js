@@ -34,7 +34,7 @@
                        stormSetSpcWatchesGeoJSON: 1, stormSetSpcMdsGeoJSON: 1 };
   var vehicles = {};        // on the map, by id: what draws each where it is now
   var stationPlots = true;  // this visitor's "station plots", as the desktop's
-  var plots = {};           // each vehicle's plot, by id: where, what, how new
+  var plots = {};           // each vehicle's plot, by id: the latest, and what is drawn
   var plotImages = {};      // plot images fetched, by token
   var stations = {};        // surface stations the server has, by id
   var asos = false;         // this visitor's ASOS button
@@ -219,6 +219,7 @@
   }
 
   function placeVehicle(id) {
+    renderPlot(id);
     var frame = pastFrame(), now = vehicles[id];
     var was = frame && (frame.vehicles || {})[id];
     if (!frame) call("stormAddVehicle", now);
@@ -233,14 +234,10 @@
     var frame = pastFrame();
     if (!frame && !past) return;      // live: the server's calls have them right
     past = !!frame;
-    showStationPlots();               // a plot is the latest report, not that time's
     Object.keys(vehicles).forEach(placeVehicle);
   }
 
   // --- vehicle station plots: the desktop's images, fetched by token ----------
-  function showStationPlots() {
-    call("stormSetStationPlotsVisible", [stationPlots && !past]);
-  }
 
   function plotImage(token) {
     if (plotImages[token]) return plotImages[token];
@@ -263,21 +260,46 @@
   }
 
   function setPlot(msg) {
-    var plot = plots[msg.id] || (plots[msg.id] = { asked: 0, drawn: 0, token: "" });
-    plot.lat = msg.lat;
-    plot.lon = msg.lon;
-    if (msg.token === plot.token) {
-      call("stormMoveStationPlot", [msg.id, msg.lat, msg.lon]);
+    var plot = plots[msg.id] || (plots[msg.id] = { asked: 0, drawn: 0, shown: "", wanted: "" });
+    plot.live = msg;
+    renderPlot(msg.id);
+  }
+
+  // what a vehicle's plot should be: its latest, or with the loop in the past
+  // the one it had then, where it was then
+  function plotFor(id) {
+    var frame = pastFrame();
+    if (!frame) return plots[id].live;
+    var was = (frame.vehicles || {})[id];
+    return was && was[2] ? { lat: was[0], lon: was[1], token: was[2] } : null;
+  }
+
+  function renderPlot(id) {
+    var plot = plots[id];
+    if (!plot) return;
+    var want = plotFor(id);
+    plot.at = want;
+    if (!want || want.token === plot.shown) {
+      plot.drawn = plot.asked;        // nothing still on its way may replace this
+      plot.wanted = plot.shown;
+      if (want) call("stormMoveStationPlot", [id, want.lat, want.lon]);
+      else {
+        plot.shown = plot.wanted = "";
+        call("stormRemoveStationPlot", [id]);
+      }
       return;
     }
-    plot.token = msg.token;
+    call("stormMoveStationPlot", [id, want.lat, want.lon]);
+    if (want.token === plot.wanted) return;
+    plot.wanted = want.token;
     var order = ++plot.asked;
-    plotImage(msg.token).then(function (png) {
+    plotImage(want.token).then(function (png) {
       // on a slow link an older image still beats none, but never replaces a newer one
-      if (plots[msg.id] !== plot || order < plot.drawn) return;
+      if (plots[id] !== plot || order <= plot.drawn || !plot.at) return;
       plot.drawn = order;
-      call("stormAddStationPlot", [msg.id, plot.lat, plot.lon, png]);
-    }).catch(function () {});
+      plot.shown = want.token;
+      call("stormAddStationPlot", [id, plot.at.lat, plot.at.lon, png]);
+    }).catch(function () { if (plot.wanted === want.token) plot.wanted = ""; });
   }
 
   function removePlot(id) {
@@ -510,7 +532,17 @@
     drawRadar();
   }
 
+  function fetchPastPlots() {
+    if (!follow || !stationPlots) return;
+    driverFrames().forEach(function (f) {
+      Object.keys(f.vehicles || {}).forEach(function (id) {
+        if (f.vehicles[id][2]) plotImage(f.vehicles[id][2]).catch(function () {});
+      });
+    });
+  }
+
   function fetchLoop() {
+    fetchPastPlots();
     if (driver() === "radar") fetchFrames();
     else fetchSatellite(true);
   }
@@ -1323,7 +1355,7 @@
     check.checked = stationPlots;
     check.addEventListener("change", function () {
       stationPlots = check.checked;
-      showStationPlots();
+      call("stormSetStationPlotsVisible", [stationPlots]);
     });
     show.append(check, document.createTextNode("station plots"));
     head.append(el("span", "sv-title", "VEHICLES"), els.total, el("span", "sv-space"), show);

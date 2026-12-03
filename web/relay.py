@@ -3,6 +3,7 @@ their age, and the team's shared map items until they expire."""
 import json
 import logging
 import threading
+from bisect import bisect_right
 from datetime import datetime, timedelta, timezone
 
 import numpy as np
@@ -24,6 +25,8 @@ AGE_COLORS = (P.OK, P.WARN, P.WARN_5, P.ERROR)
 
 # how far back a vehicle's timeseries goes
 HISTORY_S = 12 * 3600
+# how far back a loop frame can show a vehicle's plot, as long as its track
+PAST_PLOTS_S = 90 * 60
 
 # which feed event sets which page function, and the key it is kept under
 HAZARD_CALLS = {
@@ -88,6 +91,8 @@ class VehicleBoard:
     def __init__(self, hub: Hub, icon_for=lambda vid: None, plots=None):
         self._hub = hub
         self._plots = plots
+        # what each vehicle's plot has shown: id -> (times, (key, color) of each)
+        self._past: dict[str, tuple[list, list]] = {}
         self._lock = threading.Lock()
         self._live = LiveVehicles(VehicleHistoryStore(), icon_for=icon_for)
         self._shown: dict[str, str] = {}        # the age each one was last sent with
@@ -133,12 +138,23 @@ class VehicleBoard:
         return {"temp": units.temp_label(), "rows": [list(row) for row in zip(when, *values)]}
 
     def positions_at(self, when: datetime) -> dict:
-        """Where each vehicle was at ``when``, {id: [lat, lon]}, without the
-        ones not heard from by then. The radar loop shows these."""
+        """Where each vehicle was at ``when``, {id: [lat, lon, plot token]},
+        without the ones not heard from by then; no token without a plot. The
+        radar and satellite loops show these."""
+        t = when.timestamp()
+        found = {}
         with self._lock:
-            found = {v.id: v.track.position_at(when.timestamp())
-                     for v in self._live.vehicles.values()}
-        return {vehicle_id: list(pos) for vehicle_id, pos in found.items() if pos}
+            for v in self._live.vehicles.values():
+                pos = v.track.position_at(t)
+                if not pos:
+                    continue
+                found[v.id] = list(pos)
+                times, shown = self._past.get(v.id, ((), ()))
+                at = bisect_right(times, t) - 1
+                if at >= 0:
+                    # adding again keeps a live server able to render it
+                    found[v.id].append(self._plots.add(*shown[at]))
+        return found
 
     def tick(self, now: datetime | None = None) -> None:
         """Recolor the vehicles whose data has aged into another tier, and
@@ -167,8 +183,16 @@ class VehicleBoard:
     def _plot(self, v, obs) -> None:
         if self._plots is None:
             return
+        shows = vehicle_plot(obs)
+        times, past = self._past.setdefault(v.id, ([], []))
+        t = obs.timestamp.timestamp()
+        if not times or t > times[-1]:
+            times.append(t)
+            past.append(shows)
+            old = bisect_right(times, t - PAST_PLOTS_S)
+            del times[:old], past[:old]
         self._hub.status("plot", {"id": v.id, "lat": v.lat, "lon": v.lon,
-                                  "token": self._plots.add(*vehicle_plot(obs))}, key=f"plot:{v.id}")
+                                  "token": self._plots.add(*shows)}, key=f"plot:{v.id}")
 
     def _entry(self, v, age: float) -> None:
         self._shown[v.id] = live_vehicles.age_label(age)
@@ -179,6 +203,7 @@ class VehicleBoard:
         self._live.vehicles.pop(vehicle_id, None)
         self._shown.pop(vehicle_id, None)
         self._sent_age.pop(vehicle_id, None)
+        self._past.pop(vehicle_id, None)
         self._hub.forget(f"panel:{vehicle_id}")
         self._hub.forget(f"plot:{vehicle_id}")
         self._hub.drop(self._key(vehicle_id), "stormRemoveVehicle", [vehicle_id])
