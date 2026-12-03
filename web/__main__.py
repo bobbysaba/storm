@@ -16,6 +16,7 @@ from network.vehicle_sync import VehicleSync
 from web.hub import Hub
 from web.radar import start_radar
 from web.relay import ItemBoard, VehicleBoard, relay_broker, relay_hazards
+from web.satellite import start_satellite
 from web.server import make_server
 
 log = logging.getLogger("web")
@@ -31,6 +32,8 @@ def main() -> None:
     ap.add_argument("--max-clients", type=int, default=500)
     ap.add_argument("--radar-site", default="KTLX",
                     help='the radar every visitor sees (default KTLX; "" for no radar)')
+    ap.add_argument("--no-satellite", action="store_true",
+                    help="no GOES imagery (the server renders the MESO sectors itself)")
     args = ap.parse_args()
     radar_site = normalize_site(args.radar_site)
     if args.radar_site and not radar_site:
@@ -72,7 +75,8 @@ def main() -> None:
     threading.Thread(target=tick, daemon=True).start()
 
     radar, radar_feed = start_radar(radar_site, hub, board.positions_at) if radar_site else (None, None)
-    server = make_server(hub, args.host, args.port, public_url, radar, radar_site)
+    satellite, satellite_feed = (None, None) if args.no_satellite else start_satellite(hub)
+    server = make_server(hub, args.host, args.port, public_url, radar, radar_site, satellite)
     for sig in (signal.SIGINT, signal.SIGTERM):
         signal.signal(sig, lambda *_: threading.Thread(target=server.shutdown, daemon=True).start())
     log.info("serving %s (listening on %s:%d)", public_url, args.host, args.port)
@@ -83,6 +87,8 @@ def main() -> None:
         feed.stop()
         if radar_feed:
             radar_feed.stop()
+        if satellite_feed:
+            satellite_feed.stop()
         client.disconnect()
 
 

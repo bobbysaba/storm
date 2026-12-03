@@ -49,6 +49,16 @@ with that path or without it.
   hazards drawer, vehicle panel, time bar and status pill. `static/shim.js` stands in for the Qt bridge
   the page expects.
 
+## Satellite
+
+CONUS is nowCOAST map tiles that each browser loads itself. The MESO sectors are
+rendered by the server from NOAA's Cloud and Moisture Imagery files on AWS
+(`data/satellite/feed.py`), visible at 2048 px and infrared at 1100 px, and sent
+to browsers as WebP images named by scan time (`web/satellite.py`). All four
+streams are kept current whether or not anyone is looking. Satellite follows the
+radar loop; without radar it shows the latest image and can't be looped yet. The
+desktop's live MESO still comes from IEM. `--no-satellite` turns it all off.
+
 ## Looking like the desktop
 
 The viewer should look as close to the desktop window as it can. `viewer.css`

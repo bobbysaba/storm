@@ -43,6 +43,11 @@
     };
   });
 
+  // new CONUS tiles are in: the loop can step on
+  bridge.on_satellite_idle = function () {
+    if (window.StormViewer) window.StormViewer.satelliteIdle();
+  };
+
   bridge.on_radar_gl_failed = function () {
     if (window.StormViewer) window.StormViewer.radarFailed();
   };

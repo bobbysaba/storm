@@ -52,6 +52,14 @@
   var radarDrawn = "";      // the token on the map
   var radarFailed = false;  // this browser couldn't draw it
   var linked = false;       // is the event stream open
+  var sat = {};             // satellite frames, oldest first, by "sector band"
+  var night = {};           // is it dark over each MESO sector
+  var satMode = "";         // "", "conus", "meso1" or "meso2": off until picked
+  var satBand = "";         // this visitor's VIS or IR; "" is IR after dark
+  var satOpacity = 0.7;     // as the desktop's
+  var satDrawn = "";        // what is on the map
+  var satFetched = {};      // images asked for ahead of the loop, by token
+  var tilesSince = 0;       // when new CONUS tiles were asked for; 0 once in
   var els = {};
 
   function call(fn, args) {
@@ -80,6 +88,9 @@
     shownAt = "";
     setLooping(false);
     drawRadar();
+    sat = {};
+    night = {};
+    drawSatellite();
     setWarnings(EMPTY);
     updateStatus();
   }
@@ -88,6 +99,7 @@
     if (msg.reset) { reset(); return; }
     if (typeof msg.broker === "string") { broker = msg.broker; updateStatus(); return; }
     if (msg.radar) { setFrames(msg.radar.frames); return; }
+    if (msg.satellite) { setSatellite(msg.satellite); return; }
     if (msg.vehicle) { details[msg.vehicle.id] = msg.vehicle; updateVehicles(); return; }
     if (msg.item) {
       var key = msg.item.kind + " " + msg.item.id;
@@ -233,6 +245,8 @@
   function advance() {
     // not until the last one is up, so a slow connection doesn't skip frames
     if (!frames.length || window.stormRadarGLLoading()) return;
+    // nor ahead of CONUS tiles, waiting as long as the desktop does
+    if (tilesSince && Date.now() - tilesSince < TILE_WAIT_MS) return;
     shownAt = frames[(frameIndex() + 1) % frames.length].token;
     drawRadar();
   }
@@ -274,6 +288,7 @@
       else call("stormHideRadarGL", []);
     }
     placeVehicles();
+    drawSatellite();
     updateRadar();
   }
 
@@ -300,6 +315,208 @@
 
   function minutesSince(time) {
     return Math.max(0, Math.floor((Date.now() - new Date(time)) / 60000));
+  }
+
+  // --- satellite: CONUS tiles from nowCOAST, MESO images from the server ------
+  var SECTORS = [["conus", "CONUS"], ["meso1", "MESO-1"], ["meso2", "MESO-2"]];
+  // how far behind the loop time a frame may be (ui/loop_sync.py), and how
+  // faint the last one goes when there is none (ui/app/main_window_loop.py)
+  var TOLERANCE_S = { conus: 600, meso1: 180, meso2: 180 };
+  var NO_FRAME_DIM = 0.3;
+  var TILE_WAIT_MS = 1500;
+
+  function bandOf(mode) {
+    if (mode === "conus") return "vis";       // nowCOAST has only visible
+    return satBand || (night[mode] ? "ir" : "vis");
+  }
+
+  function satFrames() {
+    return satMode ? sat[satMode + " " + bandOf(satMode)] || [] : [];
+  }
+
+  function setSatellite(msg) {
+    sat[msg.sector + " " + msg.band] = msg.frames;
+    if (msg.sector !== "conus") night[msg.sector] = msg.night;
+    var keep = {};
+    Object.keys(sat).forEach(function (k) {
+      sat[k].forEach(function (f) { if (satFetched[f.token]) keep[f.token] = satFetched[f.token]; });
+    });
+    satFetched = keep;
+    drawMesoBoxes();
+    drawSatellite();
+  }
+
+  function drawMesoBoxes() {
+    var boxes = [];
+    [["meso1", "MESO-1"], ["meso2", "MESO-2"]].forEach(function (s) {
+      var list = sat[s[0] + " vis"] || sat[s[0] + " ir"];
+      if (!list || !list.length) return;
+      var b = list[list.length - 1].bbox;
+      boxes.push({ label: s[1], west: b[0], south: b[1], east: b[2], north: b[3] });
+    });
+    call("stormSetMesoSectors", [JSON.stringify(boxes)]);
+  }
+
+  // the latest frame at or before the loop time, if close enough, as the desktop picks
+  function frameAt(list, time, tolerance) {
+    var at = Date.parse(time), found = null;
+    list.forEach(function (f) { if (Date.parse(f.time) <= at) found = f; });
+    return found && at - Date.parse(found.time) <= tolerance * 1000 ? found : null;
+  }
+
+  // the radar loop's time while it plays or is stepped back, else null for live
+  function loopTime() {
+    return radarOn && (looping || shownAt) && current() ? current().time : null;
+  }
+
+  function imageUrl(token) { return cfg.base + "/satellite/frame.webp?t=" + token; }
+
+  // the images the loop will want, only once a visitor plays or steps
+  function fetchSatellite() {
+    if (satMode.indexOf("meso") !== 0) return;
+    var list = satFrames();
+    frames.forEach(function (radar) {
+      var f = frameAt(list, radar.time, TOLERANCE_S[satMode]);
+      if (!f || satFetched[f.token]) return;
+      var img = satFetched[f.token] = new Image();
+      img.src = imageUrl(f.token);
+    });
+  }
+
+  function drawSatellite() {
+    var list = satFrames(), time = loopTime();
+    var frame = !list.length ? null : time ? frameAt(list, time, TOLERANCE_S[satMode]) : list[list.length - 1];
+    if (!list.length) {
+      // off, or nothing yet for this sector: don't leave another's image up
+      if (satDrawn) { satDrawn = ""; call("stormSetSatelliteVisible", [false]); }
+      tilesSince = 0;
+    } else if (!frame) {
+      // dim what is up if it is this sector's; never another's
+      if (satDrawn.indexOf(satMode + " " + bandOf(satMode) + " ") !== 0) {
+        satDrawn = "";
+        call("stormSetSatelliteVisible", [false]);
+      }
+      call("stormSetSatelliteOpacity", [satOpacity * NO_FRAME_DIM]);
+    } else {
+      var want = satMode + " " + bandOf(satMode) + " " + (frame.token || frame.iso);
+      call("stormSetSatelliteOpacity", [satOpacity]);
+      if (want !== satDrawn) {
+        satDrawn = want;
+        call("stormSetSatelliteMode", [satMode]);
+        call("stormSetSatelliteVisible", [true]);
+        if (frame.iso) {
+          if (time) tilesSince = Date.now();
+          call("stormSetSatelliteTime", [frame.iso]);
+        } else {
+          var b = frame.bbox;
+          call("stormSetSatelliteFrame", [imageUrl(frame.token), b[0], b[1], b[2], b[3]]);
+        }
+      }
+    }
+    if (time) fetchSatellite();
+    updateSatellite(frame, time);
+  }
+
+  function updateSatellite(frame, time) {
+    if (!els.satButton) return;
+    SECTORS.forEach(function (s) {
+      var b = els.sectors[s[0]];
+      b.disabled = !(sat[s[0] + " vis"] || sat[s[0] + " ir"] || []).length;
+      press(b, satMode === s[0]);
+    });
+    var band = bandOf(satMode || "meso1");
+    ["vis", "ir"].forEach(function (key) {
+      var b = els.bands[key];
+      b.disabled = satMode === "conus";
+      press(b, satMode !== "conus" && key === band);
+    });
+    els.irLegend.hidden = !(satMode.indexOf("meso") === 0 && band === "ir");
+
+    // each frame's own scan time, so an old one is plain to see
+    var text = "";
+    if (satMode) {
+      var name = "GOES " + satMode.toUpperCase().replace("MESO", "MESO-") + " " + bandOf(satMode).toUpperCase();
+      if (frame) text = name + " " + new Date(frame.time).toISOString().slice(11, 16) + "Z";
+      else text = name + (time ? " no frame" : " loading");
+    }
+    els.satLine.hidden = !text;
+    els.satMessage.textContent = text;
+    els.satTime.textContent = text && frame ? text.slice(-6) + ", " + ageText(minutesSince(frame.time)) + " old" : "";
+    updateSatelliteAge();
+  }
+
+  function updateSatelliteAge() {
+    if (!els.satButton) return;
+    var list = satFrames();
+    els.satButton.classList.toggle("dot-stale",
+      !!list.length && minutesSince(list[list.length - 1].time) >= cfg.satelliteAge[1]);
+  }
+
+  // -90 to 50 °C in the IR colour table, with its step into colour at -30 °C
+  function irLegend() {
+    var lo = cfg.irRange[0], hi = cfg.irRange[1];
+    var stops = cfg.irStops.map(function (s) {
+      return "rgb(" + s[1].join(",") + ") " + (100 * (s[0] - lo) / (hi - lo)).toFixed(2) + "%";
+    });
+    var row = el("div", "sv-ir");
+    var bar = el("span", "sv-irbar");
+    bar.style.background = "linear-gradient(to right, " + stops.join(", ") + ")";
+    bar.title = "Cloud-top temperature: grey above -30 °C, colors for colder tops";
+    row.append(el("span", "", Math.round(lo - 273.15) + " °C"), bar,
+               el("span", "", Math.round(hi - 273.15) + " °C"));
+    return row;
+  }
+
+  function buildSatellite() {
+    var drawer = el("div", "sv-pill sv-drawer");
+    drawer.id = "sv-satellite";
+    var row = el("div", "sv-row");
+    els.sectors = {};
+    SECTORS.forEach(function (s) {
+      var b = els.sectors[s[0]] = button(s[1], function () {
+        satMode = satMode === s[0] ? "" : s[0];      // click again to turn it off
+        if (!satMode) { satDrawn = ""; call("stormSetSatelliteVisible", [false]); }
+        drawSatellite();
+      });
+      if (s[0] !== "conus") {
+        // hovering a MESO button outlines where its sector is
+        b.addEventListener("pointerenter", function () {
+          if (!b.disabled) call("stormPreviewMesoSector", [s[1]]);
+        });
+        b.addEventListener("pointerleave", function () { call("stormClearMesoPreview", []); });
+      }
+      row.appendChild(b);
+    });
+    row.appendChild(el("span", "sv-sep"));
+    els.bands = {};
+    [["vis", "VIS", "Visible (band 2) reflectance"], ["ir", "IR", "Infrared (band 13) cloud-top temperature"]]
+      .forEach(function (band) {
+        var b = els.bands[band[0]] = button(band[1], function () {
+          satBand = band[0];
+          drawSatellite();
+        });
+        b.title = band[2];
+        row.appendChild(b);
+      });
+    row.appendChild(el("span", "sv-sep"));
+
+    var opacity = el("label", "sv-opacity", "OPACITY");
+    var slider = el("input");
+    slider.type = "range";
+    slider.min = 0;
+    slider.max = 100;
+    slider.value = satOpacity * 100;
+    slider.addEventListener("input", function () {
+      satOpacity = slider.value / 100;
+      drawSatellite();
+    });
+    opacity.appendChild(slider);
+    els.satTime = el("span", "sv-sattime");
+    row.append(opacity, els.satTime);
+    els.irLegend = irLegend();
+    els.irLegend.hidden = true;
+    drawer.append(row, els.irLegend);
+    return drawer;
   }
 
   // --- time bar, bottom centre, as the desktop's (ui/widgets/loop_timeline.py) -
@@ -763,6 +980,10 @@
       els.radarButton = drawerButton("radar", "RADAR", "Show/hide radar controls", buildRadar());
       updateRadar();
     }
+    if (cfg.satellite) {
+      els.satButton = drawerButton("satellite", "SATELLITE", "Show/hide GOES satellite imagery overlay",
+                                   buildSatellite());
+    }
     drawerButton("hazards", "HAZARDS", "Show/hide SPC and NWS hazard overlays", buildDrawer());
     var team = toolButton("vehicles", "VEHICLES", "Toggle vehicle panel", function () {
       panelOpen = !panelOpen;
@@ -779,6 +1000,7 @@
     setSpcMode(mode);
     updateLegend();
     updateVehicles();
+    drawSatellite();
   }
 
   // --- a shared item's details, as the desktop's dialog, read only -------------
@@ -853,9 +1075,13 @@
     els.mqtt = el("span", "sv-badge");
     els.net = el("span", "sv-badge");
     els.date = el("span");
+    els.satMessage = el("span", "sv-label");
+    els.satLine = line([els.satMessage]);
+    els.satLine.hidden = true;
     els.clock = el("span", "sv-clock");
     var space = el("span", "sv-space");
     pill.appendChild(line([el("span", "muted", "STORM v" + cfg.version), els.message]));
+    pill.appendChild(els.satLine);
     pill.appendChild(line([el("span", "sv-badge mode_viewer", "● VIEWER"), divider(),
                            els.coords, divider(), els.count]));
     pill.appendChild(line([els.mqtt, divider(), els.net, space, els.date, divider(), els.clock]));
@@ -872,6 +1098,8 @@
     els.date.textContent = now.getUTCDate() + " " + MONTHS[now.getUTCMonth()] + " " + now.getUTCFullYear();
     els.clock.textContent = now.toISOString().slice(11, 19) + " UTC";
     updateRadar();
+    if (satMode && now.getUTCSeconds() === 0) drawSatellite();     // ages move on
+    else updateSatelliteAge();
   }
 
   function badge(node, text, cls) {
@@ -922,6 +1150,7 @@
     source.onerror = function () { linked = false; updateStatus(); };
   }
 
-  window.StormViewer = { start: start, pointer: pointer, item: showItem, radarFailed: failed };
+  window.StormViewer = { start: start, pointer: pointer, item: showItem, radarFailed: failed,
+                         satelliteIdle: function () { tilesSince = 0; } };
   if (window._stormMapReady) start();
 })();

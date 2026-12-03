@@ -85,6 +85,11 @@
 #sv-radar .sv-day { text-align: center; }
 .sv-drawer input:focus-visible { outline: 2px solid $accent; outline-offset: 1px; }
 .sv-scan { margin-left: 4px; font-size: 11px; color: $error_soft; }
+.sv-row button:disabled { opacity: 0.4; cursor: default; background: transparent; border-color: $border; color: $text; }
+.sv-sattime { margin-left: 8px; font-size: 11px; color: $text_secondary; }
+.sv-ir { display: flex; align-items: center; gap: 6px; padding: 4px 4px 1px; font-size: 10px; color: $text_secondary; }
+.sv-ir[hidden] { display: none; }
+.sv-irbar { width: 220px; height: 10px; }
 #sv-toolbar .sv-tool { position: relative; }
 #sv-toolbar .sv-tool.dot-stale::after, #sv-toolbar .sv-tool.dot-error::after {
   content: "";

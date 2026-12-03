@@ -12,6 +12,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
 import config
+from core.goes_ir import IR_MAX_K, IR_MIN_K, IR_STOPS
 from ui import palette as P
 from ui.hazard_legend import NWS_PHENOM_LEGEND, PRODUCT_LEGENDS
 from ui.toolbar_icons import TOOLBAR_SVGS
@@ -30,15 +31,21 @@ CONTENT_TYPES = {
     ".js": "text/javascript", ".css": "text/css", ".html": "text/html; charset=utf-8",
     ".json": "application/json", ".geojson": "application/geo+json",
     ".pbf": "application/x-protobuf", ".png": "image/png", ".svg": "image/svg+xml",
+    ".webp": "image/webp",
 }
 
 
-def page_head(base: str, radar_site: str = "") -> str:
+def page_head(base: str, radar_site: str = "", satellite: bool = False) -> str:
     """The tags that connect the map page to this server (in place of Qt's)."""
     # the version, icons and legend are the desktop's own
     cfg = json.dumps({"base": base, "version": config.VERSION, "radarSite": radar_site,
                       "radarAge": list(config.LAYER_AGE_THRESHOLDS_MIN["radar"]),
-                      "icons": {k: TOOLBAR_SVGS[k] for k in ("radar", "hazards", "vehicles", "gear")},
+                      "icons": {k: TOOLBAR_SVGS[k]
+                                for k in ("radar", "satellite", "hazards", "vehicles", "gear")},
+                      "satellite": satellite,
+                      "satelliteAge": list(config.LAYER_AGE_THRESHOLDS_MIN["satellite"]),
+                      # coldest first: [kelvin, [r, g, b]]
+                      "irStops": IR_STOPS, "irRange": [IR_MIN_K, IR_MAX_K],
                       "legend": PRODUCT_LEGENDS,
                       "nwsLegend": NWS_PHENOM_LEGEND}).replace("</", "<\\/")
     # without a viewport, phones lay the page out at desktop width and shrink it
@@ -49,9 +56,9 @@ def page_head(base: str, radar_site: str = "") -> str:
             f'  <script src="{base}/web/viewer.js"></script>')
 
 
-def build_page(base: str, radar_site: str = "") -> bytes:
+def build_page(base: str, radar_site: str = "", satellite: bool = False) -> bytes:
     from ui.map import html
-    return html.build_map_html(base=base, head=page_head(base, radar_site),
+    return html.build_map_html(base=base, head=page_head(base, radar_site, satellite),
                                online_basemap=True).encode("utf-8")
 
 
@@ -72,13 +79,13 @@ def _file_under(folder: Path, relative: str) -> Path | None:
 
 
 def make_server(hub: Hub, host: str, port: int, public_url: str,
-                radar=None, radar_site: str = "") -> ThreadingHTTPServer:
+                radar=None, radar_site: str = "", satellite=None) -> ThreadingHTTPServer:
     """``public_url`` is where browsers reach this server, with any path a proxy
     adds ("https://example.org/demo/storm"). Requests may come with that path
     or without it."""
     base = public_url.rstrip("/")
     prefix = urlsplit(base).path
-    page = build_page(base, radar_site if radar else "")
+    page = build_page(base, radar_site if radar else "", satellite is not None)
 
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
@@ -104,6 +111,8 @@ def make_server(hub: Hub, host: str, port: int, public_url: str,
                 self._events(head)
             elif path in ("/radar/gl/data.png", "/radar/gl/az.png", "/radar/gl/lut.png"):
                 self._radar_texture(path.rsplit("/", 1)[1][:-4], head)
+            elif path == "/satellite/frame.webp":
+                self._satellite_image(head)
             elif path == "/favicon.ico":
                 self.send_response(204)
                 self.send_header("Cache-Control", "public, max-age=86400")
@@ -149,6 +158,14 @@ def make_server(hub: Hub, host: str, port: int, public_url: str,
                 self._send(404, b"not found", "text/plain", head)
             else:
                 self._send(200, png, "image/png", head, cache="public, max-age=3600, immutable")
+
+        def _satellite_image(self, head: bool):
+            token = parse_qs(urlsplit(self.path).query).get("t", [""])[0]
+            image = satellite.image(token) if satellite else None
+            if image is None:
+                self._send(404, b"not found", "text/plain", head)
+            else:
+                self._send(200, image, "image/webp", head, cache="public, max-age=3600, immutable")
 
         def _events(self, head: bool):
             client = hub.connect()

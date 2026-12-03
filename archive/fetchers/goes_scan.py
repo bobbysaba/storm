@@ -135,7 +135,8 @@ def _chunk_spans(dset, r0: int, r1: int, c0: int, c1: int) -> list[tuple[int, in
     return spans
 
 
-def _read_goes(source, mode: str, fixed_bbox: Optional[list[float]] = None) -> _Scan:
+def _read_goes(source, mode: str, fixed_bbox: Optional[list[float]] = None,
+               width: Optional[int] = None) -> _Scan:
     """Read the CMI counts a frame needs from ``source`` (bytes, or a
     _RangeFile, whose chunks for the window are prefetched first)."""
     import h5py
@@ -144,7 +145,7 @@ def _read_goes(source, mode: str, fixed_bbox: Optional[list[float]] = None) -> _
     with h5py.File(fileobj, "r") as f:
         g = _read_grid(f)
         bbox = list(fixed_bbox) if fixed_bbox else _grid_bbox(g)
-        size = _output_size(mode, bbox)
+        size = _output_size(mode, bbox, width)
         k = _block_factor(g, bbox, size[0])
         if fixed_bbox:
             r0, r1, c0, c1 = _scan_window(g, bbox, k)
@@ -300,18 +301,19 @@ class _RangeFile(io.RawIOBase):
                 self._blocks[first + i // _RANGE_BLOCK] = data[i:i + _RANGE_BLOCK]
 
 
-def load_scan(url: str, mode: str, fixed_bbox: Optional[list[float]], ranged: bool = False) -> _Scan:
+def load_scan(url: str, mode: str, fixed_bbox: Optional[list[float]], ranged: bool = False,
+              width: Optional[int] = None) -> _Scan:
     """A frame's counts from a case package's copy, else by range requests
     (``ranged``: only the window's chunks, for the large visible CONUS files),
     else by downloading the whole file."""
     packaged = package_sources.get(url)
     if packaged is not None:
-        return _read_goes(packaged, mode, fixed_bbox)
+        return _read_goes(packaged, mode, fixed_bbox, width)
     if ranged:
         try:
             remote = _RangeFile(url)
             try:
-                scan = _read_goes(remote, mode, fixed_bbox)
+                scan = _read_goes(remote, mode, fixed_bbox, width)
             finally:
                 remote.close()
             # no whole-file hash: an export downloads the file in full
@@ -321,13 +323,13 @@ def load_scan(url: str, mode: str, fixed_bbox: Optional[list[float]], ranged: bo
             return scan
         except _WholeFile as whole:
             provenance.record("satellite", url, whole.content)
-            return _read_goes(whole.content, mode, fixed_bbox)
+            return _read_goes(whole.content, mode, fixed_bbox, width)
         except Exception as exc:  # noqa: BLE001 -- the plain download below still works
             log.warning("ArchiveSatelliteFetcher: range read of %s failed (%s); downloading it whole",
                         url.rsplit("/", 1)[-1], exc)
     resp = package_sources.requests_get("satellite", url, timeout=REQUEST_TIMEOUT)
     resp.raise_for_status()
-    return _read_goes(resp.content, mode, fixed_bbox)
+    return _read_goes(resp.content, mode, fixed_bbox, width)
 
 
 def _lonlat_to_scan(g: _GoesGrid, lon: np.ndarray, lat: np.ndarray):
@@ -382,9 +384,9 @@ def _merc_y(lat_deg: float) -> float:
     return _MERC_R * math.log(math.tan(math.pi / 4 + math.radians(lat_deg) / 2))
 
 
-def _output_size(mode: str, bbox: list[float]) -> tuple[int, int]:
+def _output_size(mode: str, bbox: list[float], width: Optional[int] = None) -> tuple[int, int]:
     west, south, east, north = bbox
-    width = _OUTPUT_WIDTH.get(mode, 1100)
+    width = width or _OUTPUT_WIDTH.get(mode, 1100)
     x_span = math.radians(max(east - west, 1e-6)) * _MERC_R
     y_span = max(_merc_y(north) - _merc_y(south), 1e-6)
     return width, max(1, int(round(width * y_span / x_span)))
@@ -488,16 +490,25 @@ def _encode_rgba(rgb: np.ndarray, alpha: np.ndarray) -> bytes:
     return buf.getvalue()
 
 
-def render_scan(scan: _Scan, band: str = "vis") -> bytes:
-    """Encode a scan resampled onto Web Mercator: visible reflectance as grey,
-    infrared brightness temperature (kelvin) through the IR color table."""
+def scan_pixels(scan: _Scan, band: str = "vis") -> np.ndarray:
+    """A scan resampled onto Web Mercator: visible reflectance as grey and
+    alpha, infrared brightness temperature (kelvin) through the IR color table
+    as RGBA."""
     width, height = scan.size
     values, valid = _sample_scan(scan)
     alpha = np.where(valid, 255, 0).astype(np.uint8).reshape(height, width)
     if band == "ir":
         rgb = ir_rgb(np.where(valid, values, np.nan)).reshape(height, width, 3)
-        return _encode_rgba(rgb, alpha)
+        return np.dstack([rgb, alpha[..., None]])
     # gamma 0.5 to match the visual brightness of the live WMS tiles.
     grey = np.sqrt(np.clip(np.where(valid, values, 0.0), 0.0, 1.0))
     grey = (grey * 255.0 + 0.5).astype(np.uint8).reshape(height, width)
-    return _encode_grey_alpha(grey, alpha)
+    return np.dstack([grey, alpha])
+
+
+def render_scan(scan: _Scan, band: str = "vis") -> bytes:
+    """``scan_pixels`` as a PNG."""
+    pixels = scan_pixels(scan, band)
+    if band == "ir":
+        return _encode_rgba(pixels[..., :3], pixels[..., 3])
+    return _encode_grey_alpha(pixels[..., 0], pixels[..., 1])
