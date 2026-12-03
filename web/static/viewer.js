@@ -626,15 +626,17 @@
     });
   }
 
-  // radar scans above the line, satellite frames below, as the desktop's strip
+  // radar scans above the line, satellite frames below, as the desktop's strip.
+  // While radar drives, the strip covers its scans only: satellite frames from
+  // before or after them are left off
   function updateTicks() {
     var radar = driver() === "radar" ? frames : [], satellite = satFrames();
-    var key = JSON.stringify([satMode, radar.map(function (f) { return f.time; }),
+    var key = JSON.stringify([driver(), satMode, radar.map(function (f) { return f.time; }),
                               satellite.map(function (f) { return f.time; })]);
     if (key === ticked) return;
     ticked = key;
     els.ticks.textContent = "";
-    var times = radar.concat(satellite).map(function (f) { return Date.parse(f.time); });
+    var times = (driver() === "radar" ? radar : satellite).map(function (f) { return Date.parse(f.time); });
     if (!times.length) { stripSpan = null; return; }
     var lo = Math.min.apply(null, times), hi = Math.max.apply(null, times);
     stripSpan = hi > lo ? [lo, hi] : [lo - 60000, hi];
@@ -645,6 +647,8 @@
     }
     radar.forEach(function (f) { add("sv-tick", f); });
     satellite.forEach(function (f) {
+      var at = Date.parse(f.time);
+      if (at < lo || at > hi) return;
       add(hollow(f.time, radar) ? "sv-sattick hollow" : "sv-sattick", f);
     });
   }
