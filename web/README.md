@@ -118,8 +118,8 @@ public archives; its docstring has the command, and
 A replay also serves ARCHIVE (`?mode=archive`, or the switch at the top left):
 the same day on each visitor's own clock, with the desktop's playback bar and
 keys, and vehicle trails at the bottom of the vehicle panel. There is no loop;
-radar and satellite follow the clock. As on the desktop with one-second vehicle
-observations, it plays at 1×.
+radar and satellite follow the clock. It plays at 1× to 300×, starting at 1×
+when there are one-second vehicle observations (the desktop then offers 1× only).
 
 At startup `web/replay/archive.py` plays the whole day through the same boards
 as the mock-live replay, without its delays, and keeps what a browser would

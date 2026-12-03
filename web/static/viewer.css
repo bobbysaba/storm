@@ -931,6 +931,10 @@ body #storm-legend { bottom: calc(10px + var(--sv-lift, 0px)); }
 .sv-trail-status { color: $text_muted; }
 .sv-trail-status:empty { display: none; }
 @media (max-width: 600px) {
+  /* one row on a phone: the list says what it is without the word */
+  .sv-archive-row { gap: 3px; }
+  .sv-archive-speed { font-size: 0; }
+  .sv-archive-speed select { width: 52px; }
   body:has(#sv-archive) .maplibregl-ctrl-bottom-left {
     right: 60px !important;
     bottom: calc(50px + var(--sv-lift, 0px)) !important;

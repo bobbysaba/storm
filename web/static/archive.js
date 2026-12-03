@@ -136,7 +136,8 @@
     render();
   }
 
-  function interval() { return index.precision ? 1000 : 500; }
+  // twice a second, except where that would be a fraction of a second a step
+  function interval() { return SPEEDS[speed] < 10 ? 1000 : 500; }
 
   function pause() {
     clearInterval(timer);
@@ -149,7 +150,7 @@
     timer = setInterval(function () {
       // wait for the map rather than run ahead of it
       if (drawn !== clock) return;
-      var next = clamp(clock + (index.precision ? 1 : SPEEDS[speed] * interval() / 1000));
+      var next = clamp(clock + SPEEDS[speed] * interval() / 1000);
       if (next !== clock) setTime(next);
       if (next >= index.end - 1) pause();
     }, interval());
@@ -321,11 +322,14 @@
                        icon(button("", "Next radar scan", function () { jumpToScan(1); }), "next")];
     els.scanButtons.forEach(function (b) { b.setAttribute("aria-label", b.title); });
     els.speed = el("span", "sv-archive-speed", "SPEED");
-    var pick = el("select");
+    var pick = els.pick = el("select");
     pick.setAttribute("aria-label", "Playback speed");
     SPEEDS.forEach(function (s, i) { pick.add(new Option(s + "×", i)); });
     pick.value = speed;
-    pick.addEventListener("change", function () { speed = Number(pick.value); });
+    pick.addEventListener("change", function () {
+      speed = Number(pick.value);
+      if (timer) { pause(); play(); }        // the new speed's own interval
+    });
     els.speed.appendChild(pick);
     row.append.apply(row, els.steps);
     row.append(el("span", "sv-vline"), els.scanButtons[0], els.scanButtons[1], el("span", "sv-vline"),
@@ -335,7 +339,9 @@
     showPlaying();
   }
 
-  // one-second steps once the day has vehicle observations, and 1× playback
+  // one-second steps once the day has vehicle observations, starting at 1×. The
+  // desktop then plays at 1× only; the speed list stays here, so that a visitor
+  // can watch the storms move
   function setPrecision() {
     var text = ["-10", "-1", null, "+1", "+10"];
     var tips = ["Step back 10 seconds", "Step back 1 second (Left or A)", null,
@@ -345,7 +351,8 @@
       b.textContent = text[i];
       b.title = tips[i];
     });
-    els.speed.hidden = true;
+    speed = SPEEDS.indexOf(1);
+    els.pick.value = speed;
   }
 
   function skipStart() { step(index && index.precision ? -10 : -60); }
