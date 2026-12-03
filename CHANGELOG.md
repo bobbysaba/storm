@@ -5,6 +5,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [Unreleased]
+
+### Removed
+- `python main.py --demo` and the `demo/` containers that streamed the desktop app to a browser with Xpra. They were never deployed; the browser viewer (`web/`) replaces them, and its made-up team moved to `web/demo/`.
+
 ## [3.1.1] - 2026-12-03
 A read-only browser viewer with live radar, a fix for script that crafted broker text could run on the map, and hazard layer fixes.
 
