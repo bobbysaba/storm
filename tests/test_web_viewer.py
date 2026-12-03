@@ -348,6 +348,10 @@ def test_the_page_carries_the_desktops_version_icon_and_legend():
     assert cfg["legend"]["spc-mds"] == [list(e) for e in PRODUCT_LEGENDS["spc-mds"]]
 
 
+def test_phones_lay_the_page_out_at_their_own_width():
+    assert 'name="viewport" content="width=device-width' in server.page_head("http://x")
+
+
 def test_the_broker_state_reaches_browsers_without_the_reason():
     from core.events import Event
     class Client:
