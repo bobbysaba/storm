@@ -45,7 +45,8 @@
   var frames = [];          // the recent scans, oldest first: label, time, meta, token
   var shownAt = "";         // the scan this visitor stepped to; "" follows the newest
   var looping = false;
-  var speed = 1;            // index into SPEEDS
+  var satAt = "";           // with radar off: the satellite time stepped to, "" for newest
+  var speed = { radar: 1, satellite: 1 };      // index into SPEEDS
   var loopTimer = null;
   var fetched = {};         // textures asked for ahead of playing, by token
   var radarOn = true;       // this visitor's "show data"
@@ -93,8 +94,7 @@
     });
     broker = "";
     frames = [];
-    shownAt = "";
-    setLooping(false);
+    stopLoop();
     drawRadar();
     sat = {};
     night = {};
@@ -188,9 +188,11 @@
   }
 
   // --- vehicles following the loop, as the desktop's VEH ---------------------
-  // the loop time on screen, or null when live
+  // the loop's frame on screen, or null when live
   function pastFrame() {
-    return follow && radarOn && (looping || shownAt) ? current() : null;
+    if (!follow || atLive()) return null;
+    var list = driverFrames();
+    return list[driverIndex(list)] || null;
   }
 
   function placeVehicle(id) {
@@ -248,45 +250,102 @@
     });
   }
 
+  // --- the loop: radar drives it while its data is on, else satellite ---------
+  function driver() {
+    if (cfg.radarSite && radarOn) return "radar";
+    return satMode ? "satellite" : "";
+  }
+
+  function driverFrames() {
+    var d = driver();
+    return d === "radar" ? frames : d ? satFrames() : [];
+  }
+
+  // satellite goes by time, so a change of band or sector keeps the place
+  function satIndex(list) {
+    if (!satAt) return list.length - 1;
+    var found = 0;
+    list.forEach(function (f, i) { if (Date.parse(f.time) <= Date.parse(satAt)) found = i; });
+    return found;
+  }
+
+  function driverIndex(list) { return driver() === "radar" ? frameIndex() : satIndex(list); }
+
+  function atLive() { return !looping && !(driver() === "radar" ? shownAt : satAt); }
+
+  // draw frame i of the driving loop
   function showFrame(i) {
-    // the newest is live: it keeps following new scans
-    shownAt = i >= frames.length - 1 && !looping ? "" : frames[i].token;
+    var list = driverFrames();
+    // the newest is live: it keeps following new frames
+    var live = i >= list.length - 1 && !looping;
+    if (driver() === "radar") shownAt = live ? "" : list[i].token;
+    else satAt = live ? "" : list[i].time;
     drawRadar();
   }
 
+  function fetchLoop() {
+    if (driver() === "radar") fetchFrames();
+    else fetchSatellite(true);
+  }
+
   function advance() {
+    var list = driverFrames();
+    if (!list.length) return;
+    var next = (driverIndex(list) + 1) % list.length;
     // not until the last one is up, so a slow connection doesn't skip frames
-    if (!frames.length || window.stormRadarGLLoading()) return;
+    if (driver() === "radar") {
+      if (window.stormRadarGLLoading()) return;
+    } else {
+      var img = satFetched[list[next].token];
+      if (img && !img.complete) return;
+    }
     // nor ahead of CONUS tiles, waiting as long as the desktop does
     if (tilesSince && Date.now() - tilesSince < TILE_WAIT_MS) return;
-    shownAt = frames[(frameIndex() + 1) % frames.length].token;
+    if (driver() === "radar") shownAt = list[next].token;
+    else satAt = list[next].time;
     drawRadar();
   }
 
   function setLooping(on) {
-    looping = on;
+    var list = driverFrames();
+    looping = on && list.length > 1;
     clearInterval(loopTimer);
-    if (on) {
-      fetchFrames();
-      shownAt = current().token;
-      loopTimer = setInterval(advance, SPEEDS[speed][1]);
-    }
+    if (!looping) return;
+    var i = driverIndex(list);
+    fetchLoop();
+    if (driver() === "radar") shownAt = list[i].token;
+    else satAt = list[i].time;
+    loopTimer = setInterval(advance, SPEEDS[speed[driver()]][1][driver()]);
+  }
+
+  // back to live, whichever was driving
+  function stopLoop() {
+    setLooping(false);
+    shownAt = "";
+    satAt = "";
   }
 
   function togglePlay() {
-    setLooping(!looping);
-    if (!looping) shownAt = "";     // stopping returns to the newest, as the desktop does
+    if (driverFrames().length < 2) return;
+    var play = !looping;
+    setLooping(play);
+    if (!play) {
+      // as the desktop: radar returns to the newest, satellite stays where it is
+      if (driver() === "radar") shownAt = "";
+      else if (satIndex(driverFrames()) === driverFrames().length - 1) satAt = "";
+    }
     drawRadar();
   }
 
   function step(delta) {
-    fetchFrames();
-    showFrame(Math.max(0, Math.min(frames.length - 1, frameIndex() + delta)));
+    var list = driverFrames();
+    if (list.length < 2) return;
+    fetchLoop();
+    showFrame(Math.max(0, Math.min(list.length - 1, driverIndex(list) + delta)));
   }
 
   function goLive() {
-    setLooping(false);
-    shownAt = "";
+    stopLoop();
     drawRadar();
   }
 
@@ -383,11 +442,14 @@
 
   function imageUrl(token) { return cfg.base + "/satellite/frame.webp?t=" + token; }
 
-  // the images the loop will want, only once a visitor plays or steps
-  function fetchSatellite() {
+  // the images the loop will want, only once a visitor plays or steps: all of
+  // them when satellite drives, else the one each radar scan will show
+  function fetchSatellite(own) {
     var list = satFrames();
-    frames.forEach(function (radar) {
-      var f = frameAt(list, radar.time, TOLERANCE_S[satMode]);
+    var wanted = own ? list : frames.map(function (radar) {
+      return frameAt(list, radar.time, TOLERANCE_S[satMode]);
+    });
+    wanted.forEach(function (f) {
       // live CONUS is map tiles, which have no token to ask for
       if (!f || !f.token || satFetched[f.token]) return;
       var img = satFetched[f.token] = new Image();
@@ -398,7 +460,10 @@
 
   function drawSatellite() {
     var list = satFrames(), time = loopTime();
-    var frame = !list.length ? null : time ? frameAt(list, time, TOLERANCE_S[satMode]) : list[list.length - 1];
+    var own = driver() === "satellite" && !atLive();      // its own loop, not radar's
+    var frame = !list.length ? null
+      : time ? frameAt(list, time, TOLERANCE_S[satMode])
+      : list[own ? satIndex(list) : list.length - 1];
     if (!list.length) {
       // off, or nothing yet for this sector: don't leave another's image up
       if (satDrawn) { satDrawn = ""; call("stormSetSatelliteVisible", [false]); }
@@ -419,7 +484,7 @@
         if (satMode !== satModeDrawn) call("stormSetSatelliteMode", [satModeDrawn = satMode]);
         call("stormSetSatelliteVisible", [true]);
         if (frame.iso) {
-          if (time) tilesSince = Date.now();
+          if (time || own) tilesSince = Date.now();
           call("stormSetSatelliteTime", [frame.iso]);
         } else {
           var b = frame.bbox;
@@ -427,8 +492,9 @@
         }
       }
     }
-    if (time) fetchSatellite();
+    if (time || own) fetchSatellite(own);
     updateSatellite(frame, time);
+    updateTimeline();
   }
 
   function updateSatellite(frame, time) {
@@ -488,9 +554,10 @@
     els.sectors = {};
     SECTORS.forEach(function (s) {
       var b = els.sectors[s[0]] = button(s[1], function () {
+        if (driver() === "satellite") stopLoop();     // another sector starts live
         satMode = satMode === s[0] ? "" : s[0];      // click again to turn it off
         if (!satMode) { satDrawn = ""; call("stormSetSatelliteVisible", [false]); }
-        drawSatellite();
+        drawRadar();
       });
       if (s[0] !== "conus") {
         // hovering a MESO button outlines where its sector is
@@ -534,29 +601,63 @@
   }
 
   // --- time bar, bottom centre, as the desktop's (ui/widgets/loop_timeline.py) -
-  var SPEEDS = [["0.5\u00d7", 1000], ["1\u00d7", 500], ["2\u00d7", 250], ["3\u00d7", 167]];
+  // ms a frame, as the desktop's radar and satellite controls
+  var SPEEDS = [["0.5\u00d7", { radar: 1000, satellite: 1200 }], ["1\u00d7", { radar: 500, satellite: 600 }],
+                ["2\u00d7", { radar: 250, satellite: 300 }], ["3\u00d7", { radar: 167, satellite: 200 }]];
   var STRIP_PAD = 4;        // px kept clear at each end of the strip
 
-  // first and last scan times, in ms
-  function span() {
-    var lo = Date.parse(frames[0].time), hi = Date.parse(frames[frames.length - 1].time);
-    return hi > lo ? [lo, hi] : [lo - 60000, hi];
-  }
+  var stripSpan = null;     // first and last times on the strip, in ms
 
   function placeAt(node, time) {
-    var s = span();
+    var s = stripSpan;
     var frac = (Date.parse(time) - s[0]) / (s[1] - s[0]);
     node.style.left = "calc(" + STRIP_PAD + "px + (100% - " + 2 * STRIP_PAD + "px) * " + frac + ")";
   }
 
-  var ticked = "";          // the scans the ticks were last built from
+  var ticked = "";          // the frames the ticks were last built from
+
+  // a satellite frame with no radar scan close enough after it is never shown
+  // by the radar loop, so it is drawn hollow
+  function hollow(time, radar) {
+    var at = Date.parse(time), reach = TOLERANCE_S[satMode] * 1000;
+    return !!radar.length && !radar.some(function (r) {
+      var gap = Date.parse(r.time) - at;
+      return gap >= 0 && gap <= reach;
+    });
+  }
+
+  // radar scans above the line, satellite frames below, as the desktop's strip
+  function updateTicks() {
+    var radar = driver() === "radar" ? frames : [], satellite = satFrames();
+    var key = JSON.stringify([satMode, radar.map(function (f) { return f.time; }),
+                              satellite.map(function (f) { return f.time; })]);
+    if (key === ticked) return;
+    ticked = key;
+    els.ticks.textContent = "";
+    var times = radar.concat(satellite).map(function (f) { return Date.parse(f.time); });
+    if (!times.length) { stripSpan = null; return; }
+    var lo = Math.min.apply(null, times), hi = Math.max.apply(null, times);
+    stripSpan = hi > lo ? [lo, hi] : [lo - 60000, hi];
+    function add(cls, f) {
+      var tick = el("span", cls);
+      placeAt(tick, f.time);
+      els.ticks.appendChild(tick);
+    }
+    radar.forEach(function (f) { add("sv-tick", f); });
+    satellite.forEach(function (f) {
+      add(hollow(f.time, radar) ? "sv-sattick hollow" : "sv-sattick", f);
+    });
+  }
 
   function updateTimeline() {
     var bar = els.timeline;
     if (!bar) return;
-    bar.hidden = !radarOn;
+    var kind = driver();
+    bar.hidden = !kind;
     if (bar.hidden) return;
-    var frame = current(), live = !looping && !shownAt, several = frames.length > 1;
+    var list = driverFrames(), live = atLive(), several = list.length > 1;
+    var frame = list[driverIndex(list)] || null;
+    els.rate.value = speed[kind];
     [els.back, els.play, els.fwd].forEach(function (b) { b.disabled = !several; });
     var shows = looping ? "pause" : "play";
     if (els.play.dataset.icon !== shows) {
@@ -574,16 +675,7 @@
     els.time.textContent = text;
     els.time.classList.toggle("looping", !!frame && !live);
 
-    var now = frames.map(function (f) { return f.token; }).join();
-    if (now !== ticked) {
-      ticked = now;
-      els.ticks.textContent = "";
-      frames.forEach(function (f) {
-        var tick = el("span", "sv-tick");
-        placeAt(tick, f.time);
-        els.ticks.appendChild(tick);
-      });
-    }
+    updateTicks();
     els.cursor.hidden = !frame || live;
     if (!els.cursor.hidden && !scrubbing) placeAt(els.cursor, frame.time);
   }
@@ -604,13 +696,14 @@
   function release(e) {
     if (!scrubbing) return;
     scrubbing = false;
-    if (frames.length < 2) return updateTimeline();
-    var s = span(), at = s[0] + (s[1] - s[0]) * stripFraction(e), best = 0;
-    frames.forEach(function (f, i) {
-      if (Math.abs(Date.parse(f.time) - at) < Math.abs(Date.parse(frames[best].time) - at)) best = i;
+    var list = driverFrames();
+    if (list.length < 2) return updateTimeline();
+    var at = stripSpan[0] + (stripSpan[1] - stripSpan[0]) * stripFraction(e), best = 0;
+    list.forEach(function (f, i) {
+      if (Math.abs(Date.parse(f.time) - at) < Math.abs(Date.parse(list[best].time) - at)) best = i;
     });
     setLooping(false);
-    fetchFrames();
+    fetchLoop();
     showFrame(best);
   }
 
@@ -631,7 +724,7 @@
     if (!bar || !status) return;
     var side = status.getBoundingClientRect().right + 8;
     var room = window.innerWidth - 2 * side;
-    var narrowest = 420;
+    var narrowest = 450;      // leaves the strip the desktop's 120 px
     var beside = room >= narrowest;
     bar.style.width = Math.min(720, beside ? room : Math.min(narrowest, window.innerWidth - 16)) + "px";
     bar.style.bottom = beside ? "8px" : (window.innerHeight - status.getBoundingClientRect().top + 6) + "px";
@@ -647,16 +740,16 @@
       b.setAttribute("aria-label", label);
       return b;
     }
-    els.back = control("back", "Step back one frame", function () { step(-1); });
-    els.play = control("play", "Play / pause the loop", togglePlay);
-    els.fwd = control("fwd", "Step forward one frame", function () { step(1); });
+    els.back = control("back", "Step back one frame ([)", function () { step(-1); });
+    els.play = control("play", "Play / pause the loop (Space)", togglePlay);
+    els.fwd = control("fwd", "Step forward one frame (])", function () { step(1); });
 
     els.strip = el("div", "sv-strip");
     els.ticks = el("div");
     els.cursor = el("span", "sv-cursor");
     els.strip.append(el("span", "sv-track"), els.ticks, els.cursor);
     els.strip.addEventListener("pointerdown", function (e) {
-      if (e.button !== 0 || frames.length < 2) return;
+      if (e.button !== 0 || driverFrames().length < 2) return;
       scrubbing = true;
       els.strip.setPointerCapture(e.pointerId);
       drag(e);
@@ -669,19 +762,37 @@
     els.live = button("LIVE", goLive, "sv-live");
     els.live.title = "Back to the latest frame";
 
-    var rate = el("select", "sv-speed");
+    var rate = els.rate = el("select", "sv-speed");
     rate.title = "Playback speed";
     rate.setAttribute("aria-label", "Playback speed");
     SPEEDS.forEach(function (s, i) { rate.add(new Option(s[0], i)); });
-    rate.value = speed;
     rate.addEventListener("change", function () {
-      speed = Number(rate.value);
+      if (!driver()) return;
+      speed[driver()] = Number(rate.value);
       if (looping) setLooping(true);
     });
 
     bar.append(els.back, els.play, els.fwd, els.strip, els.time, els.live, rate);
     document.body.appendChild(bar);
     window.addEventListener("resize", placeTimeline);
+  }
+
+  // the desktop's time bar keys: Space plays or pauses, [ and ] step
+  function bindKeys() {
+    var tabbed = false;     // focus got where it is by Tab, so Space belongs to it
+    document.addEventListener("pointerdown", function () { tabbed = false; }, true);
+    document.addEventListener("keydown", function (e) {
+      if (e.key === "Tab") { tabbed = true; return; }
+      var space = e.key === " ";
+      if (!space && e.key !== "[" && e.key !== "]") return;
+      if ((e.ctrlKey || e.metaKey || e.altKey) && !e.getModifierState("AltGraph")) return;
+      if (!driver() || (els.item && els.item.open)) return;
+      if (e.target.matches("textarea, input:not([type=checkbox]):not([type=range])")) return;
+      if (space && tabbed && e.target !== document.body) return;
+      e.preventDefault();
+      if (!space) step(e.key === "[" ? -1 : 1);
+      else if (!e.repeat) togglePlay();
+    }, true);
   }
 
   function ageText(minutes) {
@@ -709,8 +820,8 @@
     box.type = "checkbox";
     box.checked = radarOn;
     box.addEventListener("change", function () {
+      stopLoop();                 // the loop changes hands, starting live
       radarOn = box.checked;
-      if (!radarOn) { setLooping(false); shownAt = ""; }
       drawRadar();
     });
     show.append(box, document.createTextNode("show data"));
@@ -1228,8 +1339,9 @@
     buildToolbar();
     buildStatus();
     drawSatellite();       // once the drawer and the pill it writes to exist
-    if (cfg.radarSite) {
+    if (cfg.radarSite || cfg.satellite) {
       buildTimeline();
+      bindKeys();
       buildSettings();
       updateRadar();
       placeTimeline();

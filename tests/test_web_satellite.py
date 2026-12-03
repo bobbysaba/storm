@@ -98,7 +98,8 @@ def test_a_new_browser_is_told_each_sectors_loop_and_can_fetch_it():
     frames = got["meso1", "vis"]["frames"]
     assert [f["time"][14:16] for f in frames] == ["01", "02", "03"]
     assert board.image(frames[0]["token"]) == b"img1" and frames[0]["bbox"] == BBOX
-    assert got["conus", "vis"]["frames"] == [{"time": T0.isoformat(), "iso": "2026-05-06T18:00:00.000Z"}]
+    assert got["conus", "vis"]["frames"] == [{"time": T0.isoformat(), "iso": "2026-05-06T18:00:00.000Z",
+                                           "vehicles": {}}]
 
 
 def test_old_images_are_dropped():
@@ -215,3 +216,19 @@ def test_an_idle_spell_never_leaves_old_images_current():
     frames = _messages(hub)["meso1", "vis"]["frames"]
     assert [f["time"] for f in frames] == [later.isoformat()]
     assert not board.has("meso1", "vis", T0)
+
+
+def test_frames_say_where_vehicles_were_for_a_satellite_loop():
+    hub = Hub()
+    board = satellite.SatelliteBoard(hub, positions_at=lambda when: {"V1": [when.minute, -99.0]})
+    board.on_frame("meso1", "vis", datetime(2026, 5, 17, 22, 3, tzinfo=timezone.utc), b"x", [-100, 35, -90, 45])
+    board.on_conus([(datetime(2026, 5, 17, 22, 5, tzinfo=timezone.utc), {"token": "c"})])
+    client = hub.connect()
+    sent = {}
+    while not client.messages.empty():
+        found = json.loads(client.messages.get_nowait()).get("satellite")
+        if found:
+            sent[found["sector"]] = found["frames"]
+    assert sent["meso1"][0]["vehicles"] == {"V1": [3, -99.0]}
+    assert sent["conus"][0]["vehicles"] == {"V1": [5, -99.0]}
+    assert sent["conus"][0]["token"] == "c"

@@ -23,8 +23,9 @@ by default `http://HOST:PORT`), so a tunnel on another port loads a blank map.
 Every visitor sees the same radar, KTLX unless you pass `--radar-site` (`""`
 for none). The time bar plays the last scans (up to six, within 35 minutes);
 a browser downloads the older ones when its visitor first plays or steps.
-With VEH on (under the gear, off by default) vehicles are drawn where they were
-at the loop time.
+Space plays or pauses, `[` and `]` step. With radar off the same bar loops
+satellite. With VEH on (under the gear, off by default) vehicles are drawn where
+they were at the loop time.
 
 Behind a proxy that adds a path, say where browsers reach it:
 `python -m web --public-url https://example.org/demo/storm`. Requests may come
@@ -65,7 +66,7 @@ to browsers as WebP images named by scan time (`web/satellite.py`). Satellite is
 fetched only while a page is open, and for 5 minutes after the last one closes;
 the next visitor gets each stream's newest image first, then the loop behind it.
 Satellite follows the
-radar loop; without radar it shows the latest image and can't be looped yet. The
+radar loop; with radar off the time bar loops satellite itself. The
 desktop's live MESO still comes from IEM. `--no-satellite` turns it all off.
 
 ## Looking like the desktop
@@ -91,8 +92,7 @@ public archives; its docstring has the command, and
 
 ## What isn't here yet
 
-Velocity and the other radar products, choosing a radar site, looping satellite without radar,
-surface observations, scan sectors, placing or editing shared items, the shared-items
-fetch for brokers without retained wildcard messages,
-station plots and timeseries, the layers pill and settings, the time bar's keyboard shortcuts and ARCHIVE.
+Velocity and the other radar products, choosing a radar site, surface observations,
+scan sectors, placing or editing shared items, the shared-items fetch for brokers
+without retained wildcard messages, station plots and timeseries, the layers pill and settings, and ARCHIVE.
 MONITOR first; the order is in the pull request that added this.

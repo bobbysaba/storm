@@ -109,7 +109,7 @@ def main() -> None:
     threading.Thread(target=tick, daemon=True).start()
 
     radar, radar_feed = start_radar(radar_site, hub, board.positions_at) if radar_site else (None, None)
-    satellite, satellite_feed = (None, None) if args.no_satellite else start_satellite(hub)
+    satellite, satellite_feed = (None, None) if args.no_satellite else start_satellite(hub, board.positions_at)
     server = make_server(hub, args.host, args.port, public_url, radar, radar_site, satellite, texts)
     try:
         serve(server, args, public_url)

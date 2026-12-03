@@ -111,7 +111,8 @@ class Replay:
         self._vehicles = VehicleBoard(self.hub, icon_for=self._icon_for)
         self._items = ItemBoard(self.hub, 8)
         self._radar = RadarBoard(self.hub, self._vehicles.positions_at)
-        self._satellite = SatelliteBoard(self.hub, clock=lambda: utc(self._now))
+        self._satellite = SatelliteBoard(self.hub, clock=lambda: utc(self._now),
+                                         positions_at=self._vehicles.positions_at)
         self.texts.clear()
         self._due_vehicles = _Cursor(day.vehicles)
         self._due_items = _Cursor(day.items)
@@ -161,11 +162,8 @@ class Replay:
                 self._satellite.on_frame(frame["sector"], frame["band"], utc(frame["t"]),
                                          self._file(frame["token"]), frame["bbox"])
         if conus:
-            self.hub.status("satellite", {
-                "sector": "conus", "band": "vis",
-                "frames": [{"time": utc(f["t"]).isoformat(), "token": f["token"], "bbox": f["bbox"]}
-                           for f in self._conus],
-            }, key="satellite:conus")
+            self._satellite.on_conus([(utc(f["t"]), {"token": f["token"], "bbox": f["bbox"]})
+                                      for f in self._conus])
 
     def _add_radar(self, scan: dict) -> None:
         folder = self.day.folder / "radar"

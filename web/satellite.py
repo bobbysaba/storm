@@ -44,8 +44,11 @@ class _Frame:
 
 
 class SatelliteBoard:
-    def __init__(self, hub: Hub, clock=lambda: datetime.now(timezone.utc)):
+    def __init__(self, hub: Hub, clock=lambda: datetime.now(timezone.utc), positions_at=lambda when: {}):
+        """``positions_at`` says where the team's vehicles were at a frame's time,
+        for when satellite drives the loop and VEH is on."""
         self._hub = hub
+        self._positions_at = positions_at
         self._clock = clock
         self._lock = threading.Lock()
         self._frames: dict[tuple[str, str], list[_Frame]] = {}
@@ -75,15 +78,21 @@ class SatelliteBoard:
         night = sun_elevation((south + north) / 2, (west + east) / 2, self._clock()) < NIGHT_BELOW_DEG
         self._hub.status("satellite", {
             "sector": sector, "band": band, "night": night,
-            "frames": [{"time": f.timestamp.isoformat(), "token": f.token, "bbox": f.bbox} for f in kept],
+            "frames": [{"time": f.timestamp.isoformat(), "token": f.token, "bbox": f.bbox,
+                        "vehicles": self._positions_at(f.timestamp)} for f in kept],
         }, key=f"satellite:{sector}:{band}")
         log.debug("satellite: %s %s %s", sector, band, when.strftime("%H:%M:%SZ"))
 
     def on_conus_times(self, times: list[datetime]) -> None:
+        # "iso" is the TIME the map page asks nowCOAST for
+        self.on_conus([(t, {"iso": t.strftime("%Y-%m-%dT%H:%M:%S.000Z")}) for t in times])
+
+    def on_conus(self, frames: list[tuple[datetime, dict]]) -> None:
+        """The CONUS loop, oldest first: each frame's time, and what draws it."""
         self._hub.status("satellite", {
             "sector": "conus", "band": "vis",
-            # "iso" is the TIME the map page asks nowCOAST for
-            "frames": [{"time": t.isoformat(), "iso": t.strftime("%Y-%m-%dT%H:%M:%S.000Z")} for t in times],
+            "frames": [{"time": t.isoformat(), **draws, "vehicles": self._positions_at(t)}
+                       for t, draws in frames],
         }, key="satellite:conus")
 
     def on_idle(self, kind: str) -> None:
@@ -104,8 +113,8 @@ class SatelliteBoard:
             return self._images.get(token) or self._retired.get(token)
 
 
-def start_satellite(hub: Hub) -> tuple[SatelliteBoard, SatelliteFeed]:
-    board = SatelliteBoard(hub)
+def start_satellite(hub: Hub, positions_at=lambda when: {}) -> tuple[SatelliteBoard, SatelliteFeed]:
+    board = SatelliteBoard(hub, positions_at=positions_at)
     feed = SatelliteFeed(watched=lambda: hub.client_count > 0, held=board.has)
     feed.new_frame.connect(board.on_frame)
     feed.conus_times.connect(board.on_conus_times)
