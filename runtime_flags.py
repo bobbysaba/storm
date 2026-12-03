@@ -27,7 +27,6 @@ class RuntimeFlags:
     gpu_radar: bool = False         # live radar drawn with WebGL (opt-in)
     gpu_archive_radar: bool = True  # archive radar drawn with WebGL
     webengine_flags: str = ""
-    demo: bool = False          # the hosted demo (demo/README.md)
 
 # global flags
 FLAGS = RuntimeFlags()

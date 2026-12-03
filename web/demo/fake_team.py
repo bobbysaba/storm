@@ -1,9 +1,9 @@
-"""The live demo's made-up team (demo/entrypoint.sh live): vehicles driving
+"""The demo's made-up team (web/run_demo.sh): vehicles driving
 loops on section-line roads around DEMO_CENTER, publishing one-second
 observations, plus a few shared annotations, a dryline and a storm cone,
-all on the session's own broker in STORM's wire format.
+all on a local broker of its own in STORM's wire format.
 
-    DEMO_CENTER="35.22,-97.44" python demo/fake_team.py
+    DEMO_CENTER="35.22,-97.44" python web/demo/fake_team.py
 
 Only the team is made up; the weather layers STORM shows are the real ones.
 """
@@ -18,7 +18,7 @@ from pathlib import Path
 
 import paho.mqtt.client as mqtt
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from core.annotation import Annotation  # noqa: E402
 from core.drawing import DrawingAnnotation  # noqa: E402
 from core.storm_cone import StormCone  # noqa: E402
