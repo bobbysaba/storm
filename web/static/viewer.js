@@ -1000,7 +1000,6 @@
     setSpcMode(mode);
     updateLegend();
     updateVehicles();
-    drawSatellite();
   }
 
   // --- a shared item's details, as the desktop's dialog, read only -------------
@@ -1132,6 +1131,7 @@
     started = true;
     buildToolbar();
     buildStatus();
+    drawSatellite();       // once the drawer and the pill it writes to exist
     if (cfg.radarSite) {
       buildTimeline();
       buildSettings();
