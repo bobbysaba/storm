@@ -570,3 +570,16 @@ def test_a_click_is_told_what_the_desktops_dialog_shows():
     board.remove("annotation", a.id)
     assert "annotation" not in _info(_drain(hub.connect()))
 
+
+
+def test_the_page_carries_what_it_says_about_itself(tmp_path):
+    demo = server.load_about(server.ROOT / "web" / "demo" / "about-20260517.json")
+    assert json.dumps(demo["title"]) in server.page_head("http://x", about=demo)
+    assert '"about": null' in server.page_head("http://x")
+
+    bad = tmp_path / "about.json"
+    for text in ('{"title": "t"}', '{"title": "t", "intro": "i", "sections": [["h"]]}',
+                 '{"title": "t", "intro": 1, "sections": []}', "[]"):
+        bad.write_text(text, encoding="utf-8")
+        with pytest.raises(ValueError):
+            server.load_about(bad)

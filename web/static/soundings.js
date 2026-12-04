@@ -5,7 +5,7 @@
 // header, the launch slider and the cursor line are the browser's.
 (function () {
   var cfg = window.STORM_WEB;
-  var PROMPT = "observed sounding — click a station";
+  var PROMPT = "observed sounding — click a station  ·  Esc to exit";   // as the desktop's
 
   var hand = null;              // the viewer's: prompt(text)
   var data = null;              // {map: GeoJSON text, stations: {id: [launch]}}

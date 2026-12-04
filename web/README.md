@@ -113,6 +113,11 @@ runs it faster. `web/replay/build.py` makes `DIR` from a case package and the
 public archives; its docstring has the command, and
 `web/demo/storm.replay.toml` the settings for 17 May 2026.
 
+`--about FILE` says what a visitor is looking at: a title, an introduction and
+headed paragraphs, as JSON (`web/demo/about-20260517.json` for the demo's day).
+It opens on a first visit and again from ABOUT, top left. Whatever the flag, the
+page says "Loading map" until the map is built.
+
 ## ARCHIVE
 
 A replay also serves ARCHIVE (`?mode=archive`, or the switch at the top left):

@@ -708,7 +708,8 @@ body:has(#sv-gear) .maplibregl-ctrl-top-right { margin-right: 40px; }
   #sv-toolbar .sv-tool svg { display: none; }
   /* six buttons */
   #sv-toolbar .sv-tool { padding: 3px 2px; letter-spacing: 0; font-size: 10px; }
-  #sv-toolbar .sv-group { margin: 4px -1px; }
+  /* they wrap to two rows, where a divider would end up at a row's end */
+  #sv-toolbar .sv-group { display: none; }
 }
 
 /* MONITOR | ARCHIVE, top left, where the server can do both */
@@ -725,7 +726,7 @@ body:has(#sv-gear) .maplibregl-ctrl-top-right { margin-right: 40px; }
   gap: 2px;
   padding: 3px;
 }
-#sv-modes a {
+#sv-modes a, #sv-modes button {
   display: flex;
   align-items: center;
   height: 24px;
@@ -737,13 +738,13 @@ body:has(#sv-gear) .maplibregl-ctrl-top-right { margin-right: 40px; }
   text-decoration: none;
   color: $text_muted;
 }
-#sv-modes a:hover { background: $bg_hover; color: $text_bright; }
+#sv-modes button { background: none; border: 0; font-family: inherit; cursor: pointer; }
+#sv-modes a:hover, #sv-modes button:hover { background: $bg_hover; color: $text_bright; }
 #sv-modes a.on { background: $info@0.18; color: $info; }
 #sv-modes a.archive.on { background: $mode_archive@0.18; color: $mode_archive; }
-#sv-modes a:focus-visible { outline: 2px solid $accent; outline-offset: 1px; }
-@media (max-width: 1000px) {
-  body:has(#sv-modes) #sv-top { top: 48px; }
-}
+#sv-modes a:focus-visible, #sv-modes button:focus-visible { outline: 2px solid $accent; outline-offset: 1px; }
+/* the toolbar would run into the modes or the attribution (placeToolbar) */
+body.sv-stack #sv-top { top: 48px; }
 /* a phone's first row is the map's attribution and the gear */
 @media (max-width: 600px) {
   #sv-modes { top: 46px; }
@@ -1083,3 +1084,54 @@ body #storm-legend { bottom: calc(10px + var(--sv-lift, 0px)); }
 .sv-scan-row button:disabled { opacity: 0.4; cursor: default; }
 .sv-scan-tools { display: flex; gap: 4px; margin-left: auto; }
 .sv-scan-read { font-family: ui-monospace, "DejaVu Sans Mono", monospace; }
+
+/* before the map is built (static/shim.js) */
+#sv-loading {
+  position: fixed;
+  top: 50%;
+  left: 16px;
+  right: 16px;
+  transform: translateY(-50%);
+  z-index: 10;
+  text-align: center;
+  font-family: "Segoe UI", "Helvetica Neue", sans-serif;
+  font-size: 13px;
+  color: $text_secondary;
+  pointer-events: none;
+}
+
+/* what a visitor is looking at, as the desktop's dialogs */
+#sv-about {
+  margin: auto;
+  box-sizing: border-box;
+  width: 440px;
+  max-width: calc(100vw - 24px);
+  max-height: calc(100vh - 24px);
+  max-height: calc(100dvh - 24px);
+  overflow: auto;
+  padding: 20px 22px;
+  background: $bg_base;
+  border: 1px solid $border;
+  border-radius: 12px;
+  font-family: "Segoe UI", "Helvetica Neue", sans-serif;
+  font-size: 13px;
+  line-height: 1.5;
+  color: $text_secondary;
+}
+#sv-about::backdrop { background: rgba(0, 0, 0, 0.45); }
+#sv-about h2 { margin: 0 0 8px; font-size: 16px; line-height: 1.3; color: $text; }
+#sv-about h3 { margin: 14px 0 2px; font-size: 13px; color: $text; }
+#sv-about p { margin: 0; }
+#sv-about button {
+  display: block;
+  margin: 18px 0 0 auto;
+  padding: 6px 14px;
+  background: $accent;
+  border: 1px solid $accent;
+  border-radius: 6px;
+  color: $bg_base;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+#sv-about button:focus-visible { outline: 2px solid $text; outline-offset: 2px; }

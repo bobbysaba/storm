@@ -438,7 +438,8 @@
       else text = "ASOS: no reports yet";
     }
     els.surfaceStatus.textContent = text;
-    els.surfaceLegend.hidden = !asos;
+    // ARCHIVE's age key is there from the start, as the desktop's
+    els.surfaceLegend.hidden = !asos && !ARCHIVE;
   }
 
   function buildSurface() {
@@ -1279,7 +1280,7 @@
     mapElement().classList.toggle("measuring", on);
     if (on) {
       call("stormMeasureActivate", [true]);
-      prompt("measure — click first point  —  Esc to exit");
+      prompt("measure — click first point  ·  Esc to exit");
     } else {
       call("stormMeasureClear", []);
       prompt("");
@@ -1290,11 +1291,11 @@
     if (!measuring || measured >= 2) return;
     call("stormMeasureClick", [lat, lon]);
     measured++;
-    if (measured === 1) prompt("measure — click second point  —  Esc to exit");
+    if (measured === 1) prompt("measure — click second point  ·  Esc to exit");
     else {
       // the line stays until MEASURE is turned off; clicks work as usual again
       mapElement().classList.remove("measuring");
-      prompt("measure complete  —  Esc to exit");
+      prompt("measure complete  ·  Esc to exit");
     }
   }
 
@@ -1442,6 +1443,7 @@
     document.addEventListener("keydown", function (e) {
       if (e.key === "Tab") { tabbed = true; return; }
       // an open dialog or the timeseries window has the keyboard
+      if (els.about && els.about.open) return;
       var series = document.getElementById("sv-series");
       if ((els.item && els.item.open) || (series && !series.hidden)) return;
       if (window.StormWinds.isOpen() || window.StormSoundings.isOpen() || window.StormLidar.isOpen()) {
@@ -1722,8 +1724,9 @@
     var box = el("nav", "sv-pill");
     box.id = "sv-modes";
     box.setAttribute("aria-label", "Mode");
-    [["MONITOR", false, "The day playing as if it were live"],
-     ["ARCHIVE", true, "The same day on your own clock"]].forEach(function (m) {
+    var modes = cfg.archive ? [["MONITOR", false, "The day playing as if it were live"],
+                               ["ARCHIVE", true, "The same day on your own clock"]] : [];
+    modes.forEach(function (m) {
       var link = el("a", m[1] ? "archive" : "", m[0]);
       link.href = m[1] ? "?mode=archive" : location.pathname;
       link.title = m[2];
@@ -1733,7 +1736,43 @@
       }
       box.appendChild(link);
     });
+    if (cfg.about) {
+      var about = button("ABOUT", function () { els.about.showModal(); });
+      about.title = "What you are looking at";
+      box.appendChild(about);
+    }
     document.body.appendChild(box);
+  }
+
+  // a row lower when the centred toolbar would cover the modes, top left, or
+  // the map's attribution, top right
+  function placeToolbar() {
+    var bar = document.getElementById("sv-toolbar"), modes = document.getElementById("sv-modes");
+    var attribution = document.querySelector(".maplibregl-ctrl-top-right .maplibregl-ctrl-attrib");
+    var left = (window.innerWidth - bar.offsetWidth) / 2, right = left + bar.offsetWidth;
+    document.body.classList.toggle("sv-stack",
+      !!(modes && left < modes.offsetLeft + modes.offsetWidth + 6) ||
+      !!(attribution && attribution.offsetWidth && right > attribution.getBoundingClientRect().left - 6));
+  }
+
+  // what a visitor is looking at (--about): open on a first visit, then on ABOUT
+  function buildAbout() {
+    var box = els.about = el("dialog"), seen = "";
+    box.id = "sv-about";
+    box.setAttribute("aria-labelledby", "sv-about-title");
+    var title = el("h2", "", cfg.about.title);
+    title.id = "sv-about-title";
+    box.append(title, el("p", "", cfg.about.intro));
+    cfg.about.sections.forEach(function (s) { box.append(el("h3", "", s[0]), el("p", "", s[1])); });
+    var close = button("Show the map", function () { box.close(); });
+    close.autofocus = true;
+    box.appendChild(close);
+    box.addEventListener("close", function () {
+      try { localStorage.setItem("storm.about", cfg.about.title); } catch (e) { /* private mode */ }
+    });
+    document.body.appendChild(box);
+    try { seen = localStorage.getItem("storm.about"); } catch (e) { /* shown again, then */ }
+    if (seen !== cfg.about.title) box.showModal();
   }
 
   function toolButton(icon, label, tip, onClick) {
@@ -2105,7 +2144,13 @@
     if (started) return;
     started = true;
     buildToolbar();
-    if (cfg.archive) buildModes();
+    if (cfg.archive || cfg.about) buildModes();
+    var toolbar = new ResizeObserver(function () { requestAnimationFrame(placeToolbar); });
+    toolbar.observe(document.getElementById("sv-toolbar"));
+    var credit = document.querySelector(".maplibregl-ctrl-top-right");
+    if (credit) toolbar.observe(credit);
+    window.addEventListener("resize", placeToolbar);
+    map.on("idle", placeToolbar);     // the attribution is empty until the base map is in
     if (ARCHIVE) buildArchiveStatus();
     else buildStatus();
     drawSatellite();       // once the drawer and the pill it writes to exist
@@ -2133,6 +2178,7 @@
     buildHazardText();
     buildKeys();
     bindKeys();
+    if (cfg.about) buildAbout();
     if (ARCHIVE) {
       window.StormSoundings.start({ prompt: prompt });
       window.StormLidar.start();

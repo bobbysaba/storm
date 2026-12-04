@@ -54,9 +54,24 @@ def page_layers() -> dict:
 _FONT_PX = re.compile(r"(?<![\w-])(font(?:-size)?:\s*(?:\d{3}\s+)?)(\d+(?:\.\d+)?)px")
 
 
+def load_about(path: Path) -> dict:
+    """What the page says about itself (--about): {"title", "intro",
+    "sections": [[heading, text], ...]}, all plain text."""
+    about = json.loads(path.read_text(encoding="utf-8"))
+    try:
+        texts = [about["title"], about["intro"]]
+        texts += [t for heading, text in about["sections"] for t in (heading, text)]
+    except (KeyError, TypeError, ValueError):
+        raise ValueError(f"{path}: needs title, intro and sections of [heading, text]") from None
+    if not all(isinstance(t, str) for t in texts):
+        raise ValueError(f"{path}: title, intro, headings and texts must be strings")
+    return about
+
+
 def page_head(base: str, radar_site: str = "", satellite: bool = False, replay: bool = False,
               surface: bool = False, archive: bool = False, level2: bool = False,
-              winds: bool = False, soundings: bool = False, lidar: bool = False) -> str:
+              winds: bool = False, soundings: bool = False, lidar: bool = False,
+              about: dict | None = None) -> str:
     """The tags that connect the map page to this server (in place of Qt's)."""
     # the version, icons and legend are the desktop's own
     cfg = json.dumps({"base": base, "version": config.VERSION, "radarSite": radar_site,
@@ -72,6 +87,7 @@ def page_head(base: str, radar_site: str = "", satellite: bool = False, replay: 
                       "ageColors": [P.OK, P.WARN, P.ERROR],
                       "satellite": satellite,
                       "replay": replay,
+                      "about": about,
                       # this server can also play the day on the visitor's clock
                       "archive": archive,
                       # and there has the Level 2 volumes, with tilts
@@ -104,9 +120,10 @@ def page_head(base: str, radar_site: str = "", satellite: bool = False, replay: 
 
 def build_page(base: str, radar_site: str = "", satellite: bool = False, replay: bool = False,
                surface: bool = False, archive: bool = False, level2: bool = False,
-               winds: bool = False, soundings: bool = False, lidar: bool = False) -> bytes:
+               winds: bool = False, soundings: bool = False, lidar: bool = False,
+               about: dict | None = None) -> bytes:
     from ui.map import html
-    head = page_head(base, radar_site, satellite, replay, surface, archive, level2, winds, soundings, lidar)
+    head = page_head(base, radar_site, satellite, replay, surface, archive, level2, winds, soundings, lidar, about)
     return html.build_map_html(base=base, head=head,
                                online_basemap=True).encode("utf-8")
 
@@ -131,7 +148,8 @@ def _file_under(folder: Path, relative: str) -> Path | None:
 def make_server(hub: Hub, host: str, port: int, public_url: str,
                 radar=None, radar_site: str = "", satellite=None, texts=None,
                 replay: bool = False, plots=None, history=None,
-                station_plot=None, archive=None) -> ThreadingHTTPServer:
+                station_plot=None, archive=None,
+                about: dict | None = None) -> ThreadingHTTPServer:
     """``public_url`` is where browsers reach this server, with any path a proxy
     adds ("https://example.org/demo/storm"). Requests may come with that path
     or without it."""
@@ -140,7 +158,7 @@ def make_server(hub: Hub, host: str, port: int, public_url: str,
     page = build_page(base, radar_site if radar else "", satellite is not None, replay,
                       station_plot is not None, archive is not None,
                       bool(archive and archive.day.level2), bool(archive and archive.day.winds),
-                      bool(archive and archive.day.soundings), bool(archive and archive.day.lidar))
+                      bool(archive and archive.day.soundings), bool(archive and archive.day.lidar), about)
 
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"

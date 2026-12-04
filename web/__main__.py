@@ -23,7 +23,7 @@ from web.relay import ItemBoard, VehicleBoard, relay_broker, relay_hazards
 from web.replay.archive import Archive
 from web.replay.play import Day, Replay
 from web.satellite import start_satellite
-from web.server import make_server
+from web.server import load_about, make_server
 
 log = logging.getLogger("web")
 TICK_S = 5
@@ -36,7 +36,7 @@ def serve(server, args, public_url: str) -> None:
     server.serve_forever()
 
 
-def play_replay(args, public_url: str) -> None:
+def play_replay(args, public_url: str, about: dict | None) -> None:
     """The prepared day in place of the broker and every feed."""
     hub = Hub(max_clients=args.max_clients)
     replay = Replay(Day(args.replay), hub, icon_for=settings.SETTINGS.archive.vehicle_icon,
@@ -49,7 +49,7 @@ def play_replay(args, public_url: str) -> None:
                          satellite, replay.texts, replay=True,
                          plots=replay.day.plots, history=replay.history,
                          station_plot=replay.station_plot if replay.day.surface and replay.day.plots else None,
-                         archive=archive)
+                         archive=archive, about=about)
     try:
         serve(server, args, public_url)
     finally:
@@ -70,6 +70,9 @@ def main() -> None:
     ap.add_argument("--replay", type=Path, metavar="DIR",
                     help="play a day prepared by web.replay.build instead of live data")
     ap.add_argument("--replay-speed", type=float, default=1.0, help="replay seconds per second")
+    ap.add_argument("--about", type=Path, metavar="FILE",
+                    help="JSON saying what a visitor is looking at, shown on a first visit "
+                    "and under ABOUT (web/demo/about-20260517.json)")
     args = ap.parse_args()
     radar_site = normalize_site(args.radar_site)
     if args.radar_site and not radar_site:
@@ -79,10 +82,14 @@ def main() -> None:
         ap.error("--public-url is needed when listening on all interfaces: "
                  "the page links to its assets at the address browsers use")
     public_url = args.public_url or f"http://{args.host}:{args.port}"
+    try:
+        about = load_about(args.about) if args.about else None
+    except (OSError, ValueError) as error:
+        ap.error(f"--about: {error}")
     if args.replay:
         if args.replay_speed <= 0:
             ap.error("--replay-speed must be above 0")
-        play_replay(args, public_url)
+        play_replay(args, public_url, about)
         return
 
     hub = Hub(max_clients=args.max_clients)
@@ -120,7 +127,7 @@ def main() -> None:
     radar, radar_feed = start_radar(radar_site, hub, board.positions_at) if radar_site else (None, None)
     satellite, satellite_feed = (None, None) if args.no_satellite else start_satellite(hub, board.positions_at)
     server = make_server(hub, args.host, args.port, public_url, radar, radar_site, satellite, texts,
-                         plots=plots, history=board.history)
+                         plots=plots, history=board.history, about=about)
     try:
         serve(server, args, public_url)
     finally:

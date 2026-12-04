@@ -75,6 +75,34 @@
     if (window.StormViewer) window.StormViewer.radarFailed();
   };
 
+  // the map is empty until its tiles are in, so say what is happening
+  document.addEventListener("DOMContentLoaded", function () {
+    var note = document.createElement("div"), slow = 0;
+    note.id = "sv-loading";
+    note.setAttribute("role", "status");
+    function show(text) {
+      note.textContent = text;
+      document.body.appendChild(note);
+    }
+    var canvas = document.createElement("canvas");
+    if (!canvas.getContext("webgl2") && !canvas.getContext("webgl")) {
+      show("The map can't be drawn: this browser has WebGL turned off or unavailable.");
+      return;
+    }
+    // "map" is the page's own (ui/map/map_template.html)
+    if (map.loaded()) return;
+    function drawn() {
+      clearTimeout(slow);
+      note.remove();
+    }
+    show("Loading map");
+    slow = setTimeout(function () {
+      show("The map is taking a long time to load. Reloading the page may help.");
+    }, 30000);
+    map.once("load", drawn);
+    map.once("idle", drawn);
+  });
+
   // the page is ready: every storm* function is defined and the map is built
   bridge.on_map_loaded = function () {
     window._stormMapReady = true;
