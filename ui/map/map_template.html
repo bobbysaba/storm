@@ -4285,11 +4285,12 @@
     };
 
     // One lidar sweep (ui/map/lidar_overlay.py), served by the scheme
-    // handler; kept just under the road layers, above the radar.
+    // handler; kept just under the road layers, above the radar, until the
+    // layers pill's order is applied.
     window.stormSetLidarImage = function(url, west, south, east, north) {
       var coords = [[west, north], [east, north], [east, south], [west, south]];
       try {
-        var src = map.getSource('lidar-image');
+        var src = map.getSource('lidar-image'), added = !src;
         if (src) {
           src.updateImage({url: url, coordinates: coords});
         } else {
@@ -4297,7 +4298,9 @@
           map.addLayer({id: 'lidar-image', type: 'raster', source: 'lidar-image',
                         paint: {'raster-opacity': 0.9, 'raster-fade-duration': 0}});
         }
-        try { map.moveLayer('lidar-image', 'road-unpaved'); } catch(_) {}
+        if (added || !window._stormLayersOrdered) {
+          try { map.moveLayer('lidar-image', 'road-unpaved'); } catch(_) {}
+        }
         map.setLayoutProperty('lidar-image', 'visibility', 'visible');
       } catch(e) { console.error('[STORM] lidar image error:', e.message || e); }
     };

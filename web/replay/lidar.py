@@ -101,7 +101,7 @@ def build_lidar(out: Path, site: str, tracks: dict, start: datetime, end: dateti
             name = source.name or instrument
             marker = source.marker or instrument
             for stop in stops:
-                title = f"{name} · {stop.place or f'stop {stop.number} of {len(stops)}'}"
+                title = f"{name} · {stop.place or stop.deployment}"
                 position = f"{title} ({stop.lat:.3f}, {stop.lon:.3f})"
                 distance = (f", {haversine_km(stop.lat, stop.lon, *radar):.0f} km from {site}"
                             if radar else "")
@@ -122,7 +122,7 @@ def build_lidar(out: Path, site: str, tracks: dict, start: datetime, end: dateti
                                    or s.source.provenance.get("north_referenced") is False), None)
                 locations.append({
                     "key": stop.key, "lat": stop.lat, "lon": stop.lon,
-                    "label": f"{marker} {stop.number}" if source.mobile else marker,
+                    "label": stop.deployment if source.mobile else marker,
                     "title": title, "short": position,
                     "hover": f"{title}\n{scanned}\n{heading}",
                     "details": f"{position}{distance}\n{scanned}\n{heading}\nClick to center the map on it",

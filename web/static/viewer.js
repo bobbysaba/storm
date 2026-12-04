@@ -1327,6 +1327,7 @@
     window.StormLayers.setActive({
       satellite: !!satDrawn,
       radar: !!(radarOn && current()),
+      lidar: !!(window.StormLidar && window.StormLidar.onMap()),
       cwa: !!on.cwa,
       spc_outlook: mode === "outlook",
       spc_tor: mode === "tor",
@@ -2151,6 +2152,7 @@
 
   window.StormViewer = { start: start, pointer: pointer,
                          lidar: function (key) { window.StormLidar.pick(key); },
+                         layers: updateLayers,
                          // a click that also hit a hazard or an item belongs to the site
                          station: function (id) {
                            window.StormSoundings.open(id, now() / 1000);

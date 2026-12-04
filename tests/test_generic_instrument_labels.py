@@ -58,11 +58,11 @@ def test_lidar_names_and_markers_come_from_its_sources():
     host = SimpleNamespace(_archive_raw_lidar=SimpleNamespace(sources=[named, plain]), _lidar_locations=[])
     for name in ("_lidar_source_text", "_lidar_marker_label", "_lidar_place"):
         setattr(host, name, getattr(MainWindowLidarMixin, name).__get__(host))
-    van = SimpleNamespace(instrument="VAN", number=2, place="")
+    van = SimpleNamespace(instrument="VAN", place="", deployment="22:03Z deployment")
     site = SimpleNamespace(instrument="L2", number=1, place="the field")
     host._lidar_locations = [van, site]
-    assert (host._lidar_marker_label(van), host._lidar_marker_label(site)) == ("Van 2", "L2")
-    assert host._lidar_place(van) == "Lidar van · stop 2 of 1"
+    assert (host._lidar_marker_label(van), host._lidar_marker_label(site)) == ("22:03Z deployment", "L2")
+    assert host._lidar_place(van) == "Lidar van · 22:03Z deployment"
     assert host._lidar_place(site) == "L2 · the field"
 
 

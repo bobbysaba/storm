@@ -22,6 +22,7 @@
   var index = 0;                        // the window's sweep
   var field = "velocity", steps = 0, limits = null, follow = true, onMap = false;
   var drawn = "";                       // the sweep, field and threshold on the map
+  var visible = false;                  // a sweep is on the map
   var shown = null;                     // the window's sweep, decoded
   var view = null;                      // [x0, x1, y0, y1] km on screen
   var mode = "zoom", drag = null;
@@ -140,6 +141,7 @@
     follow = true;
     drawn = "";
     call("stormClearLidarImage", []);
+    listed(false);
     // to its first sweep, so what was happening then is on screen
     window.StormArchive.jump(Math.ceil(place.scans[0].start));
     window.StormArchive.cover(place.spans, COLOR, place.short);
@@ -177,17 +179,25 @@
 
   function threshold() { return steps ? 1 + steps * STEP : null; }
 
+  // the layers pill lists the sweep while one is on the map
+  function listed(on) {
+    if (on === visible) return;
+    visible = on;
+    window.StormViewer.layers();
+  }
+
   function drawMap() {
     var wanted = mapSweep();
     var key = wanted ? [wanted.token, field, steps].join() : "";
     if (key === drawn) return;
     drawn = key;
-    if (!wanted) { call("stormClearLidarImage", []); return; }
+    if (!wanted) { call("stormClearLidarImage", []); listed(false); return; }
     sweep(wanted.token).then(function (s) {
       if (drawn !== key) return;
       var image = render(s);
-      if (!image) { call("stormClearLidarImage", []); return; }
+      if (!image) { call("stormClearLidarImage", []); listed(false); return; }
       call("stormSetLidarImage", [image.url].concat(image.bounds));
+      listed(true);
     }, function () { if (drawn === key) drawn = ""; });
   }
 
@@ -720,5 +730,6 @@
     pick: pick,
     close: close,
     isOpen: function () { return !!els && !els.box.hidden; },
+    onMap: function () { return visible; },
   };
 })();

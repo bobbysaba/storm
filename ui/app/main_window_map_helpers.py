@@ -109,6 +109,10 @@ class MainWindowMapHelpersMixin:
 
     def _apply_layer_order(self, order: list[str]) -> None:
         """Reorder MapLibre layers to match the confirmed layer stack (bottom → top)."""
+        # the sweep's layer exists only once one is drawn: not an anchor before that
+        if not getattr(self, "_lidar_on_map", False):
+            order = [k for k in order if k != "lidar"]
+        self.map_widget.run_js("window._stormLayersOrdered = true;")
         # walk bottom→top.  For each group, move every layer in the group
         def _first_ml_id(key: str) -> str | None:
             for lid in MAPLIBRE_LAYERS.get(key, []):

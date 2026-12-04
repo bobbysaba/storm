@@ -47,7 +47,12 @@
     var kept = saved();
     order = (Array.isArray(kept) ? kept : []).filter(function (k) { return groups[k]; });
     reorder = order.length > 0;
-    defaults.forEach(function (k) { if (order.indexOf(k) < 0) order.push(k); });
+    // a layer added since goes just above the one under it by default
+    defaults.forEach(function (k, i) {
+      if (order.indexOf(k) >= 0) return;
+      var under = defaults.slice(0, i).reverse().filter(function (d) { return order.indexOf(d) >= 0; })[0];
+      order.splice(under ? order.indexOf(under) + 1 : order.length, 0, k);
+    });
     applied = order.slice();
   }
 

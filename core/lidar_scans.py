@@ -206,6 +206,12 @@ class LidarLocation:
     def key(self) -> str:
         return f"{self.instrument}-{self.number}"
 
+    @property
+    def deployment(self) -> str:
+        """What a mobile lidar's location is called, by when its scans there
+        began: '22:03Z deployment' (one lidar, deployed more than once)."""
+        return f"{self.start:%H:%MZ} deployment"
+
 
 def _scan_position(scan) -> tuple[float, float] | None:
     rays = scan.source

@@ -355,6 +355,15 @@ def test_the_layers_pill_lists_the_desktops_layers():
     assert "radar-gl" not in layer_order.MAPLIBRE_LAYERS["radar"]
 
 
+def test_a_layer_added_since_an_order_was_saved_goes_above_the_one_under_it():
+    from ui import layer_order
+    saved = [k for k in layer_order.DEFAULT_LAYERS if k != "lidar"]
+    saved.remove("radar")
+    saved.append("radar")                       # radar moved to the top
+    merged = layer_order.merge_saved(saved, layer_order.DEFAULT_LAYERS)
+    assert merged[-2:] == ["radar", "lidar"]
+
+
 def test_text_size_scales_only_font_sizes():
     from web.server import _FONT_PX, WEB_STATIC, stylesheet
     css = stylesheet(WEB_STATIC / "viewer.css").decode()

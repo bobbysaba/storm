@@ -153,7 +153,7 @@ TROPoe) and comparisons between sources are left out; the day has none.
 
 Lidar scans are ARCHIVE's too, built by `web/replay/lidar.py` (`--only lidar`)
 with the desktop's own reading, truck placement and sweep finding (for 17 May,
-13 PPI sweeps from two stops of the lidar truck, 5 MB; the CLAMPS1 trailer ran
+13 PPI sweeps from two deployments of the lidar truck, 5 MB; the CLAMPS1 trailer ran
 none). LIDAR marks those places on the map; picking one moves the clock to its
 first sweep and opens the scan window. `static/lidar.js` draws both the window
 and "draw on map", following `ui/map/lidar_overlay.py`. Lidar stares are not

@@ -276,7 +276,7 @@ def test_locations_come_from_the_loaded_files_and_show_while_lidar_is_open(host)
     assert host.map_widget.locations == []                       # LIDAR closed
     host.btn_raw_lidar.setChecked(True)
     markers = {m["key"]: m for m in host.map_widget.locations}
-    assert markers["CLAMPS1-1"]["label"] == "CLAMPS1" and markers["DLTRUCK1-1"]["label"] == "Truck 1"
+    assert markers["CLAMPS1-1"]["label"] == "CLAMPS1" and markers["DLTRUCK1-1"]["label"] == "20:00Z deployment"
     assert "CLAMPS1 trailer · NWC" in markers["CLAMPS1-1"]["hover"]
     assert "fixed site" in markers["CLAMPS1-1"]["hover"]
     assert "Scanning 20:00–20:10Z · 2 PPI scans" in markers["CLAMPS1-1"]["hover"]
@@ -302,7 +302,7 @@ def test_picking_a_lidar_goes_to_its_first_scan_and_draws_it(host):
     assert host._time_ctrl.current_time == loc.start == T0
     assert host.loaded == [("CLAMPS1", ["big"])]                # held-back files follow
     assert host.coverage == [(T0, T0 + timedelta(seconds=614))]
-    assert host.raw_lidar_controls._location_button.text() == "CLAMPS1 trailer · stop 1 of 1"
+    assert host.raw_lidar_controls._location_button.text() == "CLAMPS1 trailer · 20:00Z deployment"
     assert "km from KTLX" in host.raw_lidar_controls._location_button.toolTip()
     assert [m["selected"] for m in host.map_widget.locations] == [True]
     assert host.windows == ["CLAMPS1-1"] and host.renders == []   # its window; the map only on request
@@ -444,3 +444,11 @@ def test_stares_open_on_the_picked_lidar_and_follow_the_clock(host, monkeypatch)
     host._on_lidar_time_changed(T0)
     assert shown == [T0]
     window.close()
+
+
+def test_the_layers_pill_lists_the_sweep_while_it_is_on_the_map(host):
+    listed = []
+    host._set_layer_active = lambda key, on: listed.append((key, on))
+    host._draw_lidar_image({"png": b"p", "bounds": [1, 2, 3, 4]})
+    host._draw_lidar_image(None)
+    assert listed == [("lidar", True), ("lidar", False)]

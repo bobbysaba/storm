@@ -6,6 +6,7 @@ DEFAULT_LAYERS: list[str] = [
     "satellite",
     "contours",
     "radar",
+    "lidar",
     "cwa",
     "spc_outlook",
     "spc_tor",
@@ -29,6 +30,7 @@ LAYER_LABELS: dict[str, str] = {
     "nlcd":         "NLCD",
     "contours":       "Contours",   # the contours source's short name when there is one
     "radar":        "Radar",
+    "lidar":        "Lidar Scan",
     "cwa":          "CWA",
     "spc_outlook":  "SPC Outlook",
     "spc_tor":      "SPC Tornado",
@@ -52,6 +54,7 @@ MAPLIBRE_LAYERS: dict[str, list[str]] = {
     "nlcd":         ["nlcd-landcover"],
     "contours":       ["contour-fill", "contour-line", "contour-label"],
     "radar":        ["radar-overlay"],
+    "lidar":        ["lidar-image"],
     "cwa":          ["cwa-fill", "cwa-line", "cwa-label"],
     "spc_outlook":  ["spc-cat-fill", "spc-cat-line"],
     "spc_tor":      ["spc-tor-fill", "spc-tor-line", "spc-tor-sig-base",
@@ -80,6 +83,18 @@ MAPLIBRE_LAYERS: dict[str, list[str]] = {
     "route":        ["route-casing", "route-line"],
     "asos":         ["asos-plots"],
 }
+
+
+def merge_saved(saved: list[str], defaults: list[str]) -> list[str]:
+    """A saved order, with layers added since each put just above the one
+    under it in the default order (not on top of everything)."""
+    merged = [k for k in saved if k in defaults]
+    for i, key in enumerate(defaults):
+        if key not in merged:
+            under = next((k for k in reversed(defaults[:i]) if k in merged), None)
+            merged.insert(merged.index(under) + 1 if under else len(merged), key)
+    return merged
+
 
 # base-map labels that stay above every group, listed bottom to top
 ALWAYS_ON_TOP: tuple[str, ...] = (

@@ -4,7 +4,7 @@ from PyQt6.QtWidgets import (
 )
 from PyQt6.QtCore import Qt, QSettings, QTimer, pyqtSignal
 from ui import palette as P
-from ui.layer_order import DEFAULT_LAYERS, LAYER_LABELS, MAPLIBRE_LAYERS
+from ui.layer_order import DEFAULT_LAYERS, LAYER_LABELS, MAPLIBRE_LAYERS, merge_saved
 from ui.session_state import renamed
 
 
@@ -24,11 +24,7 @@ def load_layer_order() -> list[str]:
     s = QSettings()
     saved = s.value(_SETTINGS_KEY, None)
     if isinstance(saved, list):
-        merged = [k for k in renamed(saved) if k in LAYER_LABELS]
-        for k in DEFAULT_LAYERS:
-            if k not in merged:
-                merged.append(k)
-        return merged
+        return merge_saved(renamed(saved), DEFAULT_LAYERS)
     return list(DEFAULT_LAYERS)
 
 
