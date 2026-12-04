@@ -151,6 +151,14 @@ build works out the parameters with `core/vad.py` at each position of the
 minimum intensity slider. A provider's own soundings (NSSL: truck sondes,
 TROPoe) and comparisons between sources are left out; the day has none.
 
+Lidar scans are ARCHIVE's too, built by `web/replay/lidar.py` (`--only lidar`)
+with the desktop's own reading, truck placement and sweep finding (for 17 May,
+13 PPI sweeps from two stops of the lidar truck, 5 MB; the CLAMPS1 trailer ran
+none). LIDAR marks those places on the map; picking one moves the clock to its
+first sweep and opens the scan window. `static/lidar.js` draws both the window
+and "draw on map", following `ui/map/lidar_overlay.py`. Lidar stares are not
+here.
+
 ## Map controls
 
 The layers pill and the keys are the desktop's (`ui/layer_order.py`,
@@ -166,5 +174,5 @@ tile files the server doesn't have.
 Choosing a radar site, surface observations
 from a live server, placing or editing shared items, the shared-items fetch for brokers
 without retained wildcard messages, ARCHIVE from anything but a replay folder, and
-ARCHIVE's other tools (lidar scans and stares, tracking and the rest).
+ARCHIVE's other tools (lidar stares, tracking and the rest).
 MONITOR first; the order is in the pull request that added this.

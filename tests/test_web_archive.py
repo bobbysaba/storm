@@ -118,6 +118,40 @@ def test_only_the_days_soundings_are_read(tmp_path):
     assert built.winds() is None                        # a day without any
 
 
+def test_only_the_days_lidar_sweeps_are_read(tmp_path):
+    (tmp_path / "lidar").mkdir()
+    (tmp_path / "lidar" / "DL-1.json.gz").write_bytes(gzip.compress(b"{}"))
+    built = _built(tmp_path, lidar={"locations": [{"scans": [{"token": "DL-1"}]}]})
+    assert gzip.decompress(built.sweep("DL-1")) == b"{}"
+    assert built.sweep("DL-2") is None
+    assert built.sweep("../manifest") is None
+
+
+def test_a_day_without_lidar_scans_has_none(tmp_path):
+    assert _built(tmp_path).lidar() is None
+
+
+def test_a_lidar_sweep_keeps_the_gates_as_the_file_has_them():
+    import base64
+    from types import SimpleNamespace
+
+    import numpy as np
+
+    from web.replay import lidar
+
+    velocity = np.ma.masked_invalid(np.array([[1.5, np.nan], [-40.0, 2.0]], dtype=np.float32))
+    rays = SimpleNamespace(
+        distance_m=np.array([50.0, 68.0]), azimuth_deg=np.array([270.0, 271.0]),
+        elevation_deg=np.array([1.0, 1.0]), latitude=np.array([41.0, np.nan]),
+        longitude=np.array([-98.0, np.nan]), ground_geometry_valid=np.array([True, False]),
+        fields={"velocity": {"units": "m/s", "data": velocity}})
+    sent = lidar.sweep(SimpleNamespace(source=rays, indices=np.array([0, 1])))
+    assert sent["lat"] == [41.0, None] and sent["placed"] == [True, False]
+    values = np.frombuffer(base64.b64decode(sent["fields"]["velocity"]["data"]), dtype="<f4")
+    np.testing.assert_array_equal(values, [1.5, np.nan, -40.0, 2.0])
+    json.dumps(sent, allow_nan=False)
+
+
 def test_wind_parameters_follow_the_intensity_floor():
     import numpy as np
 

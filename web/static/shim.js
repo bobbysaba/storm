@@ -20,7 +20,6 @@
     "on_map_dblclick",
     "on_drawing_click",
     "on_radar_station_click",
-    "on_lidar_location_click",
     "on_js_console",
     "on_sounding_click",
     "on_user_drag",
@@ -52,6 +51,11 @@
   // a radiosonde site, while SOUNDING is open
   bridge.on_obs_station_click = function (id) {
     if (window.StormViewer) window.StormViewer.station(id);
+  };
+
+  // a place a lidar scanned from, while LIDAR is open
+  bridge.on_lidar_location_click = function (key) {
+    if (window.StormViewer) window.StormViewer.lidar(key);
   };
 
   // the box drawn for surface stations, or giving up on one

@@ -1167,6 +1167,20 @@
     return drawer;
   }
 
+  // LIDAR: a lidar is picked on the map, like a radar station (lidar.js)
+  function buildLidar() {
+    var drawer = el("div", "sv-pill sv-drawer");
+    drawer.id = "sv-lidar-drawer";
+    var row = el("div", "sv-row");
+    row.append.apply(row, window.StormLidar.controls());
+    if (cfg.winds) {
+      row.appendChild(button("WINDS", function () { window.StormWinds.choose(now() / 1000); }));
+      row.lastChild.title = "The lidars' wind profiles for this date: hodograph and time-height";
+    }
+    drawer.appendChild(row);
+    return drawer;
+  }
+
   // --- the gear's pill, as the desktop's: text size, the loop's VEH, keys ------
   var SCALES = [100, 115, 130];
   var SCALE_KEY = "storm.textScale";
@@ -1429,9 +1443,10 @@
       // an open dialog or the timeseries window has the keyboard
       var series = document.getElementById("sv-series");
       if ((els.item && els.item.open) || (series && !series.hidden)) return;
-      if (window.StormWinds.isOpen() || window.StormSoundings.isOpen()) {
+      if (window.StormWinds.isOpen() || window.StormSoundings.isOpen() || window.StormLidar.isOpen()) {
         // Esc closes the window (a modal list closes itself)
-        if (e.key === "Escape" && !window.StormSoundings.close()) window.StormWinds.close();
+        if (e.key === "Escape" && !window.StormSoundings.close() && !window.StormWinds.close())
+          window.StormLidar.close();
         return;
       }
       if (e.key === "Escape") { escape(); return; }
@@ -1744,7 +1759,12 @@
         d[1].classList.remove("open");
       });
       syncSounding();
+      syncLidar();
     };
+    // the places lidars scanned from are marked while LIDAR is open
+    function syncLidar() {
+      if (els.lidarDrawer) window.StormLidar.setOpen(els.lidarDrawer.classList.contains("open"));
+    }
     // the sites are on the map and clickable while SOUNDING is open
     function syncSounding() {
       if (!els.soundingDrawer) return;
@@ -1763,6 +1783,7 @@
           d[1].classList.toggle("open", on);
         });
         syncSounding();
+        syncLidar();
       });
       drawers.push([b, drawer]);
       els.tools[icon] = b;
@@ -1771,6 +1792,10 @@
     if (cfg.radarSite) {
       els.radarButton = drawerButton("radar", "RADAR", "Show/hide radar controls", buildRadar());
       updateRadar();
+    }
+    if (ARCHIVE && cfg.lidar) {                 // next to RADAR, as a team lidar's
+      els.lidarDrawer = buildLidar();
+      drawerButton("lidar", "LIDAR", "Doppler lidar: the lidar truck", els.lidarDrawer);
     }
     if (cfg.satellite) {
       els.satButton = drawerButton("satellite", "SATELLITE", "Show/hide GOES satellite imagery overlay",
@@ -2109,6 +2134,7 @@
     bindKeys();
     if (ARCHIVE) {
       window.StormSoundings.start({ prompt: prompt });
+      window.StormLidar.start();
       window.StormArchive.start({ handle: handle, unset: unset, activity: activity, els: els,
                                   refresh: clockMoved, selected: selectedVehicles,
                                   placeLayers: placeLayers });
@@ -2124,6 +2150,7 @@
   }
 
   window.StormViewer = { start: start, pointer: pointer,
+                         lidar: function (key) { window.StormLidar.pick(key); },
                          // a click that also hit a hazard or an item belongs to the site
                          station: function (id) {
                            window.StormSoundings.open(id, now() / 1000);

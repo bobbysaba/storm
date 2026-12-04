@@ -109,6 +109,9 @@ class Archive:
         self._satellite = {frame["token"] for frame in day.satellite}
         pack = lambda value: None if value is None else _pack(json.dumps(value, separators=(",", ":")))
         self._winds, self._soundings = pack(day.winds), pack(day.soundings)
+        self._lidar = pack(day.lidar)
+        self._sweeps = {scan["token"] for place in (day.lidar or {}).get("locations", [])
+                        for scan in place["scans"]}
         self._launches = {f"{station}-{launch['t']}"
                           for station, found in (day.soundings or {}).get("stations", {}).items()
                           for launch in found}
@@ -220,7 +223,16 @@ class Archive:
     def soundings(self) -> bytes | None:
         return self._soundings
 
+    def lidar(self) -> bytes | None:
+        return self._lidar
+
     # only names in the day's own lists reach a file
+    def sweep(self, token: str) -> bytes | None:
+        """One lidar sweep's gates, gzipped as the build wrote them."""
+        if token not in self._sweeps:
+            return None
+        return (self.day.folder / "lidar" / f"{token}.json.gz").read_bytes()
+
     def sounding(self, token: str, kind: str) -> bytes | None:
         """A sounding's picture ("webp") or what its cursor line reads ("json")."""
         if token not in self._launches or kind not in ("webp", "json"):

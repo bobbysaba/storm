@@ -21,6 +21,7 @@
   var speed = SPEEDS.indexOf(10);
   var retry = null;
   var dragging = false;
+  var coverage = { spans: [], color: "", title: "" };
   var els = {};
   // drawn, not typed: not every system's fonts have the playback signs
   var ICONS = { play: "M8 5l11 7-11 7z", pause: "M7 5h4v14H7zM13 5h4v14h-4z",
@@ -122,6 +123,7 @@
     core.refresh(back);
     window.StormTrails.draw();
     if (cfg.level2) window.StormLevel2.setTime(clock, !!timer);
+    if (cfg.lidar) window.StormLidar.setTime(clock);
     // the next piece before playback gets there
     if (timer && i + 1 < index.chunks) load(i + 1).catch(function () {});
   }
@@ -221,6 +223,7 @@
     paint.clearRect(0, 0, width, height);
     var total = index.end - index.start, span = Math.max(1, width - 2 * GROOVE);
     var x = function (t) { return GROOVE + span * Math.min(1, Math.max(0, (t - index.start) / total)); };
+    paintCoverage(x, span);
 
     paint.fillStyle = color("--scan");
     index.scans.forEach(function (t) { paint.fillRect(Math.floor(x(t)), 0, 1, 2); });
@@ -245,6 +248,22 @@
       paint.fillStyle = color(hour === 0 ? "--day" : "--text");
       paint.fillText(text, Math.min(Math.max(0, x(t) - w / 2), width - w), 18);
     }
+  }
+
+  // when the picked lidar was scanning, in a strip under the slider
+  function paintCoverage(x, span) {
+    var strip = els.coverage;
+    strip.hidden = !coverage.spans.length;
+    if (strip.hidden) return;
+    strip.textContent = "";
+    strip.title = coverage.title;
+    coverage.spans.forEach(function (s) {
+      var from = x(s[0]) - GROOVE, mark = el("span");
+      mark.style.left = (100 * from / span) + "%";
+      mark.style.width = Math.max(2, x(s[1]) - GROOVE - from) / span * 100 + "%";
+      mark.style.background = coverage.color;
+      strip.appendChild(mark);
+    });
   }
 
   function buildJump() {
@@ -313,6 +332,8 @@
       step(index.start + Number(slider.value) - clock);
     });
     els.axis = el("canvas", "sv-axis");
+    els.coverage = el("div", "sv-coverage");
+    els.coverage.hidden = true;
 
     var row = el("div", "sv-archive-row");
     els.steps = [button("-1m", "Step back 1 minute", skipStart), button("-10", "Step back 10 seconds (Left or A)", stepBack),
@@ -335,7 +356,7 @@
     row.append.apply(row, els.steps);
     row.append(el("span", "sv-vline"), els.scanButtons[0], els.scanButtons[1], el("span", "sv-vline"),
                els.speed, button("JUMP", "Jump to a specific time", function () { els.openJump(); }, "sv-jump-open"));
-    bar.append(top, slider, els.axis, row);
+    bar.append(top, slider, els.coverage, els.axis, row);
     document.body.appendChild(bar);
     showPlaying();
   }
@@ -420,6 +441,13 @@
 
   window.StormArchive = {
     start: start, time: time,
+    // for the lidar: its first sweep, and when it was scanning
+    jump: function (t) { if (index) { pause(); setTime(t); } },
+    cover: function (spans, color, title) {
+      coverage = { spans: spans, color: color, title: title };
+      paintAxis();
+      place();
+    },
     // the desktop's ARCHIVE keys
     play: togglePlay, step_back: stepBack, step_forward: stepForward, skip_start: skipStart, skip_end: skipEnd
   };

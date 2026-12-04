@@ -67,6 +67,7 @@ class Day:
         # ARCHIVE's profiles (profiles.py): lidar winds, observed soundings
         self.winds = read("winds.json") if (folder / "winds.json").is_file() else None
         self.soundings = read("soundings.json") if (folder / "soundings.json").is_file() else None
+        self.lidar = read("lidar.json") if (folder / "lidar.json").is_file() else None   # lidar.py
         satellite = read("satellite.json") if (folder / "satellite.json").is_file() else []
         self.satellite = sorted(satellite, key=lambda f: f["t"])
         self.conus = {f["token"]: f for f in self.satellite if f["sector"] == "conus"}

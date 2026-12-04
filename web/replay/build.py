@@ -6,7 +6,7 @@ fetched and rendered once.
 
 Vehicles and shared items come from the case package; hazards and their text,
 radar, satellite, ASOS and observed soundings from the public archives, as they
-stood at each time; lidar wind profiles from the provider in storm.toml.
+stood at each time; lidar wind profiles and scans from the provider in storm.toml.
 Every station plot and sounding is rendered here too.
 Needs the desktop's environment (Qt is imported, not shown). Replies are cached
 under OUT/.cache and finished images are kept, so a second run only does what
@@ -28,7 +28,7 @@ from urllib.request import Request, urlopen
 import settings
 from data import endpoints
 from data.hazards import discussion
-from web.replay import FORMAT, profiles
+from web.replay import FORMAT, lidar, profiles
 
 log = logging.getLogger("replay.build")
 
@@ -100,8 +100,8 @@ def package_members(case: Path, kind: str):
                 yield entry["url"], z.read(entry["member"])
 
 
-def build_vehicles(case: Path, out: Path, start: datetime, end: datetime) -> None:
-    from archive.vehicle_obs import cleanup_track
+def vehicle_observations(case: Path, start: datetime) -> dict[str, list]:
+    """Each vehicle's observations from the package, for the day and either side."""
     from settings import code_providers
 
     found: dict[str, list] = {}
@@ -119,6 +119,13 @@ def build_vehicles(case: Path, out: Path, start: datetime, end: datetime) -> Non
         if parsed is None:
             raise RuntimeError("no provider in storm.toml reads the package's vehicle files")
         found.setdefault(vehicle, []).extend(parsed[1])
+    return found
+
+
+def build_vehicles(case: Path, out: Path, start: datetime, end: datetime) -> None:
+    from archive.vehicle_obs import cleanup_track
+
+    found = vehicle_observations(case, start)
     rows = {}
     for vehicle, observations in sorted(found.items()):
         inside = [o for o in observations if start - HISTORY <= o.timestamp <= end]
@@ -523,7 +530,7 @@ def build_plots(out: Path, workers: int) -> None:
 
 
 PARTS = ("vehicles", "items", "hazards", "radar", "level2", "satellite", "surface", "plots",
-         "winds", "soundings")
+         "winds", "soundings", "lidar")
 
 
 def main() -> None:
@@ -569,6 +576,10 @@ def main() -> None:
         profiles.build_winds(args.out, args.start)
     if "soundings" in parts:
         profiles.build_soundings(args.out, cache, args.start, args.data_end)
+    if "lidar" in parts:
+        tracks = {v: sorted(o, key=lambda obs: obs.timestamp)
+                  for v, o in vehicle_observations(args.case, args.start).items()}
+        lidar.build_lidar(args.out, args.site, tracks, args.start, args.data_end)
     write_json(args.out / "manifest.json", {
         "format": FORMAT, "site": args.site, "start": iso(args.start), "end": iso(args.end),
         "data_start": iso(args.start - HISTORY), "data_end": iso(args.data_end)})

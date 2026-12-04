@@ -1059,3 +1059,27 @@ body #storm-legend { bottom: calc(10px + var(--sv-lift, 0px)); }
 }
 .sv-pick .sv-pick-go { background: $accent; border-color: $accent; color: $bg_base; }
 .sv-pick button:disabled { opacity: 0.4; cursor: default; }
+
+/* LIDAR: its drawer, the scanning strip under the time slider, and the scan window (lidar.js) */
+.sv-row .sv-lidar-place { min-width: 150px; }
+.sv-lidar-warn { font-size: 13px; color: $warn; }
+.sv-lidar-warn.error { color: $error_soft; }
+.sv-lidar-warn[hidden] { display: none; }
+.sv-coverage { position: relative; height: 5px; margin: 0 6px; background: $border_subtle; }
+.sv-coverage[hidden] { display: none; }
+.sv-coverage span { position: absolute; top: 0; bottom: 0; }
+#sv-scans { max-width: 900px; max-height: 820px; }
+.sv-scan-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.sv-scan-row select, .sv-scan-row input[type=number] {
+  height: 24px;
+  background: #151522;
+  border: 1px solid #2a2a40;
+  border-radius: 4px;
+  color: $text;
+  font: 11px "Segoe UI", "Helvetica Neue", sans-serif;
+}
+.sv-scan-row select { max-width: 100%; }
+.sv-scan-row input[type=number] { width: 72px; padding: 0 4px; }
+.sv-scan-row button:disabled { opacity: 0.4; cursor: default; }
+.sv-scan-tools { display: flex; gap: 4px; margin-left: auto; }
+.sv-scan-read { font-family: ui-monospace, "DejaVu Sans Mono", monospace; }
