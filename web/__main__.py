@@ -49,7 +49,8 @@ def play_replay(args, public_url: str, about: dict | None) -> None:
                          satellite, replay.texts, replay=True,
                          plots=replay.day.plots, history=replay.history,
                          station_plot=replay.station_plot if replay.day.surface and replay.day.plots else None,
-                         archive=archive, about=about)
+                         archive=archive, about=about,
+                         max_per_address=args.max_per_address)
     try:
         serve(server, args, public_url)
     finally:
@@ -63,6 +64,9 @@ def main() -> None:
     ap.add_argument("--public-url", help="where browsers reach this, including any path a "
                     "proxy adds (default http://HOST:PORT)")
     ap.add_argument("--max-clients", type=int, default=500)
+    ap.add_argument("--max-per-address", type=int, default=0,
+                    help="open pages allowed from one address, as a proxy in front reports "
+                    "it in X-Forwarded-For (default 0: no cap)")
     ap.add_argument("--radar-site", default="KTLX",
                     help='the radar every visitor sees (default KTLX; "" for no radar)')
     ap.add_argument("--no-satellite", action="store_true",
@@ -127,7 +131,8 @@ def main() -> None:
     radar, radar_feed = start_radar(radar_site, hub, board.positions_at) if radar_site else (None, None)
     satellite, satellite_feed = (None, None) if args.no_satellite else start_satellite(hub, board.positions_at)
     server = make_server(hub, args.host, args.port, public_url, radar, radar_site, satellite, texts,
-                         plots=plots, history=board.history, about=about)
+                         plots=plots, history=board.history, about=about,
+                         max_per_address=args.max_per_address)
     try:
         serve(server, args, public_url)
     finally:

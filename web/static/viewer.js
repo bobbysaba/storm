@@ -2187,13 +2187,22 @@
                                   placeLayers: placeLayers });
       return;
     }
+    listen();
+  }
+
+  function listen() {
     var source = new EventSource(cfg.base + "/events");
     source.onopen = function () { linked = true; updateStatus(); };
     source.onmessage = function (e) {
       try { handle(JSON.parse(e.data)); } catch (err) { console.error("viewer: bad message", err); }
     };
-    // EventSource reconnects by itself; the server then starts with a reset
-    source.onerror = function () { linked = false; updateStatus(); };
+    // EventSource reconnects by itself, and the server then starts with a reset;
+    // but not after being turned away (a full server), so ask again later
+    source.onerror = function () {
+      linked = false;
+      updateStatus();
+      if (source.readyState === EventSource.CLOSED) setTimeout(listen, 15000 + Math.random() * 15000);
+    };
   }
 
   window.StormViewer = { start: start, pointer: pointer,

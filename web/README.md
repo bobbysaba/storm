@@ -174,6 +174,25 @@ the browser's radar layer (`radar-gl`) is part of Radar. There is no route
 (the desktop's viewer has none) and no LANDCOVER or SAT base map, which need
 tile files the server doesn't have.
 
+## Deploying the replay
+
+`web/deploy/Dockerfile` makes an image with only what the replay imports (no
+Qt). It takes committed files, and the day's data is mounted, not copied in:
+
+```bash
+git archive HEAD | docker build -f web/deploy/Dockerfile -t storm-web -
+docker run --read-only --tmpfs /tmp -v /path/to/20260517:/replay:ro -p 127.0.0.1:8765:8765 storm-web
+```
+
+Put a proxy in front for TLS and compression, give the server the address
+browsers use (`--public-url`) and cap what one address can hold open
+(`--max-per-address`; the address is the last one in `X-Forwarded-For`, so use
+it only behind a proxy that sets it). The replay needs no network of its own;
+the base map comes to the browser from OpenFreeMap.
+
+The page's scripts and stylesheets are named by their content (`?v=`), so
+browsers keep them until a new version changes them.
+
 ## What isn't here yet
 
 Choosing a radar site, surface observations

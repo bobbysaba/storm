@@ -77,7 +77,8 @@
 
   // the map is empty until its tiles are in, so say what is happening
   document.addEventListener("DOMContentLoaded", function () {
-    var note = document.createElement("div"), slow = 0;
+    // the server's page already says "Loading map" while the scripts arrive
+    var note = document.getElementById("sv-loading") || document.createElement("div"), slow = 0;
     note.id = "sv-loading";
     note.setAttribute("role", "status");
     function show(text) {
@@ -90,7 +91,7 @@
       return;
     }
     // "map" is the page's own (ui/map/map_template.html)
-    if (map.loaded()) return;
+    if (map.loaded()) { note.remove(); return; }
     function drawn() {
       clearTimeout(slow);
       note.remove();

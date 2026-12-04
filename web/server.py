@@ -4,11 +4,13 @@ server-sent-events stream of the hub's messages.
 stdlib only, a thread per connected browser. Meant to sit behind a proxy that
 does TLS and compression.
 """
+import hashlib
 import json
 import logging
 import math
 import queue
 import re
+import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
@@ -30,6 +32,10 @@ ROOT = Path(__file__).resolve().parents[1]
 STATIC = ROOT / "static"          # MapLibre, glyphs, CWA boundaries (shared with the desktop)
 WEB_STATIC = Path(__file__).parent / "static"
 HEARTBEAT_S = 15
+# an idle or stalled connection is closed; longer than a proxy keeps one open
+IDLE_TIMEOUT_S = 180
+# an asset named by its content never changes under that name
+FOREVER = "public, max-age=31536000, immutable"
 
 # not the system's table: on Windows it can call .js text/plain, which a
 # browser then refuses to run (nosniff)
@@ -118,6 +124,43 @@ def page_head(base: str, radar_site: str = "", satellite: bool = False, replay: 
             f'  <script src="{base}/web/viewer.js"></script>')
 
 
+def read_asset(folder: Path, file: Path) -> bytes:
+    themed = folder is WEB_STATIC and file.suffix == ".css"
+    return stylesheet(file) if themed else file.read_bytes()
+
+
+_ASSET_URL = r'="{base}(/static/|/web/)([\w.-]+\.(?:js|css))"'
+_SCRIPT = re.compile(r"[ \t]*<script\b[^>]*>.*?</script>[ \t]*\n?", re.DOTALL)
+LOADING = '  <div id="sv-loading" role="status">Loading map</div>\n'
+
+
+def say_loading_first(page: str) -> str:
+    """The head's scripts, moved to the top of the body behind "Loading map":
+    in the head, nothing is drawn until the last of them has arrived."""
+    head, body = page.split("</head>", 1)
+    scripts = "".join(_SCRIPT.findall(head))
+    opening, rest = body.split("<body>", 1)
+    return f"{_SCRIPT.sub('', head)}</head>{opening}<body>\n{LOADING}{scripts}{rest}"
+
+
+def version_assets(page: str, base: str) -> tuple[str, dict[str, str]]:
+    """Name the page's scripts and stylesheets by their content, so a browser
+    keeps them until they change. Returns the page and {path: version}."""
+    versions = {}
+
+    def named(match):
+        prefix, name = match.groups()
+        folder = STATIC if prefix == "/static/" else WEB_STATIC
+        file = _file_under(folder, name)
+        if file is None:
+            return match.group(0)
+        version = hashlib.sha256(read_asset(folder, file)).hexdigest()[:12]
+        versions[prefix + name] = version
+        return f'="{base}{prefix}{name}?v={version}"'
+
+    return re.sub(_ASSET_URL.format(base=re.escape(base)), named, page), versions
+
+
 def build_page(base: str, radar_site: str = "", satellite: bool = False, replay: bool = False,
                surface: bool = False, archive: bool = False, level2: bool = False,
                winds: bool = False, soundings: bool = False, lidar: bool = False,
@@ -149,21 +192,27 @@ def make_server(hub: Hub, host: str, port: int, public_url: str,
                 radar=None, radar_site: str = "", satellite=None, texts=None,
                 replay: bool = False, plots=None, history=None,
                 station_plot=None, archive=None,
-                about: dict | None = None) -> ThreadingHTTPServer:
+                about: dict | None = None, max_per_address: int = 0) -> ThreadingHTTPServer:
     """``public_url`` is where browsers reach this server, with any path a proxy
     adds ("https://example.org/demo/storm"). Requests may come with that path
-    or without it."""
+    or without it. ``max_per_address`` caps one address's open pages (0: no
+    cap); the address is the one the proxy in front reports."""
     base = public_url.rstrip("/")
     prefix = urlsplit(base).path
     page = build_page(base, radar_site if radar else "", satellite is not None, replay,
                       station_plot is not None, archive is not None,
                       bool(archive and archive.day.level2), bool(archive and archive.day.winds),
                       bool(archive and archive.day.soundings), bool(archive and archive.day.lidar), about)
+    text, versions = version_assets(say_loading_first(page.decode("utf-8")), base)
+    page = text.encode("utf-8")
+    streams: dict[str, int] = {}            # address -> its open /events
+    streams_lock = threading.Lock()
 
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
         server_version = "storm-web"
         sys_version = ""
+        timeout = IDLE_TIMEOUT_S
 
         def log_message(self, fmt, *args):
             log.debug("%s %s", self.address_string(), fmt % args)
@@ -175,6 +224,15 @@ def make_server(hub: Hub, host: str, port: int, public_url: str,
             self._route(head=False)
 
         def _route(self, head: bool):
+            # nothing here takes a body, and one left unread would be read as
+            # the next request on a connection a proxy shares between visitors
+            if self.headers.get("Transfer-Encoding") or self.headers.get("Content-Length", "0") != "0":
+                self.close_connection = True
+                self.send_response(400)
+                self.send_header("Content-Length", "0")
+                self.send_header("Connection", "close")
+                self.end_headers()
+                return
             path = unquote(urlsplit(self.path).path)
             if prefix and (path == prefix or path.startswith(prefix + "/")):
                 path = path[len(prefix):] or "/"
@@ -212,9 +270,11 @@ def make_server(hub: Hub, host: str, port: int, public_url: str,
                     self._send(404, b"not found", "text/plain", head)
                 else:
                     ctype = CONTENT_TYPES.get(file.suffix.lower(), "application/octet-stream")
-                    themed = folder is WEB_STATIC and file.suffix == ".css"
-                    self._send(200, stylesheet(file) if themed else file.read_bytes(), ctype, head,
-                               cache="public, max-age=300" if folder is STATIC else "no-cache")
+                    if self._query("v") and self._query("v") == versions.get(path):
+                        cache = FOREVER
+                    else:
+                        cache = "public, max-age=86400" if folder is STATIC else "no-cache"
+                    self._send(200, read_asset(folder, file), ctype, head, cache=cache)
             else:
                 self._send(404, b"not found", "text/plain", head)
 
@@ -360,6 +420,25 @@ def make_server(hub: Hub, host: str, port: int, public_url: str,
                 self._send(200, json.dumps(found).encode(), "application/json", head)
 
         def _events(self, head: bool):
+            # the last entry is the proxy's own; anything before it, a visitor sent
+            forwarded = self.headers.get("X-Forwarded-For", "").rsplit(",", 1)[-1].strip()
+            address = forwarded or self.client_address[0]
+            with streams_lock:
+                allowed = not max_per_address or streams.get(address, 0) < max_per_address
+                if allowed:
+                    streams[address] = streams.get(address, 0) + 1
+            if not allowed:
+                self._send(503, b"too many pages open", "text/plain", head)
+                return
+            try:
+                self._stream(head)
+            finally:
+                with streams_lock:
+                    streams[address] -= 1
+                    if not streams[address]:
+                        del streams[address]
+
+        def _stream(self, head: bool):
             client = hub.connect()
             if client is None:
                 self._send(503, b"full", "text/plain", head, cache="no-store")
