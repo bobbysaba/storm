@@ -60,6 +60,10 @@ class Day:
         self.hazards = read("hazards.json")                 # layer -> [[epoch, args]]
         self.texts = read("texts.json")                     # "kind|identifier" -> [[epoch, text]]
         self.radar = read("radar.json")                     # scans, oldest first
+        # ARCHIVE's radar (level2.py): the volumes' times, and what each has
+        self.level2 = []
+        if (folder / "level2.json").is_file():
+            self.level2 = [dict(read(f"level2/{t}.json"), t=t) for t in read("level2.json")["volumes"]]
         satellite = read("satellite.json") if (folder / "satellite.json").is_file() else []
         self.satellite = sorted(satellite, key=lambda f: f["t"])
         self.conus = {f["token"]: f for f in self.satellite if f["sector"] == "conus"}

@@ -85,6 +85,10 @@
 #sv-radar .sv-day { text-align: center; }
 .sv-product { min-width: 128px; padding: 0 8px; line-height: normal; font-family: inherit; cursor: pointer; }
 .sv-product option { background: $bg_panel; color: $text; }
+.sv-tilt { width: 74px; line-height: normal; font-family: inherit; cursor: pointer; }
+.sv-tilt option { background: $bg_panel; color: $text; }
+.sv-dealias[hidden] { display: none; }
+.sv-set.sv-dealias.on { background: $accent; border-color: $accent; color: $bg_base; }
 .sv-drawer input:focus-visible { outline: 2px solid $accent; outline-offset: 1px; }
 .sv-scan { margin-left: 4px; font-size: 11px; color: $error_soft; }
 .sv-row button:disabled { opacity: 0.4; cursor: default; background: transparent; border-color: $border; color: $text; }

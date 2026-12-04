@@ -35,7 +35,8 @@ TRAIL_WINDOWS_MIN = (5, 10, 15, 30, 60)
 class _Recorder:
     """Stands where the replay has its hub, keeping what would have been sent."""
 
-    def __init__(self):
+    def __init__(self, skip: tuple = ()):
+        self.skip = skip                    # statuses ARCHIVE gets another way
         self.state: dict[str, str] = {}
         self.changes: list = []             # (time, key, message or None to forget it)
         self.now = 0
@@ -44,7 +45,7 @@ class _Recorder:
         self._set(key, Hub.message(fn, args))
 
     def status(self, name: str, value, key: str | None = None) -> None:
-        if name != "broker":                # there is none on a recorded day
+        if name != "broker" and name not in self.skip:   # no broker on a recorded day
             self._set(key or f"status:{name}", json.dumps({name: value}, separators=(",", ":")))
 
     def forget(self, key: str) -> None:
@@ -102,6 +103,9 @@ class Archive:
         self._vehicles = None
         self._texts: _AllTexts | None = None
         self._radar = {scan["token"] for scan in day.radar}
+        self._level2 = {scan["token"] for volume in day.level2
+                        for scans in volume["scans"].values() for scan in scans.values()}
+        self._volumes = [_pack(json.dumps(volume, separators=(",", ":"))) for volume in day.level2]
         self._satellite = {frame["token"] for frame in day.satellite}
 
     def start(self) -> None:
@@ -116,7 +120,8 @@ class Archive:
     def build(self) -> None:
         day = self.day
         start, end = int(day.start), int(day.data_end)
-        recorder = _Recorder()
+        # with Level 2 volumes ARCHIVE shows those, as the desktop's does
+        recorder = _Recorder(skip=("radar",) if day.level2 else ())
         replay = Replay(day, recorder, icon_for=self._icon_for, delayed=False)
         replay.texts = self._texts = _AllTexts()
         replay._rewind()
@@ -141,8 +146,11 @@ class Archive:
         self.index = _pack(json.dumps({
             "start": start, "end": end, "chunk": CHUNK_S, "chunks": len(chunks),
             # the radar station's scans, for the time bar's ticks and scan buttons
-            "scans": sorted(s["t"] for s in day.radar
+            "scans": [v["t"] for v in day.level2 if start <= v["t"] <= end] if day.level2 else
+                     sorted(s["t"] for s in day.radar
                             if s["product"] == "N0B" and start <= s["t"] <= end),
+            # every volume's time, for picking the one at the clock
+            "volumes": [v["t"] for v in day.level2],
             # with one-second vehicle observations the desktop plays at 1x
             "precision": bool(day.vehicles),
             "vehicles": len({vehicle for _, vehicle, _ in day.vehicles}),
@@ -192,14 +200,21 @@ class Archive:
         i = int(number)
         return self._chunks[i] if i < len(self._chunks) else None
 
+    def volume(self, number: str) -> bytes | None:
+        if not (number.isascii() and number.isdigit() and len(number) < 6):
+            return None
+        i = int(number)
+        return self._volumes[i] if i < len(self._volumes) else None
+
     def trails(self, quantity: str) -> bytes | None:
         return self._trails.get(quantity)
 
     # only names in the day's own lists reach a file
     def texture(self, token: str, name: str) -> bytes | None:
-        if token not in self._radar or name not in ("data", "az", "lut"):
+        folder = "level2" if token in self._level2 else "radar" if token in self._radar else None
+        if folder is None or name not in ("data", "az", "lut"):
             return None
-        return (self.day.folder / "radar" / f"{token}.{name}.png").read_bytes()
+        return (self.day.folder / folder / f"{token}.{name}.png").read_bytes()
 
     def image(self, token: str) -> bytes | None:
         if token not in self._satellite:

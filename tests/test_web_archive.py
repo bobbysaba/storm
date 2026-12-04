@@ -78,3 +78,29 @@ def test_trails_come_by_quantity_without_a_storm_track(tmp_path):
     rows = json.loads(gzip.decompress(built.trails("temperature")))["probe1"]
     assert rows[0][:4] == [START - 10, 41.0, -98.0, 20.0]
     assert built.trails("sr_wind") is None
+
+
+def _volume(folder):
+    (folder / "level2").mkdir()
+    token = f"KUEX-L2-{int(START)}-0-reflectivity"
+    for name in ("data", "az", "lut"):
+        (folder / "level2" / f"{token}.{name}.png").write_bytes(b"l2 " + name.encode())
+    (folder / "level2.json").write_text(json.dumps({"site": "KUEX", "volumes": [int(START)]}))
+    (folder / "level2" / f"{int(START)}.json").write_text(json.dumps({
+        "t": int(START), "tilts": ["0.5"], "products": [["reflectivity", "Reflectivity (REF)"]],
+        "scans": {"reflectivity": {"0.5": {"token": token, "meta": {}, "tilt": 0.5, "note": ""}}}}))
+    return token
+
+
+def test_level2_volumes_stand_in_for_the_live_radar(tmp_path):
+    token = _volume(tmp_path)
+    scan = {"t": int(START), "product": "N0B", "token": "KUEX-N0B-1", "label": "x",
+            "time": "2026-05-17T21:30:00+00:00", "meta": {}}
+    built = _built(tmp_path, radar=[scan])
+    index = json.loads(gzip.decompress(built.index))
+    assert index["volumes"] == index["scans"] == [int(START)]
+    assert not any(key.startswith("radar ") for key in _at(built, 100))
+    assert json.loads(gzip.decompress(built.volume("0")))["scans"]["reflectivity"]["0.5"]["token"] == token
+    for bad in ("1", "-1", "x", ""):
+        assert built.volume(bad) is None
+    assert built.texture(token, "az") == b"l2 az"

@@ -58,7 +58,9 @@
   var panelOpen = false;
   var broker = "";          // "ok", "offline" or "none", from the server
   var scans = {};           // by radar product, oldest first: label, time, meta, token
-  var product = cfg.radarProducts[0][0];       // this visitor's
+  // ARCHIVE with Level 2 volumes: level2.js picks what is shown
+  var LEVEL2 = ARCHIVE && !!cfg.level2;
+  var product = LEVEL2 ? "level2" : cfg.radarProducts[0][0];       // this visitor's
   var frames = [];          // that product's scans
   var shownAt = "";         // the scan this visitor stepped to; "" follows the newest
   var looping = false;
@@ -1101,13 +1103,18 @@
     var row = el("div", "sv-row");
     var site = el("span", "sv-day", "Stations: " + cfg.radarSite);
     site.title = "The browser viewer shows " + cfg.radarSite;
-    var pick = els.product = el("select", "sv-day sv-product");
-    pick.title = "Radar product";
-    pick.setAttribute("aria-label", "Radar product");
-    cfg.radarProducts.forEach(function (p) { pick.add(new Option(p[1], p[0])); });
-    pick.value = product;
-    pick.addEventListener("change", function () { setProduct(pick.value); });
-    updateProducts();
+    var picks;
+    if (LEVEL2) picks = window.StormLevel2.build();
+    else {
+      var pick = els.product = el("select", "sv-day sv-product");
+      pick.title = "Radar product";
+      pick.setAttribute("aria-label", "Radar product");
+      cfg.radarProducts.forEach(function (p) { pick.add(new Option(p[1], p[0])); });
+      pick.value = product;
+      pick.addEventListener("change", function () { setProduct(pick.value); });
+      updateProducts();
+      picks = [pick];
+    }
 
     var show = el("label", "sv-check");
     var box = el("input");
@@ -1116,9 +1123,10 @@
     box.addEventListener("change", function () {
       stopLoop();                 // the loop changes hands, starting live
       radarOn = box.checked;
+      if (LEVEL2) window.StormLevel2.setWanted(radarOn);
       drawRadar();
     });
-    show.append(box, document.createTextNode("show data"));
+    show.append(box, document.createTextNode(ARCHIVE ? "show on map" : "show data"));
 
     var opacity = el("label", "sv-opacity", "OPACITY");
     var slider = el("input");
@@ -1131,7 +1139,9 @@
 
     els.radarError = el("span", "sv-scan", "This browser couldn't draw the radar");
     els.radarError.hidden = true;
-    row.append(site, pick, show, opacity, els.radarError);
+    row.append(site);
+    row.append.apply(row, picks);
+    row.append(show, opacity, els.radarError);
     drawer.appendChild(row);
     updateRadar();
     return drawer;

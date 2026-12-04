@@ -55,7 +55,7 @@ _FONT_PX = re.compile(r"(?<![\w-])(font(?:-size)?:\s*(?:\d{3}\s+)?)(\d+(?:\.\d+)
 
 
 def page_head(base: str, radar_site: str = "", satellite: bool = False, replay: bool = False,
-              surface: bool = False, archive: bool = False) -> str:
+              surface: bool = False, archive: bool = False, level2: bool = False) -> str:
     """The tags that connect the map page to this server (in place of Qt's)."""
     # the version, icons and legend are the desktop's own
     cfg = json.dumps({"base": base, "version": config.VERSION, "radarSite": radar_site,
@@ -72,6 +72,8 @@ def page_head(base: str, radar_site: str = "", satellite: bool = False, replay: 
                       "replay": replay,
                       # this server can also play the day on the visitor's clock
                       "archive": archive,
+                      # and there has the Level 2 volumes, with tilts
+                      "level2": level2,
                       "timeZones": list(settings.SETTINGS.map.time_zones),
                       "satelliteAge": list(config.LAYER_AGE_THRESHOLDS_MIN["satellite"]),
                       # coldest first: [kelvin, [r, g, b]]
@@ -86,14 +88,15 @@ def page_head(base: str, radar_site: str = "", satellite: bool = False, replay: 
             f'  <script src="{base}/web/timeseries.js"></script>\n'
             f'  <script src="{base}/web/layers.js"></script>\n'
             f'  <script src="{base}/web/trails.js"></script>\n'
+            f'  <script src="{base}/web/level2.js"></script>\n'
             f'  <script src="{base}/web/archive.js"></script>\n'
             f'  <script src="{base}/web/viewer.js"></script>')
 
 
 def build_page(base: str, radar_site: str = "", satellite: bool = False, replay: bool = False,
-               surface: bool = False, archive: bool = False) -> bytes:
+               surface: bool = False, archive: bool = False, level2: bool = False) -> bytes:
     from ui.map import html
-    head = page_head(base, radar_site, satellite, replay, surface, archive)
+    head = page_head(base, radar_site, satellite, replay, surface, archive, level2)
     return html.build_map_html(base=base, head=head,
                                online_basemap=True).encode("utf-8")
 
@@ -125,7 +128,8 @@ def make_server(hub: Hub, host: str, port: int, public_url: str,
     base = public_url.rstrip("/")
     prefix = urlsplit(base).path
     page = build_page(base, radar_site if radar else "", satellite is not None, replay,
-                      station_plot is not None, archive is not None)
+                      station_plot is not None, archive is not None,
+                      bool(archive and archive.day.level2))
 
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
@@ -195,7 +199,7 @@ def make_server(hub: Hub, host: str, port: int, public_url: str,
 
         def _archive(self, what: str, head: bool):
             # prepared pieces of the day: the query only picks one of them
-            if archive is None or what not in ("index", "chunk", "trails"):
+            if archive is None or what not in ("index", "chunk", "trails", "volume"):
                 self._send(404, b"not found", "text/plain", head)
                 return
             if not archive.ready:
@@ -205,6 +209,8 @@ def make_server(hub: Hub, host: str, port: int, public_url: str,
                 body = archive.index
             elif what == "chunk":
                 body = archive.chunk(self._query("i"))
+            elif what == "volume":
+                body = archive.volume(self._query("i"))
             else:
                 body = archive.trails(self._query("q"))
             if body is None:

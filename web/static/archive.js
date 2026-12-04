@@ -121,6 +121,7 @@
     core.activity("");
     core.refresh(back);
     window.StormTrails.draw();
+    if (cfg.level2) window.StormLevel2.setTime(clock, !!timer);
     // the next piece before playback gets there
     if (timer && i + 1 < index.chunks) load(i + 1).catch(function () {});
   }
@@ -387,6 +388,7 @@
   function open() {
     get("/archive/index").then(function (found) {
       index = found;
+      if (cfg.level2) window.StormLevel2.start(index.volumes, core.handle);
       els.slider.max = index.end - index.start - 1;
       if (index.precision) setPrecision();
       core.els.obs.textContent = index.vehicles ? "OBS: 1-second (" + index.vehicles + ")" : "OBS: none";

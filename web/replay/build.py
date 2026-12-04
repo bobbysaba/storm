@@ -326,6 +326,46 @@ def build_radar(site: str, out: Path, cache: Path, start: datetime, end: datetim
     write_json(out / "radar.json", sorted(scans, key=lambda s: s["t"]))
 
 
+def build_level2(site: str, case: Path, out: Path, cache: Path, start: datetime, end: datetime,
+                 workers: int) -> None:
+    """ARCHIVE's radar: from the volume on screen as the window opens to its
+    end, from the case package where it has them."""
+    from archive.fetchers.radar_archive_fetcher import _parse_l2_filename_time
+    from web.replay import level2
+
+    folder = out / "level2"
+    folder.mkdir(parents=True, exist_ok=True)
+    keys = {}
+    for day in sorted({(start - HISTORY).date(), end.date()}):
+        for key in s3_keys(endpoints.NEXRAD_LEVEL2_BUCKET, f"{day:%Y/%m/%d}/{site}/", cache):
+            name = key.split("/")[-1]
+            when = None if "MDM" in name else _parse_l2_filename_time(name, site)
+            if when and when <= end:
+                keys[when] = key
+    first = max((when for when in keys if when <= start), default=start)
+    keys = {when: key for when, key in sorted(keys.items()) if when >= first}
+    if not keys:
+        raise RuntimeError(f"no Level 2 volumes from {site} in the window")
+
+    packaged = {url.split("/")[-1]: data for url, data in package_members(case, "radar")}
+    jobs = []
+    for when, key in keys.items():
+        name = key.split("/")[-1]
+        source = cache / "level2" / name
+        t = int(when.timestamp())
+        if not (folder / level2.volume_name(t)).is_file() and not source.is_file():
+            source.parent.mkdir(parents=True, exist_ok=True)
+            data = packaged.get(name) or get(f"{endpoints.NEXRAD_LEVEL2_BUCKET}/{key}")
+            source.write_bytes(data)
+        jobs.append((str(source), site, t, folder))
+    with ProcessPoolExecutor(max_workers=workers) as pool:
+        volumes = []
+        for volume in pool.map(level2.render_volume, jobs):
+            volumes.append(volume)
+            log.info("level2: %d of %d volumes", len(volumes), len(jobs))
+    write_json(out / "level2.json", {"site": site, "volumes": [v["t"] for v in volumes]})
+
+
 # -- satellite -----------------------------------------------------------------
 
 def render_one(job: tuple) -> dict | None:
@@ -481,7 +521,7 @@ def build_plots(out: Path, workers: int) -> None:
                 log.info("station plots: %d of %d", n, len(jobs))
 
 
-PARTS = ("vehicles", "items", "hazards", "radar", "satellite", "surface", "plots")
+PARTS = ("vehicles", "items", "hazards", "radar", "level2", "satellite", "surface", "plots")
 
 
 def main() -> None:
@@ -515,6 +555,8 @@ def main() -> None:
         build_hazards(args.out, cache, args.start, args.data_end)
     if "radar" in parts:
         build_radar(args.site, args.out, cache, args.start, args.data_end)
+    if "level2" in parts:
+        build_level2(args.site, args.case, args.out, cache, args.start, args.data_end, args.workers)
     if "satellite" in parts:
         build_satellite(args.out, cache, args.start, args.data_end, args.workers)
     if "surface" in parts:

@@ -130,6 +130,14 @@ them. Trail values are worked out once per quantity; `static/trails.js` draws
 them as `core/trails.py` does. Hazard text and the timeseries stop at the
 visitor's clock.
 
+ARCHIVE's radar is Level 2, as the desktop's: its products, every elevation,
+and DEALIAS for velocity. The build (`--only level2`) draws the sweeps the
+desktop's decoder would show with `web/replay/level2.py`, and
+`static/level2.js` picks the volume at the visitor's clock. For KUEX from 21:30
+to 01:00 UTC that is 39 volumes and about 520 MB; the downloaded volumes stay
+in `DIR/.cache/level2` (another 530 MB), which a deployment doesn't need. A
+browser downloads only the sweep on screen, and while playing the next one.
+
 Trails that need a storm track (storm-relative winds, time-to-space) are left
 out, as there is no TRACK.
 
@@ -145,7 +153,7 @@ tile files the server doesn't have.
 
 ## What isn't here yet
 
-Radar tilts and dealiasing (ARCHIVE tools), choosing a radar site, surface observations
+Choosing a radar site, surface observations
 from a live server, placing or editing shared items, the shared-items fetch for brokers
 without retained wildcard messages, ARCHIVE from anything but a replay folder, and
 ARCHIVE's other tools (lidar, soundings, tracking and the rest).
