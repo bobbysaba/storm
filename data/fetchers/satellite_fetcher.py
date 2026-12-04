@@ -12,6 +12,11 @@ from PyQt6.QtCore import QObject, QTimer, pyqtSignal
 import runtime_flags
 
 from data import endpoints
+from data.satellite.frames import (
+    MAX_FRAMES, MESO_KEEP_S, MESO_THIN_STRIDE_S,  # noqa: F401 -- used here and by tests
+    parse_nowcoast_times as _parse_nowcoast_times, parse_time as _parse_time,
+    strip_ns as _strip_ns, thin_meso_frames,
+)
 
 log = logging.getLogger(__name__)
 
@@ -25,11 +30,6 @@ CAPS_POLL_MS = 5 * 60 * 1000   # 5 min — matches CONUS scan cadence
 MESO_POLL_MS =      60 * 1000  # 1 min — matches MESO scan cadence
 
 MAX_FRAMES      = 10
-# MESO frames past the newest MAX_FRAMES are thinned to one per MESO_THIN_STRIDE_S
-# and kept for MESO_KEEP_S, so a synced radar loop (~35 min) still finds a frame.
-# IEM has no TIME dimension, so these can only come from frames polled earlier.
-MESO_THIN_STRIDE_S = 5 * 60
-MESO_KEEP_S        = 40 * 60
 REQUEST_TIMEOUT = 20
 
 # fixed CONUS image extent — used as nominal bbox for time-only SatFrames.
@@ -279,27 +279,6 @@ class SatelliteFetcher(QObject):
 
 
 
-def thin_meso_frames(frames: list) -> list:
-    """Keep the newest MAX_FRAMES frames, plus older ones at least
-    MESO_THIN_STRIDE_S apart, up to MESO_KEEP_S behind the newest.
-
-    Older frames are picked walking forward from the oldest, so calling this
-    after every new frame keeps the same ones instead of re-picking them.
-    """
-    if len(frames) <= MAX_FRAMES:
-        return list(frames)
-    recent = frames[-MAX_FRAMES:]
-    newest = recent[-1].timestamp
-    kept_older = []
-    for f in frames[:-MAX_FRAMES]:
-        if (newest - f.timestamp).total_seconds() > MESO_KEEP_S:
-            continue
-        if (not kept_older
-                or (f.timestamp - kept_older[-1].timestamp).total_seconds() >= MESO_THIN_STRIDE_S):
-            kept_older.append(f)
-    return kept_older + recent
-
-
 def _parse_meso_bboxes(root: ET.Element) -> dict:
     _strip_ns(root)
     sectors: dict = {1: None, 2: None}
@@ -327,47 +306,6 @@ def _parse_meso_bboxes(root: ET.Element) -> dict:
     return sectors
 
 
-def _parse_nowcoast_times(root: ET.Element) -> list[str]:
-    """Return ISO time strings for goes_visible_imagery from nowCOAST WMS 1.3.0 caps."""
-    _strip_ns(root)
-
-    def _direct_time(layer_el: ET.Element) -> str:
-        for dim in layer_el.findall("Dimension"):
-            if (dim.attrib.get("name") or "").lower() == "time":
-                return (dim.text or "").strip()
-        return ""
-
-    def _walk(layer_el: ET.Element, inherited: str) -> list[str]:
-        time_text = _direct_time(layer_el) or inherited
-        name_el   = layer_el.find("Name")
-        if name_el is not None and (name_el.text or "").strip() == "goes_visible_imagery":
-            if time_text:
-                return [t.strip() for t in time_text.split(",") if t.strip()]
-        for child in layer_el.findall("Layer"):
-            result = _walk(child, time_text)
-            if result:
-                return result
-        return []
-
-    cap = root.find("Capability")
-    top = cap if cap is not None else root
-    for layer in top.findall("Layer"):
-        result = _walk(layer, "")
-        if result:
-            return result
-    return []
-
-
-def _parse_time(tstr: str) -> datetime:
-    s = (tstr or "").strip()
-    if s.endswith("Z"):
-        s = s[:-1] + "+00:00"
-    try:
-        return datetime.fromisoformat(s).astimezone(timezone.utc)
-    except Exception:
-        return datetime.now(timezone.utc)
-
-
 _MERC_R = 6378137.0
 _MERC_LAT_LIMIT = 85.05112878
 
@@ -393,10 +331,3 @@ def _iem_wms_url(layer: str, west: float, south: float, east: float, north: floa
     if time_str:
         base += f"&TIME={time_str}"
     return base
-
-
-def _strip_ns(el: ET.Element):
-    if "}" in el.tag:
-        el.tag = el.tag.split("}", 1)[1]
-    for child in el:
-        _strip_ns(child)

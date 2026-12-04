@@ -66,6 +66,65 @@ def targets(raw, spc_day: int, archive_ts: str | None = None) -> list[tuple[str,
     return found
 
 
+def reflow(text: str) -> str:
+    """Reflow pre-formatted NWS/SPC text for display at arbitrary width.
+
+    Processes line by line:
+    - Blank lines flush the current prose buffer as a paragraph.
+    - Indented lines and NWS structural tokens (lines starting with . / &&)
+      are emitted as-is after flushing any buffered prose.
+    - All other lines are accumulated and joined with spaces so the widget
+      can word-wrap at its own width without double-wrapping.
+    """
+    text = text.replace('\r\n', '\n').replace('\r', '\n')
+    out: list[str] = []
+    buf: list[str] = []
+
+    def flush():
+        if buf:
+            out.append(' '.join(buf))
+            buf.clear()
+
+    for line in text.split('\n'):
+        stripped = line.strip()
+        if not stripped:
+            flush()
+            out.append('')
+        elif line[:1] in (' ', '\t') or stripped.startswith(('.', '/')) or stripped == '&&':
+            flush()
+            out.append(line.rstrip())
+        else:
+            buf.append(stripped)
+
+    flush()
+
+    # collapse runs of more than one blank line
+    result = re.sub(r'\n{3,}', '\n\n', '\n'.join(out))
+    return result.strip()
+
+
+def short_title(title: str) -> str:
+    """A product's tab label, when more than one was clicked."""
+    t = title.upper()
+    if "CONVECTIVE OUTLOOK" in t:
+        return "Day 1"
+    if "MESOSCALE DISCUSSION" in t:
+        return "MD " + title.split()[-1]
+    if "TORNADO WATCH" in t:
+        return "Tor Watch " + title.split()[-1]
+    if "SEVERE THUNDERSTORM WATCH" in t:
+        return "SVR Watch " + title.split()[-1]
+    if "WARNING" in t:
+        dash = title.find("—")
+        if dash != -1:
+            return title[dash + 1:].strip()
+        return title[:14]
+    if t.startswith("NWS ") and "COUNTY WARNING AREA" not in t:
+        # e.g. "NWS OUN" → "NWS OUN"
+        return title[:10]
+    return title[:14]
+
+
 def _fetch(url: str) -> str:
     last_exc = None
     for attempt in range(3):

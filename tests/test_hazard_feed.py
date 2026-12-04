@@ -231,7 +231,7 @@ def test_a_failing_outlook_is_not_cleared_by_a_good_warnings_poll():
             raise URLError("down")
         return _ok(req, timeout)
     _cycle(f, spc_down)
-    _cycle(f, _ok)                                    # outlook isn't due yet
+    _cycle(f, spc_down)                               # retried, still down
     assert got == []
     f.set_spc_category_enabled("ENH", False)
     _cycle(f, _ok)
@@ -246,3 +246,25 @@ def test_an_unreadable_reply_is_tried_again():
     for _ in range(2):
         _cycle(f, lambda req, timeout: _Resp(b"{bad"))
     assert len(errors) == 2 and got == []
+
+
+@pytest.mark.parametrize("error", [HTTPError("u", 500, "", Message(), None), ConnectionResetError()])
+def test_a_failed_probability_layer_is_fetched_at_the_next_poll(error):
+    f = hf.HazardFeed()
+    f.set_spc_product_enabled("tor", True)
+    layers = {3: ["5"], 2: ["CIG1"]}
+
+    def served(down):
+        def opened(req, timeout):
+            layer = int(req.full_url.split("/query")[0].rsplit("/", 1)[1])
+            if layer == down:
+                raise error
+            return _Resp(json.dumps({"features": [
+                {"type": "Feature", "geometry": None, "properties": {"LABEL": x}}
+                for x in layers[layer]]}).encode())
+        return opened
+    _cycle(f, served(down=3))
+    assert _labels(f, "tor") == ["CIG1"]
+    _cycle(f, served(down=None))
+    assert _labels(f, "tor") == ["5", "CIG1"]
+

@@ -1,0 +1,11 @@
+# What `python -m web --replay` imports; versions as in envs/storm.yml.
+numpy==2.5.4
+pillow==13.0.0
+scipy==1.18.1
+matplotlib==3.10.9
+pandas==3.1.1
+xarray==2026.9.0
+pyproj==3.8.0
+metpy==1.7.1
+paho-mqtt==2.2.0
+requests==2.34.2

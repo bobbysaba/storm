@@ -69,6 +69,12 @@ def vehicle_obs_source(options=None):
     return FofsVehicleObsSource()
 
 
+def parse_vehicle_file(options, text, vehicle_id, file_date):
+    """The observations in one of those files, already read."""
+    from providers.nssl.archive.vehicle_obs_archive_fetcher import parse_vehicle_csv
+    return parse_vehicle_csv(text, vehicle_id, file_date=file_date)
+
+
 def live_sounding_fetcher(options, parent=None):
     """The lidar truck's soundings from the NSSL API; None without a key."""
     if not api_enabled():

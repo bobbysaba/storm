@@ -89,7 +89,7 @@ class RawLidarControls(Drawer):
             self._location_button.setText(self._status)
 
     def set_location(self, title: str | None, details: str = "") -> None:
-        """The picked lidar, e.g. 'Lidar truck · stop 2 of 4', with its
+        """The picked lidar, e.g. 'Lidar truck · 22:03Z deployment', with its
         position and scanning times on hover; None: none picked."""
         self._chosen = bool(title)
         self._location_button.setText(title or self._status)

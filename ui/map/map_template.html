@@ -1276,6 +1276,7 @@
         id: 'scan-sector-label', type: 'symbol', source: 'scan-sectors',
         layout: {
           'text-field': ['coalesce', ['get', 'label'], ['get', 'vehicle_id']],
+          'text-font': ['Noto Sans Bold'],
           'text-size': 11,
           'text-offset': [0, 1.1],
           'text-anchor': 'top'
@@ -4028,7 +4029,8 @@
           img.onerror = function() {
             done();
           };
-          img.src = '__STORM_BASE__/plots/' + encodeURIComponent(d.id) + '.png?v=' + d.generation;
+          img.src = '__STORM_BASE__/plots/' + encodeURIComponent(d.id) + '.png?v=' + d.generation +
+            (d.token ? '&t=' + encodeURIComponent(d.token) : '');
         })(item);
       }
     }
@@ -4101,6 +4103,7 @@
           lat: _ad.lat,
           lon: _ad.lon,
           name: _label,
+          token: _ad.token,
           generation: _generation
         });
       }
@@ -4282,11 +4285,12 @@
     };
 
     // One lidar sweep (ui/map/lidar_overlay.py), served by the scheme
-    // handler; kept just under the road layers, above the radar.
+    // handler; kept just under the road layers, above the radar, until the
+    // layers pill's order is applied.
     window.stormSetLidarImage = function(url, west, south, east, north) {
       var coords = [[west, north], [east, north], [east, south], [west, south]];
       try {
-        var src = map.getSource('lidar-image');
+        var src = map.getSource('lidar-image'), added = !src;
         if (src) {
           src.updateImage({url: url, coordinates: coords});
         } else {
@@ -4294,7 +4298,9 @@
           map.addLayer({id: 'lidar-image', type: 'raster', source: 'lidar-image',
                         paint: {'raster-opacity': 0.9, 'raster-fade-duration': 0}});
         }
-        try { map.moveLayer('lidar-image', 'road-unpaved'); } catch(_) {}
+        if (added || !window._stormLayersOrdered) {
+          try { map.moveLayer('lidar-image', 'road-unpaved'); } catch(_) {}
+        }
         map.setLayoutProperty('lidar-image', 'visibility', 'visible');
       } catch(e) { console.error('[STORM] lidar image error:', e.message || e); }
     };

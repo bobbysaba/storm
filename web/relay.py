@@ -3,21 +3,31 @@ their age, and the team's shared map items until they expire."""
 import json
 import logging
 import threading
+from bisect import bisect_right
 from datetime import datetime, timedelta, timezone
+
+import numpy as np
 
 from core import live_vehicles, units
 from core.annotation import ANNOTATION_TYPE_MAP
 from core.drawing import DRAWING_TYPE_MAP, FRONT_TYPE_KEYS
 from core.live_vehicles import LiveVehicles
+from core.scan_sector import ScanSector, feature_collection
 from core.vehicle_history import VehicleHistoryStore
 from network.expiry import seconds_until_reset
 from ui import palette as P
 from web.hub import Hub
+from web.plots import vehicle_plot
 
 log = logging.getLogger(__name__)
 
 # by age tier (core/live_vehicles.py): fresh, caution, aging, stale
 AGE_COLORS = (P.OK, P.WARN, P.WARN_5, P.ERROR)
+
+# how far back a vehicle's timeseries goes
+HISTORY_S = 12 * 3600
+# how far back a loop frame can show a vehicle's plot, as long as its track
+PAST_PLOTS_S = 90 * 60
 
 # which feed event sets which page function, and the key it is kept under
 HAZARD_CALLS = {
@@ -28,7 +38,7 @@ HAZARD_CALLS = {
 }
 
 
-def relay_hazards(feed, hub: Hub) -> None:
+def relay_hazards(feed, hub: Hub, texts=None) -> None:
     """Fetch every hazard layer, for Day 1, and send what arrives. Which layers
     a visitor sees is theirs to choose in the page, so the feed doesn't depend
     on who is looking."""
@@ -40,8 +50,10 @@ def relay_hazards(feed, hub: Hub) -> None:
     feed.set_spc_mds_enabled(True)
     feed.set_nws_enabled(True)
     for event, (fn, key) in HAZARD_CALLS.items():
-        getattr(feed, event).connect(
-            lambda *args, fn=fn, key=key: hub.publish(fn, list(args), key=key))
+        def send(*args, fn=fn, key=key):
+            args = texts.tag(key, list(args)) if texts else list(args)
+            hub.publish(fn, args, key=key)
+        getattr(feed, event).connect(send)
     feed.fetch_error.connect(lambda msg: log.warning("hazards: %s", msg))
 
 
@@ -67,16 +79,21 @@ def describe(v, age_min: float) -> dict:
             "age": live_vehicles.age_label(age_min), "lat": v.lat, "lon": v.lon,
             "time": obs.timestamp.astimezone(timezone.utc).strftime("%d %b %Y %H%M UTC"),
             "temp": temp(obs.temperature_c), "dew": temp(obs.dewpoint_c), "wind": wind,
-            "pres": "--" if obs.pressure_mb is None else f"{obs.pressure_mb:.1f}mb"}
+            "pres": "--" if obs.pressure_mb is None else f"{obs.pressure_mb:.1f}mb",
+            "met": live_vehicles.has_met_data(obs)}
 
 
 class VehicleBoard:
     """The team's vehicles, kept like the desktop's and sent to the hub: a
-    marker and a panel entry per vehicle, recolored as its data ages, gone after
-    live_vehicles.HIDE_AFTER_MIN. Safe to call from any thread."""
+    marker, a panel entry and a station plot per vehicle, recolored as its data
+    ages, gone after live_vehicles.HIDE_AFTER_MIN. Safe to call from any
+    thread."""
 
-    def __init__(self, hub: Hub, icon_for=lambda vid: None):
+    def __init__(self, hub: Hub, icon_for=lambda vid: None, plots=None):
         self._hub = hub
+        self._plots = plots
+        # what each vehicle's plot has shown: id -> (times, (key, color) of each)
+        self._past: dict[str, tuple[list, list]] = {}
         self._lock = threading.Lock()
         self._live = LiveVehicles(VehicleHistoryStore(), icon_for=icon_for)
         self._shown: dict[str, str] = {}        # the age each one was last sent with
@@ -97,14 +114,53 @@ class VehicleBoard:
             v, _ = self._live.update(obs)
             self._marker(v, age)
             self._entry(v, age)
+            self._plot(v, obs)
+
+    def history(self, vehicle_id: str, since: float = 0.0, until: float | None = None) -> dict | None:
+        """The vehicle's observations after ``since``, oldest first, as the
+        desktop's timeseries plots them: [epoch, temperature, dewpoint, wind
+        kt, wind direction, pressure mb]. None for a vehicle not on the map.
+        ``until`` is an ARCHIVE visitor's clock: nothing later is given, and the
+        vehicle needn't be on the map at the end of the day."""
+        with self._lock:
+            if until is None and vehicle_id not in self._live.vehicles:
+                return None
+            kept = self._live.history.get(vehicle_id)
+            if kept is None:
+                if vehicle_id not in self._live.vehicles:
+                    return None
+                return {"temp": units.temp_label(), "rows": []}
+            times = kept.times
+            end = len(times) if until is None else int(np.searchsorted(times, until, side="right"))
+            first = max(since, (times[end - 1] - HISTORY_S) if end else 0.0)
+            start = int(np.searchsorted(times, first, side="right"))
+            columns = [units.temp(kept.column("temperature_c")[start:end].astype(np.float64)),
+                       units.temp(kept.column("dewpoint_c")[start:end].astype(np.float64)),
+                       kept.column("wind_speed_ms")[start:end].astype(np.float64) * 1.94384,
+                       kept.column("wind_dir_deg")[start:end].astype(np.float64),
+                       kept.column("pressure_mb")[start:end].astype(np.float64)]
+            when = times[start:end].tolist()
+        values = [[None if v != v else round(v, 2) for v in column.tolist()] for column in columns]
+        return {"temp": units.temp_label(), "rows": [list(row) for row in zip(when, *values)]}
 
     def positions_at(self, when: datetime) -> dict:
-        """Where each vehicle was at ``when``, {id: [lat, lon]}, without the
-        ones not heard from by then. The radar loop shows these."""
+        """Where each vehicle was at ``when``, {id: [lat, lon, plot token]},
+        without the ones not heard from by then; no token without a plot. The
+        radar and satellite loops show these."""
+        t = when.timestamp()
+        found = {}
         with self._lock:
-            found = {v.id: v.track.position_at(when.timestamp())
-                     for v in self._live.vehicles.values()}
-        return {vehicle_id: list(pos) for vehicle_id, pos in found.items() if pos}
+            for v in self._live.vehicles.values():
+                pos = v.track.position_at(t)
+                if not pos:
+                    continue
+                found[v.id] = list(pos)
+                times, shown = self._past.get(v.id, ((), ()))
+                at = bisect_right(times, t) - 1
+                if at >= 0:
+                    # adding again keeps a live server able to render it
+                    found[v.id].append(self._plots.add(*shown[at]))
+        return found
 
     def tick(self, now: datetime | None = None) -> None:
         """Recolor the vehicles whose data has aged into another tier, and
@@ -130,6 +186,20 @@ class VehicleBoard:
             [v.id, v.lat, v.lon, AGE_COLORS[live_vehicles.age_tier(age)], v.icon_type, v.id, False],
             key=self._key(v.id))
 
+    def _plot(self, v, obs) -> None:
+        if self._plots is None:
+            return
+        shows = vehicle_plot(obs)
+        times, past = self._past.setdefault(v.id, ([], []))
+        t = obs.timestamp.timestamp()
+        if not times or t > times[-1]:
+            times.append(t)
+            past.append(shows)
+            old = bisect_right(times, t - PAST_PLOTS_S)
+            del times[:old], past[:old]
+        self._hub.status("plot", {"id": v.id, "lat": v.lat, "lon": v.lon,
+                                  "token": self._plots.add(*shows)}, key=f"plot:{v.id}")
+
     def _entry(self, v, age: float) -> None:
         self._shown[v.id] = live_vehicles.age_label(age)
         self._sent_age[v.id] = age
@@ -139,7 +209,9 @@ class VehicleBoard:
         self._live.vehicles.pop(vehicle_id, None)
         self._shown.pop(vehicle_id, None)
         self._sent_age.pop(vehicle_id, None)
+        self._past.pop(vehicle_id, None)
         self._hub.forget(f"panel:{vehicle_id}")
+        self._hub.forget(f"plot:{vehicle_id}")
         self._hub.drop(self._key(vehicle_id), "stormRemoveVehicle", [vehicle_id])
 
 
@@ -173,11 +245,12 @@ def _cone_details(c) -> dict:
 
 
 class ItemBoard:
-    """The team's annotations, drawings and storm cones, read only.
+    """The team's annotations, drawings, storm cones and scan sectors, read
+    only.
 
     The desktop is started fresh each field day; this server isn't, so it
-    expires items itself: annotations and drawings at the daily reset after
-    they last arrived (when the broker drops them too), cones an hour after
+    expires items itself: annotations, drawings and scan sectors at the daily
+    reset after they last arrived (when the broker drops them too), cones an hour after
     they were made. Safe to call from any thread."""
 
     def __init__(self, hub: Hub, daily_reset_utc: int):
@@ -185,15 +258,17 @@ class ItemBoard:
         self._reset_hour = daily_reset_utc
         self._lock = threading.Lock()
         self._expires: dict[tuple[str, str], datetime] = {}
+        self._scans: dict[str, ScanSector] = {}     # by vehicle id
 
-    def listen(self, annotations, drawings, cones) -> None:
-        """Take the items from the three syncs (network/*_sync.py)."""
+    def listen(self, annotations, drawings, cones, scans) -> None:
+        """Take the items from the four syncs (network/*_sync.py)."""
         annotations.annotation_received.connect(self.on_annotation)
         annotations.annotation_deleted.connect(lambda item_id, _at: self.remove("annotation", item_id))
         drawings.drawing_received.connect(self.on_drawing)
         drawings.drawing_deleted.connect(lambda item_id: self.remove("drawing", item_id))
         cones.cone_received.connect(self.on_cone)
         cones.cone_deleted.connect(lambda item_id: self.remove("cone", item_id))
+        scans.scan_received.connect(self.on_scan)
 
     def on_annotation(self, a, now: datetime | None = None) -> None:
         if a.type_key == "storm_motion":        # drawn as a cone, never a marker
@@ -213,6 +288,16 @@ class ItemBoard:
         self._add("cone", c.id, [c.id, json.dumps(c.build_geojson()), float(c.lat), float(c.lon)],
                   _cone_details(c), made + CONE_LIFE)
 
+    def on_scan(self, scan, now: datetime | None = None) -> None:
+        """One vehicle's current scan sector; an inactive one takes it off."""
+        if not scan.active:
+            self.remove("scan", scan.vehicle_id)
+            return
+        with self._lock:
+            self._expires["scan", scan.vehicle_id] = self._next_reset(now)
+            self._scans[scan.vehicle_id] = scan
+            self._send_scans()
+
     def tick(self, now: datetime | None = None) -> None:
         now = now or datetime.now(timezone.utc)
         with self._lock:
@@ -222,6 +307,11 @@ class ItemBoard:
     def remove(self, kind: str, item_id: str) -> None:
         with self._lock:
             self._remove_locked(kind, item_id)
+
+    def _send_scans(self) -> None:
+        # the page takes them all at once, as the desktop sends them
+        self._hub.publish("stormSetScanSectors", [json.dumps(feature_collection(list(self._scans.values())))],
+                          key="scans")
 
     def _next_reset(self, now: datetime | None) -> datetime:
         now = now or datetime.now(timezone.utc)
@@ -235,5 +325,9 @@ class ItemBoard:
 
     def _remove_locked(self, kind: str, item_id: str) -> None:
         self._expires.pop((kind, item_id), None)
+        if kind == "scan":
+            if self._scans.pop(item_id, None):
+                self._send_scans()
+            return
         self._hub.forget(f"info:{kind}:{item_id}")
         self._hub.drop(f"{kind}:{item_id}", ITEM_CALLS[kind][1], [item_id])

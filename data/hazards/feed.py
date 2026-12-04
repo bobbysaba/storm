@@ -5,6 +5,7 @@ import concurrent.futures
 import contextlib
 import gzip
 import hashlib
+import http.client
 import json
 import logging
 import threading
@@ -595,7 +596,8 @@ class HazardFeed:
         """Report a recoverable failure fetching ``what``, and carry on."""
         try:
             yield
-        except (HTTPError, URLError, TimeoutError, json.JSONDecodeError) as exc:
+        # OSError covers URLError, timeouts and a connection dropped mid-reply
+        except (OSError, http.client.HTTPException, json.JSONDecodeError) as exc:
             log.warning("%s fetch failed: %s", what, exc)
             self._fail("spc", f"{what} fetch failed: {exc}")
 
@@ -666,6 +668,9 @@ class HazardFeed:
 
         self._spc_cache_by_day[day] = tuple(fcs[k] for k in SPC_KEYS)
         self._spc_cache_time_by_day[day] = now
+        if "spc" in self._cycle_failed:
+            # a layer is missing or old: try again at the next poll, not in 15 minutes
+            self._spc_last_poll_by_day[day] = 0
         if any_changed:
             self.spc_received.emit(*self._spc_cache_by_day[day])
 

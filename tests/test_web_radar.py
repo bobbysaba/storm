@@ -108,9 +108,49 @@ def test_each_loop_scan_says_where_the_vehicles_were(monkeypatch):
 
 def test_a_scan_the_browser_cant_draw_is_left_out(board):
     hub, b = board
-    b.on_data("KTLX", "N0B", _scan(colormap="nws_vel"))
+    unpacked = _scan()
+    unpacked.value_table = None
+    b.on_data("KTLX", "N0B", unpacked)
     b.on_data("KTLX", "N0B", None)                      # didn't decode
     assert _radar_messages(hub) == []
+
+
+def _packed(product, values, azimuths, minutes=0):
+    """A scan whose gate codes index ``values``; code 0 is no data."""
+    table = np.full(256, np.nan, dtype=np.float32)
+    table[1:101] = np.arange(1, 101)
+    return RadarScan("KTLX", product, T0 + timedelta(minutes=minutes), np.asarray(values, np.uint8),
+                     -75, 75, "kt", "nws_vel", 35.333, -97.278, azimuths, 125.0, 250.0, value_table=table)
+
+
+def test_other_products_show_only_where_reflectivity_does():
+    # four 0.5 deg radials of reflectivity, three gates: strong, weak, none
+    ref = _packed("N0B", [[40, 2, 0], [2, 40, 0], [40, 40, 40], [0, 0, 0]], [0.25, 0.75, 1.25, 1.75])
+    same = _packed("N0G", np.full((4, 3), 7), [0.25, 0.75, 1.25, 1.75])
+    assert radar.masked(same, ref).raw.tolist() == [[7, 0, 0], [0, 7, 0], [7, 7, 7], [0, 0, 0]]
+    # 1 deg radials are cut in two, each half masked by its own reflectivity;
+    # gates past the reflectivity's reach are hidden
+    wide = _packed("N0C", [[5, 5, 5, 5], [6, 6, 6, 6]], [0.5, 1.5])
+    got = radar.masked(wide, ref)
+    assert got.raw.tolist() == [[5, 0, 0, 0], [0, 5, 0, 0], [6, 6, 6, 0], [0, 0, 0, 0]]
+    assert got.azimuths_deg.tolist() == [0.25, 0.75, 1.25, 1.75]
+    assert (wide.raw == [[5] * 4, [6] * 4]).all()           # the scan given is left alone
+
+
+def test_each_product_has_its_own_loop_masked_by_the_nearest_reflectivity(board):
+    hub, b = board
+    az = np.arange(360) + 0.5
+    for minutes, strong in ((0, 40), (5, 2)):
+        b.on_data("KTLX", "N0B", _packed("N0B", np.full((360, 10), strong), az, minutes))
+    for minutes in (1, 4):
+        b.on_data("KTLX", "N0G", _packed("N0G", np.full((360, 10), 7), az, minutes))
+    client = hub.connect()
+    sent = [json.loads(client.messages.get_nowait()) for _ in range(client.messages.qsize())]
+    loops = {m["radar"]["product"]: m["radar"]["frames"] for m in sent if "radar" in m}
+    assert {p: len(f) for p, f in loops.items()} == {"N0B": 2, "N0G": 2}
+    shown = [int(np.asarray(Image.open(io.BytesIO(b.texture(f["token"], "data")))).max())
+             for f in loops["N0G"]]
+    assert shown == [7, 0]
 
 
 def test_the_server_serves_textures_by_token_only(board):

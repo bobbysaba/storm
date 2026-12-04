@@ -1,47 +1,10 @@
-import re
-
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QToolButton, QTextEdit, QSizePolicy
 )
 from PyQt6.QtCore import Qt, QPropertyAnimation, QEasingCurve, pyqtSignal
 from PyQt6.QtGui import QFont
 
-
-def _reflow(text: str) -> str:
-    """Reflow pre-formatted NWS/SPC text for display at arbitrary width.
-
-    Processes line by line:
-    - Blank lines flush the current prose buffer as a paragraph.
-    - Indented lines and NWS structural tokens (lines starting with . / &&)
-      are emitted as-is after flushing any buffered prose.
-    - All other lines are accumulated and joined with spaces so the widget
-      can word-wrap at its own width without double-wrapping.
-    """
-    text = text.replace('\r\n', '\n').replace('\r', '\n')
-    out: list[str] = []
-    buf: list[str] = []
-
-    def flush():
-        if buf:
-            out.append(' '.join(buf))
-            buf.clear()
-
-    for line in text.split('\n'):
-        stripped = line.strip()
-        if not stripped:
-            flush()
-            out.append('')
-        elif line[:1] in (' ', '\t') or stripped.startswith(('.', '/')) or stripped == '&&':
-            flush()
-            out.append(line.rstrip())
-        else:
-            buf.append(stripped)
-
-    flush()
-
-    # collapse runs of more than one blank line
-    result = re.sub(r'\n{3,}', '\n\n', '\n'.join(out))
-    return result.strip()
+from data.hazards.discussion import reflow, short_title
 
 
 class OutlookPanel(QWidget):
@@ -115,31 +78,11 @@ class OutlookPanel(QWidget):
             return
         self._tabs[title] = text
         if title == self._active_tab:
-            self._text_edit.setPlainText(_reflow(text))
+            self._text_edit.setPlainText(reflow(text))
 
     def close_panel(self):
         self._close_animated()
 
-
-    def _short_title(self, title: str) -> str:
-        t = title.upper()
-        if "CONVECTIVE OUTLOOK" in t:
-            return "Day 1"
-        if "MESOSCALE DISCUSSION" in t:
-            return "MD " + title.split()[-1]
-        if "TORNADO WATCH" in t:
-            return "Tor Watch " + title.split()[-1]
-        if "SEVERE THUNDERSTORM WATCH" in t:
-            return "SVR Watch " + title.split()[-1]
-        if "WARNING" in t or "Warning" in title:
-            dash = title.find("—")
-            if dash != -1:
-                return title[dash + 1:].strip()
-            return title[:14]
-        if t.startswith("NWS ") and "COUNTY WARNING AREA" not in t:
-            # e.g. "NWS OUN" → "NWS OUN"
-            return title[:10]
-        return title[:14]
 
     def _rebuild_tabs(self):
         while self._tab_layout.count():
@@ -155,7 +98,7 @@ class OutlookPanel(QWidget):
         self._tab_row.show()
         for title in self._tabs:
             btn = QToolButton()
-            btn.setText(self._short_title(title))
+            btn.setText(short_title(title))
             btn.setObjectName("outlookTabBtn")
             btn.setCheckable(True)
             btn.setChecked(title == self._active_tab)
@@ -167,7 +110,7 @@ class OutlookPanel(QWidget):
     def _switch_tab(self, title: str):
         self._active_tab = title
         self._title_label.setText(title)
-        self._text_edit.setPlainText(_reflow(self._tabs.get(title, "Loading…")))
+        self._text_edit.setPlainText(reflow(self._tabs.get(title, "Loading…")))
         for t, btn in self._tab_buttons.items():
             btn.setChecked(t == title)
 

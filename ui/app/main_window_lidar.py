@@ -307,16 +307,14 @@ class MainWindowLidarMixin:
     # -- the location markers ------------------------------------------------------------
 
     def _lidar_place(self, loc) -> str:
-        """'CLAMPS1 trailer · NWC Vehicle Bay', 'Lidar truck · stop 2 of 4'"""
-        total = sum(1 for other in self._lidar_locations if other.instrument == loc.instrument)
+        """'CLAMPS1 trailer · NWC Vehicle Bay', 'Lidar truck · 22:03Z deployment'"""
         name = self._lidar_source_text(loc.instrument, "name")
-        return f"{name} · {loc.place or f'stop {loc.number} of {total}'}"
+        return f"{name} · {loc.place or loc.deployment}"
 
     def _lidar_marker_label(self, loc) -> str:
-        """The map marker's text: a mobile lidar's numbers its stops ('Truck 2')."""
-        marker = self._lidar_source_text(loc.instrument, "marker")
+        """The map marker's text: a mobile lidar's says which deployment."""
         mobile = any(s.mobile for s in self._archive_raw_lidar.sources if s.instrument == loc.instrument)
-        return f"{marker} {loc.number}" if mobile else marker
+        return loc.deployment if mobile else self._lidar_source_text(loc.instrument, "marker")
 
     def _lidar_source_text(self, instrument: str, field: str) -> str:
         """A lidar's name or marker from the provider's sources (NSSL's
@@ -384,7 +382,7 @@ class MainWindowLidarMixin:
         self._lidar_scans = loc.scans
         self._lidar_generation += 1
         self._lidar_drawn_key = None
-        self.map_widget.clear_lidar_image()
+        self._draw_lidar_image(None)
         self._lidar_activity_begin("lidar-location", f"Loading {self._lidar_place(loc)}…")
         self._lidar_awaiting_first_render = True
         self._load_lidar_large(loc.instrument)        # any larger files follow in the background
@@ -493,9 +491,21 @@ class MainWindowLidarMixin:
         self._lidar_generation += 1
         self._lidar_drawn_key = None
         if not on:
-            self.map_widget.clear_lidar_image()
+            self._draw_lidar_image(None)
             return
         self._render_lidar_sweep()
+
+    def _draw_lidar_image(self, result: dict | None):
+        """Put a rendered sweep on the map, or take it off (None); the layers
+        pill lists it while it's there."""
+        if result is None:
+            self.map_widget.clear_lidar_image()
+        else:
+            self.map_widget.set_lidar_image(result["png"], result["bounds"])
+        self._lidar_on_map = result is not None
+        listed = getattr(self, "_set_layer_active", None)
+        if listed is not None:
+            listed("lidar", self._lidar_on_map)
 
     def _on_lidar_field_selected(self, field: str):
         self._lidar_field = field
@@ -574,9 +584,9 @@ class MainWindowLidarMixin:
             if "error" in result:
                 if not result.get("quiet"):
                     self.status_msg_label.setText(f"Lidar: {result['error']}")
-                self.map_widget.clear_lidar_image()
+                self._draw_lidar_image(None)
             else:
-                self.map_widget.set_lidar_image(result["png"], result["bounds"])
+                self._draw_lidar_image(result)
                 meta = result["metadata"]
                 self.status_msg_label.setText(
                     f"Lidar: {self._lidar_place(self._lidar_location)} · {meta['scan']} · "

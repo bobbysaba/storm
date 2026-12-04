@@ -1,0 +1,12 @@
+{
+  "title": "STORM replaying 17 May 2026",
+  "intro": "This is the browser viewer for STORM, a field display for teams working around severe storms. It is showing a recorded afternoon in central Nebraska, not current weather.",
+  "sections": [
+    ["What is real",
+     "Radar (KUEX), satellite, SPC outlooks, watches and mesoscale discussions, NWS warnings, surface reports and soundings are from public archives, as they stood at each time. The vehicle tracks and observations, lidar, drawings and notes are what the NSSL team recorded or shared that day."],
+    ["What is simulated",
+     "MONITOR plays 21:30 to 00:00 UTC as if it were happening now, then starts over. MQTT OK marks where a team's live data link would report; nothing is connected to a vehicle. ARCHIVE covers 21:30 to 01:00 UTC on a clock you control."],
+    ["What is left out",
+     "You can look around, but not add or change anything. Some desktop tools aren't here, including storm tracking, lidar stares and routing."]
+  ]
+}

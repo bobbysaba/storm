@@ -166,6 +166,14 @@ PRODUCT_META = {
         "vmax":      75.0,
         "colormap": "nws_vel",
     },
+    # Super-res base velocity at 0.5 deg (the browser viewer's velocity)
+    "N0G": {
+        "name":     "Base Velocity",
+        "units":    "kt",
+        "vmin":     -75.0,
+        "vmax":      75.0,
+        "colormap": "nws_vel",
+    },
     # Legacy 16-level storm-relative velocity fallback (kt, ±64 kt range)
     "N0S": {
         "name":     "Storm Relative Velocity",

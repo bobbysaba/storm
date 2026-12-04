@@ -21,6 +21,7 @@ import paho.mqtt.client as mqtt
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from core.annotation import Annotation  # noqa: E402
 from core.drawing import DrawingAnnotation  # noqa: E402
+from core.scan_sector import ScanSector  # noqa: E402
 from core.storm_cone import StormCone  # noqa: E402
 from headless.storm_headless import topics, vehicle_payload  # noqa: E402
 from headless.storm_headless.observation import Observation  # noqa: E402
@@ -93,8 +94,13 @@ def shared_items() -> list[tuple[str, dict]]:
         "dryline", [list(offset(-14, y)) for y in (-60, -25, 0, 25, 60)], creator=CREATOR)
     cone = StormCone("demo-cone", *offset(-40, 18), heading=240.0, speed_kts=25.0,
                      creator=CREATOR, created_at=now - timedelta(minutes=4))
+    lat, lon = offset(*dict((v[0], v[3]) for v in VEHICLES)["lidar1"][0])
+    scan = ScanSector("lidar1", True, "sector", lat, lon, range_m=8000.0, azimuth_deg=300.0,
+                      beam_width_deg=90.0)
+    # a scan sector's topic ends in its vehicle's id
     return [(topics.ANNOTATIONS, a.to_dict()) for a in (closure, flooded, debris)] + [
-        (topics.DRAWINGS, dryline.to_dict()), (topics.CONES, cone.to_dict())]
+        (topics.DRAWINGS, dryline.to_dict()), (topics.CONES, cone.to_dict()),
+        (topics.SCAN_SECTORS, scan.to_dict() | {"id": "lidar1"})]
 
 
 def connect() -> mqtt.Client:

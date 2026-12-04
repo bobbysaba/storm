@@ -1,6 +1,6 @@
 /* The desktop's chrome in the browser. Values follow ui/theme.py and the
    widgets it styles; color names are ui/palette.py tokens, filled in by web/server.py. */
-#sv-top, #sv-status, #sv-timeline, #sv-gear, #sv-settings {
+#sv-top, #sv-status, #sv-timeline, #sv-gear, #sv-settings, #sv-layers, #sv-keys {
   font-family: "Segoe UI", "Helvetica Neue", sans-serif;
   color: $text;
   z-index: 5;
@@ -28,7 +28,7 @@
   border: 1px solid $border_soft@0.55;
   border-radius: 12px;
 }
-#sv-toolbar { display: flex; gap: 4px; padding: 3px 8px; }
+#sv-toolbar { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; padding: 3px 8px; }
 #sv-toolbar .sv-tool {
   display: flex;
   align-items: center;
@@ -83,8 +83,19 @@
 .sv-check input { margin: 0; accent-color: $accent; }
 .sv-opacity input { width: 90px; margin: 0; accent-color: $accent; }
 #sv-radar .sv-day { text-align: center; }
+.sv-product { min-width: 128px; padding: 0 8px; line-height: normal; font-family: inherit; cursor: pointer; }
+.sv-product option { background: $bg_panel; color: $text; }
+.sv-tilt { width: 74px; line-height: normal; font-family: inherit; cursor: pointer; }
+.sv-tilt option { background: $bg_panel; color: $text; }
+.sv-dealias[hidden] { display: none; }
+.sv-set.sv-dealias.on { background: $accent; border-color: $accent; color: $bg_base; }
 .sv-drawer input:focus-visible { outline: 2px solid $accent; outline-offset: 1px; }
 .sv-scan { margin-left: 4px; font-size: 11px; color: $error_soft; }
+.sv-row button:disabled { opacity: 0.4; cursor: default; background: transparent; border-color: $border; color: $text; }
+.sv-sattime { margin-left: 8px; font-size: 11px; color: $text_secondary; }
+.sv-ir { display: flex; align-items: center; gap: 6px; padding: 4px 4px 1px; font-size: 10px; color: $text_secondary; }
+.sv-ir[hidden] { display: none; }
+.sv-irbar { width: 220px; height: 10px; }
 #sv-toolbar .sv-tool { position: relative; }
 #sv-toolbar .sv-tool.dot-stale::after, #sv-toolbar .sv-tool.dot-error::after {
   content: "";
@@ -182,13 +193,118 @@
 .sv-time { font-size: 11px; }
 .sv-grid { display: grid; grid-template-columns: repeat(4, minmax(85px, auto)); gap: 2px 10px; }
 
+/* vehicle panel's "station plots", and the details' TIMESERIES button */
+.sv-head .sv-space { flex: 1; }
+.sv-plots { height: auto; color: $text_secondary; }
+#sv-top .sv-series-open {
+  padding: 2px 6px;
+  background: transparent;
+  border: 1px solid $info;
+  border-radius: 3px;
+  color: $info;
+  font-size: 11px;
+  font-weight: 600;
+}
+#sv-top .sv-series-open:hover { background: $info@0.1; }
+
+/* surface drawer */
+.sv-column-tight { display: flex; flex-direction: column; align-items: center; }
+.sv-column-tight .sv-check { height: 18px; }
+.sv-row .sv-link { height: auto; padding: 0; border: 0; font-size: 11px; color: $accent; }
+.sv-row .sv-link:hover { background: transparent; text-decoration: underline; }
+.sv-row .sv-link[hidden], .sv-surface-legend[hidden] { display: none; }
+.sv-surface-status { padding: 2px 4px; text-align: center; font-size: 11px; color: $text_secondary; }
+.sv-surface-legend {
+  padding: 3px 4px 1px;
+  border-top: 1px solid $text_label;
+  white-space: pre-wrap;
+  text-align: center;
+  font-size: 11px;
+  font-weight: 600;
+  color: $text_label;
+}
+#sv-surface.open { align-self: center; }
+#sv-surface .sv-row button.on { background: $accent; border-color: $accent; color: $bg_base; }
+#sv-surface .sv-row .sv-link:hover { color: $accent; }
+/* while a box is being drawn, a finger drags it rather than the page */
+body.sv-boxing .maplibregl-canvas-container { touch-action: none; }
+
+/* vehicle timeseries window, in the desktop dialog's colors */
+#sv-series {
+  position: fixed;
+  z-index: 300;           /* over the map page's tooltips and legend button */
+  inset: 8px;
+  margin: auto;           /* the map page resets margins */
+  box-sizing: border-box;
+  max-width: 1100px;
+  max-height: 740px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 7px 10px;
+  background: #0a0a0f;
+  border: 1px solid $border;
+  border-radius: 8px;
+  font-family: "Segoe UI", "Helvetica Neue", sans-serif;
+  color: $text;
+}
+#sv-series[hidden] { display: none; }
+.sv-series-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.sv-series-title { font-size: 11px; font-weight: 700; white-space: pre-wrap; }
+.sv-series-close {
+  padding: 0 6px;
+  background: transparent;
+  border: 0;
+  color: $text_muted;
+  font-size: 18px;
+  cursor: pointer;
+}
+.sv-series-close:hover { color: $text; }
+.sv-series-pills { display: flex; gap: 6px; overflow-x: auto; flex: none; padding: 2px; }
+.sv-series-pill {
+  flex: none;
+  height: 26px;
+  padding: 2px 12px;
+  border: 1px solid;
+  border-radius: 12px;
+  font: 700 11px "Segoe UI", "Helvetica Neue", sans-serif;
+  cursor: pointer;
+}
+.sv-series-pill:disabled { opacity: 0.35; cursor: default; }
+#sv-series button:focus-visible { outline: 2px solid $accent; outline-offset: 1px; }
+.sv-series-area { position: relative; flex: 1; min-height: 0; overflow: hidden; }
+.sv-series-area canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: crosshair; }
+.sv-series-read {
+  position: absolute;
+  left: 0;
+  right: 0;
+  transform: translateY(-50%);
+  display: flex;
+  justify-content: center;
+  gap: 14px;
+  white-space: pre;
+  pointer-events: none;
+  font: 600 10px ui-monospace, "DejaVu Sans Mono", monospace;
+}
+.sv-series-note {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  color: $text_muted;
+  pointer-events: none;
+}
+.sv-series-note[hidden] { display: none; }
+
 /* status pill, bottom left */
 #sv-status {
   position: absolute;
   left: 8px;
   bottom: 8px;
   box-sizing: border-box;
-  width: 389px;
+  width: calc(389px * var(--text-scale, 1));
   max-width: calc(100vw - 16px);
   padding: 5px 10px;
   display: flex;
@@ -202,11 +318,13 @@
   letter-spacing: 0.5px;
   color: $text_secondary;
 }
-.sv-line { display: flex; align-items: center; gap: 8px; height: 16px; white-space: nowrap; }
+.sv-line { display: flex; align-items: center; gap: 8px; height: calc(16px * var(--text-scale, 1)); white-space: nowrap; }
+.sv-line[hidden] { display: none; }
 .sv-div { width: 1px; height: 9px; background: $divider; }
 .sv-coords { white-space: pre; font-variant-numeric: tabular-nums; }
 .sv-count { margin-left: auto; }
 .sv-space { flex: 1; }
+#sv-status.replay { width: calc(478px * var(--text-scale, 1)); }
 #sv-status .sv-badge { font-size: 12px; font-weight: 600; letter-spacing: 1px; }
 .sv-clock { font-size: 12px; font-variant-numeric: tabular-nums; }
 #sv-status .sv-label { color: $text_label; overflow: hidden; text-overflow: ellipsis; }
@@ -255,6 +373,11 @@
 .sv-strip { position: relative; flex: 1; min-width: 60px; height: 26px; cursor: pointer; touch-action: none; }
 .sv-track { position: absolute; left: 4px; right: 4px; top: 13px; height: 1px; background: $border_soft; }
 .sv-tick { position: absolute; top: 6px; width: 1.5px; height: 6px; margin-left: -0.75px; background: $text_secondary; }
+.sv-sattick {
+  position: absolute; top: 15px; box-sizing: border-box; width: 5px; height: 6px; margin-left: -2.5px;
+  border: 1px solid $info; background: $info;
+}
+.sv-sattick.hollow { background: transparent; }
 .sv-cursor { position: absolute; top: 1px; bottom: 1px; width: 2px; margin-left: -1px; background: $accent; }
 .sv-cursor[hidden] { display: none; }
 .sv-time-label {
@@ -284,21 +407,163 @@
 }
 #sv-gear svg { width: 16px; height: 16px; }
 #sv-gear.on { background: $accent; color: $bg_base; }
-#sv-settings { position: absolute; top: 44px; right: 8px; z-index: 6; display: flex; align-items: center; padding: 6px 8px; }
+#sv-settings {
+  position: absolute;
+  top: 44px;
+  right: 8px;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-width: calc(100vw - 16px);
+  padding: 6px 8px;
+}
 #sv-settings[hidden] { display: none; }
-.sv-setting { width: 72px; font-size: 11px; font-weight: 600; letter-spacing: 0.5px; color: $text_muted; }
-.sv-veh {
+.sv-setting-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.sv-setting {
+  width: calc(72px * var(--text-scale, 1));
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.5px;
+  color: $text_muted;
+}
+.sv-set {
   height: 26px;
-  padding: 3px 10px;
-  font: 500 11px "Segoe UI", "Helvetica Neue", sans-serif;
-  color: $text_secondary;
-  background: $bg_elevated;
+  padding: 3px 8px;
+  background: transparent;
   border: 1px solid $border;
   border-radius: 6px;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.5px;
+  color: $text_secondary;
   cursor: pointer;
 }
-.sv-veh.on { border-color: $info; color: $info; }
-#sv-gear:focus-visible, .sv-veh:focus-visible { outline: 2px solid $accent; outline-offset: 1px; }
+.sv-set:hover { background: $info@0.08; border-color: $info; color: $text_bright; }
+.sv-set.on { background: $info@0.18; border-color: $info; color: $info; font-weight: 600; }
+#sv-gear:focus-visible, .sv-set:focus-visible { outline: 2px solid $accent; outline-offset: 1px; }
+
+/* the map tool's prompt, under the drawers */
+.sv-banner {
+  padding: 5px 12px;
+  background: $bg_panel@0.92;
+  border: 1px solid $accent@0.6;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.5px;
+  white-space: pre-wrap;
+  text-align: center;
+  color: $accent;
+}
+.sv-banner[hidden] { display: none; }
+
+/* layers pill, above the status pill; it opens upwards */
+#sv-layers {
+  position: absolute;
+  left: 8px;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+}
+#sv-layers > .sv-pill:first-child {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 228px;
+  max-height: 45vh;
+  padding: 8px 10px;
+}
+#sv-layers > .sv-pill[hidden] { display: none; }
+#sv-layers button { font-family: inherit; cursor: pointer; }
+#sv-layers button:disabled { color: $text_disabled; cursor: default; }
+#sv-layers button:focus-visible { outline: 2px solid $accent; outline-offset: 1px; }
+.sv-layer-toggle {
+  align-self: flex-start;
+  padding: 5px 10px;
+  white-space: pre;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.5px;
+  color: $text_secondary;
+}
+#sv-layers > .sv-pill:not([hidden]) + .sv-layer-toggle { align-self: stretch; }
+#sv-layers .sv-layer-toggle:hover { border-color: $info; color: $info; }
+.sv-layer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 4px;
+  border-bottom: 1px solid $border_subtle;
+}
+.sv-layer-title { font-size: 11px; font-weight: 700; letter-spacing: 1.3px; color: $info; }
+.sv-layer-reset {
+  height: 20px;
+  padding: 0 6px;
+  background: transparent;
+  border: 1px solid $border;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  color: $text_muted;
+}
+.sv-layer-rows { display: flex; flex-direction: column; gap: 2px; min-height: 0; overflow-y: auto; }
+.sv-layer { display: flex; align-items: center; gap: 4px; padding: 1px 0; }
+.sv-layer-name { flex: 1; font-size: 11px; font-weight: 500; color: $text_secondary; }
+.sv-layer-dot { font-size: 11px; color: $ok; }
+.sv-layer button {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  background: transparent;
+  border: 1px solid $border_subtle;
+  border-radius: 3px;
+  font-size: 11px;
+  color: $text_secondary;
+}
+.sv-layer button:hover:enabled, .sv-layer-reset:hover { border-color: $info; color: $info; }
+.sv-layer-apply {
+  padding: 4px 0;
+  background: $accent@0.12;
+  border: 1px solid $accent;
+  border-radius: 5px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.8px;
+  color: $accent;
+}
+.sv-layer-apply:hover { background: $accent@0.22; }
+
+/* the ? list, as the desktop's */
+#sv-keys {
+  position: fixed;
+  z-index: 250;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  box-sizing: border-box;
+  width: max-content;
+  max-width: calc(100vw - 16px);
+  max-height: calc(100vh - 16px);
+  overflow: auto;
+  padding: 14px 18px 16px;
+  background: $bg_panel@0.97;
+  border: 1px solid $border_soft@0.7;
+  border-radius: 12px;
+}
+#sv-keys[hidden] { display: none; }
+#sv-keys h2 { margin: 0 0 10px; font-size: 13px; font-weight: 700; letter-spacing: 1px; color: $text; }
+#sv-keys h3 { margin: 0 0 6px; font-size: 11px; font-weight: 700; letter-spacing: 0.8px; color: $text_muted; }
+.sv-key-columns { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px 28px; }
+#sv-keys dl { display: grid; grid-template-columns: auto auto; gap: 4px 10px; margin: 0; font-size: 12px; }
+#sv-keys dt { text-align: right; font-weight: 700; color: $accent; }
+#sv-keys dd { margin: 0; color: $text_secondary; }
+#sv-keys p { margin: 10px 0 0; font-size: 11px; color: $text_muted; }
+
 body:has(#sv-gear) .maplibregl-ctrl-top-right { margin-right: 40px; }
 /* narrower than this, a centred toolbar would run into the attribution */
 @media (max-width: 940px) {
@@ -352,12 +617,82 @@ body:has(#sv-gear) .maplibregl-ctrl-top-right { margin-right: 40px; }
 #sv-item .sv-close:hover { border-color: $border_strong; background: $bg_hover; }
 #sv-item .sv-close:focus-visible { outline: 2px solid $accent; outline-offset: 1px; }
 
+/* clicked hazards' text, as the desktop's outlook panel */
+#sv-text {
+  position: absolute;
+  top: 54px;
+  right: 8px;
+  bottom: 48px;
+  z-index: 7;
+  box-sizing: border-box;
+  width: 340px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px 12px;
+  background: $bg_panel@0.95;
+  border: 1px solid $border_soft@0.55;
+  border-radius: 12px;
+  font-family: "Segoe UI", "Helvetica Neue", sans-serif;
+}
+#sv-text[hidden], .sv-text-tabs[hidden] { display: none; }
+.sv-text-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+#sv-text h2 { margin: 0; padding-top: 4px; font-size: 10px; font-weight: 700; letter-spacing: 1.2px; color: $info; }
+.sv-text-close {
+  padding: 0 4px;
+  background: transparent;
+  border: 0;
+  color: $text_muted;
+  font-size: 16px;
+  cursor: pointer;
+}
+.sv-text-close:hover { color: $text; }
+.sv-text-tabs { display: flex; flex-wrap: wrap; gap: 4px; }
+.sv-text-tabs button {
+  padding: 4px 12px;
+  background: $white@0.05;
+  border: 1px solid $border_soft@0.5;
+  border-radius: 4px;
+  color: $text_label;
+  font: 600 10px "Segoe UI", "Helvetica Neue", sans-serif;
+  cursor: pointer;
+}
+.sv-text-tabs button:hover { background: $info@0.12; border-color: $info@0.4; color: $text_secondary; }
+.sv-text-tabs button.on { background: $info@0.18; border-color: $info; color: $info; }
+.sv-text-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding: 4px 8px 0 4px;
+  font-size: 11px;
+  line-height: 1.4;
+  color: $text_secondary;
+  user-select: text;
+  scrollbar-width: thin;
+  scrollbar-color: $border transparent;
+}
+#sv-text button:focus-visible, .sv-text-body:focus-visible { outline: 2px solid $accent; outline-offset: 1px; }
+/* a phone: a sheet over the lower part, so the clicked place stays in view */
+@media (max-width: 640px) {
+  #sv-text { left: 8px; width: auto; top: 45%; bottom: 8px; font-size: 12px; }
+  .sv-text-body { font-size: 12px; }
+}
+
+/* the map's hover tooltip can reach past the right edge, and on a phone that
+   zooms the whole page out unless it is fixed */
+#hazard-tooltip { position: fixed !important; }
+
 @media (prefers-reduced-motion: reduce) { .sv-drawer { transition: none; } }
 
 /* a phone: clear of the map's attribution, zoom and legend buttons */
 @media (max-width: 640px) {
   #sv-top { top: 40px; }
-  #sv-status { bottom: 40px; width: calc(100vw - 64px); }
+  /* four toolbar buttons have to fit */
+  #sv-toolbar { gap: 2px; padding: 3px 4px; }
+  #sv-toolbar .sv-tool { padding: 3px 6px; }
+  #sv-status, #sv-status.replay { bottom: 40px; width: calc(100vw - 64px); }
   .sv-line { flex-wrap: wrap; height: auto; row-gap: 2px; }
   .sv-div, .sv-space { display: none; }
   .sv-count { margin-left: 0; }
@@ -368,3 +703,435 @@ body:has(#sv-gear) .maplibregl-ctrl-top-right { margin-right: 40px; }
 @media (max-width: 640px), (max-height: 500px) {
   #sv-vehicles, #sv-detail { max-height: 22vh; }
 }
+
+@media (max-width: 420px) {
+  #sv-toolbar .sv-tool svg { display: none; }
+  /* six buttons */
+  #sv-toolbar .sv-tool { padding: 3px 2px; letter-spacing: 0; font-size: 10px; }
+  /* they wrap to two rows, where a divider would end up at a row's end */
+  #sv-toolbar .sv-group { display: none; }
+}
+
+/* MONITOR | ARCHIVE, top left, where the server can do both */
+#sv-modes, #sv-archive, #sv-popover, #sv-jump {
+  font-family: "Segoe UI", "Helvetica Neue", sans-serif;
+  color: $text;
+  z-index: 5;
+}
+#sv-modes {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+}
+#sv-modes a, #sv-modes button {
+  display: flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 7px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  text-decoration: none;
+  color: $text_muted;
+}
+#sv-modes button { background: none; border: 0; font-family: inherit; cursor: pointer; }
+#sv-modes a:hover, #sv-modes button:hover { background: $bg_hover; color: $text_bright; }
+#sv-modes a.on { background: $info@0.18; color: $info; }
+#sv-modes a.archive.on { background: $mode_archive@0.18; color: $mode_archive; }
+#sv-modes a:focus-visible, #sv-modes button:focus-visible { outline: 2px solid $accent; outline-offset: 1px; }
+/* the toolbar would run into the modes or the attribution (placeToolbar) */
+body.sv-stack #sv-top { top: 48px; }
+/* a phone's first row is the map's attribution and the gear */
+@media (max-width: 600px) {
+  #sv-modes { top: 46px; }
+  body:has(#sv-modes) #sv-top { top: 86px; }
+}
+
+/* ARCHIVE: the coordinates chip and its popover (ui/widgets/archive_status.py) */
+#sv-status.chip {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  width: auto;
+  font-family: inherit;
+  cursor: pointer;
+}
+#sv-status.chip:focus-visible { outline: 2px solid $accent; outline-offset: 1px; }
+#sv-status.chip .sv-coords { min-width: calc(124px * var(--text-scale, 1)); text-align: left; }
+#sv-popover {
+  position: absolute;
+  left: 8px;
+  z-index: 7;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 300px;
+  max-width: calc(100vw - 16px);
+  box-sizing: border-box;
+  padding: 8px 12px;
+  background: $bg_panel@0.95;
+  border: 1px solid $border_soft_2@0.5;
+  border-radius: 8px;
+  font-size: 11px;
+  color: $text_label;
+}
+#sv-popover[hidden] { display: none; }
+#sv-popover .muted { color: $text_muted; }
+#sv-popover .ok { color: $ok; }
+.sv-head-title { font-weight: 700; letter-spacing: 0.8px; color: $text_muted; }
+.sv-version { margin-top: 4px; }
+
+/* ARCHIVE: the playback bar (ui/theme.py #archiveControls) */
+body .maplibregl-ctrl-bottom-right { bottom: calc(10px + var(--sv-lift, 0px)) !important; }
+body .maplibregl-ctrl-bottom-left { bottom: calc(10px + var(--sv-lift-scale, 0px)) !important; }
+body #storm-legend { bottom: calc(10px + var(--sv-lift, 0px)); }
+#sv-archive {
+  position: absolute;
+  bottom: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 5px 10px;
+  background: $bg_panel@0.88;
+  border: 1px solid $border_soft_2@0.5;
+  border-radius: 8px;
+}
+.sv-archive-row { display: flex; align-items: center; gap: 5px; font-size: 11px; white-space: nowrap; }
+.sv-archive-clock { gap: 8px; letter-spacing: 0.5px; overflow: hidden; }
+.sv-archive-badge { font-weight: 700; letter-spacing: 1px; color: $mode_archive; }
+.sv-archive-date { font-weight: 600; color: $text_secondary; }
+.sv-archive-utc { font-weight: 700; font-variant-numeric: tabular-nums; }
+.sv-archive-local { font-weight: 500; color: $text_label; font-variant-numeric: tabular-nums; }
+.sv-vline { width: 1px; align-self: stretch; margin: 3px 0; background: $divider; }
+.sv-archive-row button {
+  min-width: 28px;
+  height: 22px;
+  padding: 0;
+  background: $bg_elevated@0.34;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  color: $text_secondary;
+  cursor: pointer;
+}
+.sv-archive-row button:hover { background: $bg_hover@0.85; border-color: $border_soft@0.75; color: $text_bright; }
+.sv-archive-row button.on { background: $mode_archive; border-color: $mode_archive; color: $bg_base; }
+.sv-archive-row .sv-jump-open { width: 44px; }
+.sv-archive-speed { display: flex; align-items: center; gap: 5px; font-weight: 600; color: $text_muted; }
+.sv-archive-speed[hidden] { display: none; }
+.sv-archive-speed select {
+  width: 58px;
+  height: 22px;
+  background: $bg_elevated;
+  border: 1px solid $border_subtle;
+  border-radius: 5px;
+  font-size: 11px;
+  color: $text;
+}
+#sv-archive :focus-visible { outline: 2px solid $accent; outline-offset: 1px; }
+.sv-archive-slider {
+  appearance: none;
+  width: 100%;
+  height: 16px;
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.sv-archive-slider::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(to right, $accent var(--fill, 0%), $border_subtle var(--fill, 0%));
+}
+.sv-archive-slider::-webkit-slider-thumb {
+  appearance: none;
+  width: 12px;
+  height: 12px;
+  margin-top: -4px;
+  border: 0;
+  border-radius: 6px;
+  background: $accent;
+}
+.sv-archive-slider::-moz-range-track { height: 4px; border-radius: 2px; background: $border_subtle; }
+.sv-archive-slider::-moz-range-progress { height: 4px; border-radius: 2px; background: $accent; }
+.sv-archive-slider::-moz-range-thumb { width: 12px; height: 12px; border: 0; border-radius: 6px; background: $accent; }
+.sv-axis {
+  display: block;
+  width: 100%;
+  height: 19px;
+  --scan: $text_disabled;
+  --minor: $border_2;
+  --hour: $border_strong;
+  --labeled: $border_soft;
+  --text: $text_muted;
+  --day: $text_label;
+}
+
+#sv-jump {
+  width: 280px;
+  box-sizing: border-box;
+  padding: 20px 20px 16px;
+  background: $bg_base;
+  border: 1px solid $border;
+  border-radius: 10px;
+}
+#sv-jump label { display: flex; flex-direction: column; gap: 10px; font-size: 11px; color: $text_label; }
+#sv-jump input {
+  padding: 6px 10px;
+  background: $bg_elevated;
+  border: 1px solid $border_subtle;
+  border-radius: 6px;
+  font-family: inherit;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: $text;
+}
+.sv-jump-wrong { min-height: 14px; margin: 4px 0; font-size: 11px; color: $error_soft; }
+.sv-jump-row { display: flex; justify-content: flex-end; gap: 8px; }
+#sv-jump button {
+  padding: 7px 20px;
+  background: $accent;
+  border: 0;
+  border-radius: 6px;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  color: $bg_base;
+  cursor: pointer;
+}
+#sv-jump button:hover { background: $accent_hover; }
+#sv-jump .sv-jump-cancel { background: transparent; color: $text_secondary; }
+#sv-jump .sv-jump-cancel:hover { background: $bg_hover; }
+#sv-jump :focus-visible { outline: 2px solid $accent; outline-offset: 1px; }
+
+/* trails, at the bottom of the vehicle panel */
+.sv-trails {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-top: 6px;
+  border-top: 1px solid $divider;
+  font-size: 11px;
+}
+.sv-trails[hidden], .sv-trail-options[hidden], .sv-trails select[hidden] { display: none; }
+.sv-trail-options { display: flex; flex-direction: column; gap: 4px; }
+.sv-trail-row { display: flex; align-items: center; gap: 6px; }
+.sv-trails select {
+  height: 22px;
+  background: $bg_elevated;
+  border: 1px solid $border_subtle;
+  border-radius: 5px;
+  font-family: inherit;
+  font-size: 11px;
+  color: $text;
+}
+.sv-trail-quantity { flex: 1; min-width: 0; width: 120px; }
+.sv-trail-bar { flex: 1; min-width: 160px; width: 160px; height: 23px; color: $text_label; }
+.sv-trail-units { color: $text_label; }
+.sv-trail-status { color: $text_muted; }
+.sv-trail-status:empty { display: none; }
+@media (max-width: 600px) {
+  /* one row on a phone: the list says what it is without the word */
+  .sv-archive-row { gap: 3px; }
+  .sv-archive-speed { font-size: 0; }
+  .sv-archive-speed select { width: 52px; }
+  body:has(#sv-archive) .maplibregl-ctrl-bottom-left {
+    right: 60px !important;
+    bottom: calc(50px + var(--sv-lift, 0px)) !important;
+  }
+}
+
+/* ARCHIVE's profile windows (winds.js, soundings.js), in the desktop dialogs' colors */
+.sv-window, .sv-pick {
+  box-sizing: border-box;
+  background: #0a0a0f;
+  border: 1px solid $border;
+  border-radius: 8px;
+  font-family: "Segoe UI", "Helvetica Neue", sans-serif;
+  color: $text;
+}
+.sv-window {
+  position: fixed;
+  z-index: 300;           /* over the map page's tooltips and legend button */
+  inset: 8px;
+  margin: auto;           /* the map page resets margins */
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 7px 10px;
+}
+.sv-window[hidden], .sv-window [hidden] { display: none; }
+#sv-winds { max-width: 760px; max-height: 820px; }
+#sv-winds:has(.sv-views [aria-pressed="true"]:last-child) { max-width: 1100px; }
+#sv-sounding { width: min(780px, calc(100vw - 16px)); max-height: 960px; }
+.sv-window-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.sv-window-titles { flex: 1; min-width: 150px; }
+.sv-window-title { font-size: 11px; font-weight: 700; white-space: pre-wrap; }
+.sv-window-sub { font-size: 10px; color: #666688; white-space: pre-wrap; }
+.sv-window-button {
+  padding: 3px 8px;
+  background: #151522;
+  border: 1px solid #2a2a40;
+  border-radius: 4px;
+  color: $text;
+  font: 700 10px "Segoe UI", "Helvetica Neue", sans-serif;
+  text-decoration: none;
+  cursor: pointer;
+}
+.sv-window-button:hover, .sv-window-button.on { border-color: $accent; color: $accent; }
+.sv-window-close { padding: 0 6px; background: transparent; border: 0; color: $text_muted; font-size: 18px; cursor: pointer; }
+.sv-window-close:hover { color: $text; }
+.sv-views { display: flex; }
+.sv-window :focus-visible, .sv-pick :focus-visible { outline: 2px solid $accent; outline-offset: 1px; }
+.sv-scrub { min-width: 185px; }
+.sv-scrub input { display: block; width: 100%; height: 16px; margin: 0; accent-color: $accent; }
+.sv-scrub-ticks {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 10px;
+  color: #666688;
+  text-align: center;
+  white-space: pre;
+}
+.sv-scrub-ticks .on { color: $accent; font-weight: 700; }
+.sv-intensity { display: flex; align-items: center; gap: 5px; font-size: 10px; color: #666688; }
+.sv-intensity input { width: 110px; margin: 0; accent-color: $accent; }
+.sv-intensity span { min-width: 34px; color: $text; }
+.sv-winds-area { position: relative; flex: 1; min-height: 0; }
+.sv-winds-area canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: crosshair; }
+.sv-window-read { min-height: 15px; font-size: 10px; color: #666688; white-space: pre-wrap; }
+.sv-window-note { font-size: 11px; color: $text_muted; text-align: center; }
+.sv-window-note:empty { display: none; }
+.sv-params {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  padding: 4px 4px 0;
+  border-top: 1px solid #2a2a40;
+  font-size: 12px;
+  font-weight: 700;
+}
+.sv-params table { flex: 3; border-collapse: collapse; text-align: center; color: #666688; }
+.sv-params th { font-size: 10px; color: #b8b8d8; text-align: center; }
+.sv-params th:first-child { text-align: left; }
+.sv-params td { padding: 0 5px; }
+.sv-bunkers { flex: 1; min-width: 100px; padding-left: 12px; border-left: 1px solid #2a2a40; text-align: center; color: #666688; }
+.sv-params-name { font-size: 10px; color: #b8b8d8; }
+.sv-bunkers-value { color: $text; }
+.sv-sounding-area { flex: 1; min-height: 0; container-type: size; }
+/* the whole window's picture on screen, at its own shape */
+.sv-sounding-frame {
+  position: relative;
+  margin: 0 auto;
+  width: min(100cqw, 760px, 100cqh * var(--shape, 1));
+  touch-action: pan-x pan-y pinch-zoom;
+}
+.sv-sounding-frame img { display: block; width: 100%; height: auto; }
+.sv-sounding-line { position: absolute; height: 1px; background: $text; opacity: 0.55; pointer-events: none; }
+.sv-pick { width: 340px; max-width: calc(100vw - 24px); margin: auto; padding: 16px; }
+.sv-pick::backdrop { background: rgba(0, 0, 0, 0.5); }
+.sv-pick label { display: flex; flex-direction: column; gap: 8px; font-size: 11px; }
+.sv-pick select {
+  padding: 6px 8px;
+  background: $bg_elevated;
+  border: 1px solid $border;
+  border-radius: 6px;
+  color: $text;
+  font: 12px "Segoe UI", "Helvetica Neue", sans-serif;
+  white-space: pre;
+}
+.sv-pick-wrong { min-height: 14px; margin: 4px 0; font-size: 11px; color: $text_secondary; }
+.sv-pick-row { display: flex; justify-content: flex-end; gap: 8px; }
+.sv-pick button {
+  padding: 5px 14px;
+  background: transparent;
+  border: 1px solid $border;
+  border-radius: 6px;
+  color: $text_secondary;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.sv-pick .sv-pick-go { background: $accent; border-color: $accent; color: $bg_base; }
+.sv-pick button:disabled { opacity: 0.4; cursor: default; }
+
+/* LIDAR: its drawer, the scanning strip under the time slider, and the scan window (lidar.js) */
+.sv-row .sv-lidar-place { min-width: 150px; }
+.sv-lidar-warn { font-size: 13px; color: $warn; }
+.sv-lidar-warn.error { color: $error_soft; }
+.sv-lidar-warn[hidden] { display: none; }
+.sv-coverage { position: relative; height: 5px; margin: 0 6px; background: $border_subtle; }
+.sv-coverage[hidden] { display: none; }
+.sv-coverage span { position: absolute; top: 0; bottom: 0; }
+#sv-scans { max-width: 900px; max-height: 820px; }
+.sv-scan-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.sv-scan-row select, .sv-scan-row input[type=number] {
+  height: 24px;
+  background: #151522;
+  border: 1px solid #2a2a40;
+  border-radius: 4px;
+  color: $text;
+  font: 11px "Segoe UI", "Helvetica Neue", sans-serif;
+}
+.sv-scan-row select { max-width: 100%; }
+.sv-scan-row input[type=number] { width: 72px; padding: 0 4px; }
+.sv-scan-row button:disabled { opacity: 0.4; cursor: default; }
+.sv-scan-tools { display: flex; gap: 4px; margin-left: auto; }
+.sv-scan-read { font-family: ui-monospace, "DejaVu Sans Mono", monospace; }
+
+/* before the map is built (static/shim.js) */
+#sv-loading {
+  position: fixed;
+  top: 50%;
+  left: 16px;
+  right: 16px;
+  transform: translateY(-50%);
+  z-index: 10;
+  text-align: center;
+  font-family: "Segoe UI", "Helvetica Neue", sans-serif;
+  font-size: 13px;
+  color: $text_secondary;
+  pointer-events: none;
+}
+
+/* what a visitor is looking at, as the desktop's dialogs */
+#sv-about {
+  margin: auto;
+  box-sizing: border-box;
+  width: 440px;
+  max-width: calc(100vw - 24px);
+  max-height: calc(100vh - 24px);
+  max-height: calc(100dvh - 24px);
+  overflow: auto;
+  padding: 20px 22px;
+  background: $bg_base;
+  border: 1px solid $border;
+  border-radius: 12px;
+  font-family: "Segoe UI", "Helvetica Neue", sans-serif;
+  font-size: 13px;
+  line-height: 1.5;
+  color: $text_secondary;
+}
+#sv-about::backdrop { background: rgba(0, 0, 0, 0.45); }
+#sv-about h2 { margin: 0 0 8px; font-size: 16px; line-height: 1.3; color: $text; }
+#sv-about h3 { margin: 14px 0 2px; font-size: 13px; color: $text; }
+#sv-about p { margin: 0; }
+#sv-about button {
+  display: block;
+  margin: 18px 0 0 auto;
+  padding: 6px 14px;
+  background: $accent;
+  border: 1px solid $accent;
+  border-radius: 6px;
+  color: $bg_base;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+#sv-about button:focus-visible { outline: 2px solid $text; outline-offset: 2px; }
