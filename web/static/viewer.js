@@ -1496,8 +1496,9 @@
     ["warnings", "NWS WARNINGS", "stormSetNwsWarningsVisible", null],
     ["cwa", "NWS CWA", "stormSetCwaVisible", null]
   ];
-  var mode = "outlook";
-  var on = { warnings: true };
+  // nothing is on until it is chosen, as on the desktop
+  var mode = "";
+  var on = {};
 
   function setSpcMode(next) {
     mode = next;
@@ -1580,6 +1581,7 @@
       row.appendChild(b);
     });
 
+    setSpcMode(mode);                               // the page starts with the outlook up
     drawer.appendChild(row);
     els.legend = el("div", "sv-legend");
     drawer.appendChild(els.legend);

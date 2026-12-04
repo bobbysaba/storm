@@ -8,7 +8,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ## [Unreleased]
 
 ### Added
+- The browser viewer can replay a recorded day (`--replay`), prepared once by `web.replay.build`: MONITOR plays it as if it were live, and ARCHIVE gives each visitor their own clock, playback bar and vehicle trails. ARCHIVE has Level 2 radar (products, tilts, DEALIAS), observed soundings, lidar wind profiles and lidar scans.
+- In the browser viewer: velocity, CC and KDP radar; a time bar that also loops satellite with radar off; vehicle station plots and timeseries; surface (ASOS) station plots on a replay; MAP (MEASURE, ANNOTATIONS), the layers pill, text size and keyboard shortcuts, and scan sectors; the text of a clicked outlook, MD, watch or warning; and an About panel (`--about`).
+- `web/deploy/` builds a container for a public replay behind a proxy, with a cap on pages open from one address (`--max-per-address`).
 - GOES satellite in the browser viewer: CONUS visible (nowCOAST) and the two MESO sectors, visible or infrared (infrared after dark unless you choose), following the radar loop. The server renders the MESO sectors from NOAA's files on AWS, only while a page is open; `--no-satellite` turns satellite off.
+
+### Changed
+- Mobile lidar locations are named by when their scans began ("22:03Z deployment") instead of "Truck 1", and a lidar sweep drawn on the map has its own "Lidar Scan" row in the layers pill.
+- The browser viewer starts with no SPC or NWS hazards shown, as the desktop does; choose them under HAZARDS.
 
 ### Fixed
 - Scan sector labels are drawn on the map. They asked for a font STORM doesn't ship.
