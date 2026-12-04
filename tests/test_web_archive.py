@@ -104,3 +104,39 @@ def test_level2_volumes_stand_in_for_the_live_radar(tmp_path):
     for bad in ("1", "-1", "x", ""):
         assert built.volume(bad) is None
     assert built.texture(token, "az") == b"l2 az"
+
+
+def test_only_the_days_soundings_are_read(tmp_path):
+    (tmp_path / "soundings").mkdir()
+    (tmp_path / "soundings" / "OAX-1.webp").write_bytes(b"picture")
+    built = _built(tmp_path, soundings={"map": "{}", "stations": {"OAX": [{"t": 1}]}})
+    assert built.sounding("OAX-1", "webp") == b"picture"
+    assert built.sounding("OAX-2", "webp") is None
+    assert built.sounding("../manifest", "json") is None
+    assert built.sounding("OAX-1", "png") is None
+    assert json.loads(gzip.decompress(built.soundings()))["stations"]["OAX"] == [{"t": 1}]
+    assert built.winds() is None                        # a day without any
+
+
+def test_wind_parameters_follow_the_intensity_floor():
+    import numpy as np
+
+    from core.vad import VADProfile, VADSet, calculate_vad_parameters
+    from web.replay import profiles
+
+    heights = np.arange(100.0, 3300.0, 100.0)
+    noisy = heights > 1500
+    profile = VADProfile(timestamp=datetime.fromtimestamp(START, timezone.utc), site="x", heights_m=heights,
+                         wind_dir=np.linspace(150, 270, len(heights)), wind_spd=np.linspace(10, 60, len(heights)),
+                         intensity=np.where(noisy, 1.001, 1.02))
+    source = profiles.wind_source(VADSet([profile]), "Lidar")
+    assert len(source["floors"]) == profiles.INTENSITY_STEPS + 1
+    for step, floor in ((0, None), (profiles.DEFAULT_STEP, 1.002), (25, 1.025)):
+        found = source["floors"][step]
+        kept = profile.above(floor)
+        if not len(kept.heights_m):
+            assert found["profiles"] == []
+            continue
+        want = calculate_vad_parameters(kept).shear_0_3
+        got = source["params"][found["params"][0]]["shear_0_3"]
+        assert got == (None if want is None else round(want, 2))

@@ -64,6 +64,9 @@ class Day:
         self.level2 = []
         if (folder / "level2.json").is_file():
             self.level2 = [dict(read(f"level2/{t}.json"), t=t) for t in read("level2.json")["volumes"]]
+        # ARCHIVE's profiles (profiles.py): lidar winds, observed soundings
+        self.winds = read("winds.json") if (folder / "winds.json").is_file() else None
+        self.soundings = read("soundings.json") if (folder / "soundings.json").is_file() else None
         satellite = read("satellite.json") if (folder / "satellite.json").is_file() else []
         self.satellite = sorted(satellite, key=lambda f: f["t"])
         self.conus = {f["token"]: f for f in self.satellite if f["sector"] == "conus"}

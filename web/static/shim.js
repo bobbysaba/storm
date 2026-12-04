@@ -23,7 +23,6 @@
     "on_lidar_location_click",
     "on_js_console",
     "on_sounding_click",
-    "on_obs_station_click",
     "on_user_drag",
     "on_satellite_idle",
     "on_radar_gl_failed",
@@ -48,6 +47,11 @@
   // a click on hazard polygons opens their text
   bridge.on_feature_click = function (json) {
     if (window.StormViewer) window.StormViewer.hazards(JSON.parse(json));
+  };
+
+  // a radiosonde site, while SOUNDING is open
+  bridge.on_obs_station_click = function (id) {
+    if (window.StormViewer) window.StormViewer.station(id);
   };
 
   // the box drawn for surface stations, or giving up on one

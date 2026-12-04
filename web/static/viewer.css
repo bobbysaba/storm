@@ -944,3 +944,118 @@ body #storm-legend { bottom: calc(10px + var(--sv-lift, 0px)); }
     bottom: calc(50px + var(--sv-lift, 0px)) !important;
   }
 }
+
+/* ARCHIVE's profile windows (winds.js, soundings.js), in the desktop dialogs' colors */
+.sv-window, .sv-pick {
+  box-sizing: border-box;
+  background: #0a0a0f;
+  border: 1px solid $border;
+  border-radius: 8px;
+  font-family: "Segoe UI", "Helvetica Neue", sans-serif;
+  color: $text;
+}
+.sv-window {
+  position: fixed;
+  z-index: 300;           /* over the map page's tooltips and legend button */
+  inset: 8px;
+  margin: auto;           /* the map page resets margins */
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 7px 10px;
+}
+.sv-window[hidden], .sv-window [hidden] { display: none; }
+#sv-winds { max-width: 760px; max-height: 820px; }
+#sv-winds:has(.sv-views [aria-pressed="true"]:last-child) { max-width: 1100px; }
+#sv-sounding { width: min(780px, calc(100vw - 16px)); max-height: 960px; }
+.sv-window-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.sv-window-titles { flex: 1; min-width: 150px; }
+.sv-window-title { font-size: 11px; font-weight: 700; white-space: pre-wrap; }
+.sv-window-sub { font-size: 10px; color: #666688; white-space: pre-wrap; }
+.sv-window-button {
+  padding: 3px 8px;
+  background: #151522;
+  border: 1px solid #2a2a40;
+  border-radius: 4px;
+  color: $text;
+  font: 700 10px "Segoe UI", "Helvetica Neue", sans-serif;
+  text-decoration: none;
+  cursor: pointer;
+}
+.sv-window-button:hover, .sv-window-button.on { border-color: $accent; color: $accent; }
+.sv-window-close { padding: 0 6px; background: transparent; border: 0; color: $text_muted; font-size: 18px; cursor: pointer; }
+.sv-window-close:hover { color: $text; }
+.sv-views { display: flex; }
+.sv-window :focus-visible, .sv-pick :focus-visible { outline: 2px solid $accent; outline-offset: 1px; }
+.sv-scrub { min-width: 185px; }
+.sv-scrub input { display: block; width: 100%; height: 16px; margin: 0; accent-color: $accent; }
+.sv-scrub-ticks {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 10px;
+  color: #666688;
+  text-align: center;
+  white-space: pre;
+}
+.sv-scrub-ticks .on { color: $accent; font-weight: 700; }
+.sv-intensity { display: flex; align-items: center; gap: 5px; font-size: 10px; color: #666688; }
+.sv-intensity input { width: 110px; margin: 0; accent-color: $accent; }
+.sv-intensity span { min-width: 34px; color: $text; }
+.sv-winds-area { position: relative; flex: 1; min-height: 0; }
+.sv-winds-area canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: crosshair; }
+.sv-window-read { min-height: 15px; font-size: 10px; color: #666688; white-space: pre-wrap; }
+.sv-window-note { font-size: 11px; color: $text_muted; text-align: center; }
+.sv-window-note:empty { display: none; }
+.sv-params {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  padding: 4px 4px 0;
+  border-top: 1px solid #2a2a40;
+  font-size: 12px;
+  font-weight: 700;
+}
+.sv-params table { flex: 3; border-collapse: collapse; text-align: center; color: #666688; }
+.sv-params th { font-size: 10px; color: #b8b8d8; text-align: center; }
+.sv-params th:first-child { text-align: left; }
+.sv-params td { padding: 0 5px; }
+.sv-bunkers { flex: 1; min-width: 100px; padding-left: 12px; border-left: 1px solid #2a2a40; text-align: center; color: #666688; }
+.sv-params-name { font-size: 10px; color: #b8b8d8; }
+.sv-bunkers-value { color: $text; }
+.sv-sounding-area { flex: 1; min-height: 0; container-type: size; }
+/* the whole window's picture on screen, at its own shape */
+.sv-sounding-frame {
+  position: relative;
+  margin: 0 auto;
+  width: min(100cqw, 760px, 100cqh * var(--shape, 1));
+  touch-action: pan-x pan-y pinch-zoom;
+}
+.sv-sounding-frame img { display: block; width: 100%; height: auto; }
+.sv-sounding-line { position: absolute; height: 1px; background: $text; opacity: 0.55; pointer-events: none; }
+.sv-pick { width: 340px; max-width: calc(100vw - 24px); margin: auto; padding: 16px; }
+.sv-pick::backdrop { background: rgba(0, 0, 0, 0.5); }
+.sv-pick label { display: flex; flex-direction: column; gap: 8px; font-size: 11px; }
+.sv-pick select {
+  padding: 6px 8px;
+  background: $bg_elevated;
+  border: 1px solid $border;
+  border-radius: 6px;
+  color: $text;
+  font: 12px "Segoe UI", "Helvetica Neue", sans-serif;
+  white-space: pre;
+}
+.sv-pick-wrong { min-height: 14px; margin: 4px 0; font-size: 11px; color: $text_secondary; }
+.sv-pick-row { display: flex; justify-content: flex-end; gap: 8px; }
+.sv-pick button {
+  padding: 5px 14px;
+  background: transparent;
+  border: 1px solid $border;
+  border-radius: 6px;
+  color: $text_secondary;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.sv-pick .sv-pick-go { background: $accent; border-color: $accent; color: $bg_base; }
+.sv-pick button:disabled { opacity: 0.4; cursor: default; }

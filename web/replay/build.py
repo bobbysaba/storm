@@ -5,8 +5,9 @@ fetched and rendered once.
         --case storm-demo-20260517.zip --out replay/20260517
 
 Vehicles and shared items come from the case package; hazards and their text,
-radar, satellite and ASOS from the public archives, as they stood at each time.
-Every station plot is rendered here too.
+radar, satellite, ASOS and observed soundings from the public archives, as they
+stood at each time; lidar wind profiles from the provider in storm.toml.
+Every station plot and sounding is rendered here too.
 Needs the desktop's environment (Qt is imported, not shown). Replies are cached
 under OUT/.cache and finished images are kept, so a second run only does what
 is missing.
@@ -27,7 +28,7 @@ from urllib.request import Request, urlopen
 import settings
 from data import endpoints
 from data.hazards import discussion
-from web.replay import FORMAT
+from web.replay import FORMAT, profiles
 
 log = logging.getLogger("replay.build")
 
@@ -521,7 +522,8 @@ def build_plots(out: Path, workers: int) -> None:
                 log.info("station plots: %d of %d", n, len(jobs))
 
 
-PARTS = ("vehicles", "items", "hazards", "radar", "level2", "satellite", "surface", "plots")
+PARTS = ("vehicles", "items", "hazards", "radar", "level2", "satellite", "surface", "plots",
+         "winds", "soundings")
 
 
 def main() -> None:
@@ -563,6 +565,10 @@ def main() -> None:
         build_surface(args.out, args.surface_bbox, args.start, args.data_end)
     if "plots" in parts:
         build_plots(args.out, args.workers)
+    if "winds" in parts:
+        profiles.build_winds(args.out, args.start)
+    if "soundings" in parts:
+        profiles.build_soundings(args.out, cache, args.start, args.data_end)
     write_json(args.out / "manifest.json", {
         "format": FORMAT, "site": args.site, "start": iso(args.start), "end": iso(args.end),
         "data_start": iso(args.start - HISTORY), "data_end": iso(args.data_end)})

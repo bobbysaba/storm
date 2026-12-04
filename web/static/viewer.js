@@ -48,6 +48,7 @@
   var surfaceDue = false;
   var asosNote = "";        // what the drawer says when there is no count to give
   var boxedAt = -1e9;       // when a box was last finished
+  var sounding = false;     // SOUNDING is open
   var follow = false;       // vehicles follow the loop (VEH), off as on the desktop
   var past = false;         // the markers are showing where they were
   var details = {};         // what the panel shows for each
@@ -1141,9 +1142,28 @@
     els.radarError.hidden = true;
     row.append(site);
     row.append.apply(row, picks);
-    row.append(show, opacity, els.radarError);
+    row.append(show, opacity);
+    if (ARCHIVE && cfg.winds) {
+      row.appendChild(button("VAD", function () { window.StormWinds.choose(now() / 1000); }, "sv-vad"));
+      row.lastChild.title = "Lidar wind profiles from the lidar truck and the CLAMPS trailers";
+    }
+    row.appendChild(els.radarError);
     drawer.appendChild(row);
     updateRadar();
+    return drawer;
+  }
+
+  // SOUNDING: in ARCHIVE, observed (radiosonde) soundings; the desktop's other
+  // sources have nothing for the day
+  function buildSounding() {
+    var drawer = el("div", "sv-pill sv-drawer");
+    drawer.id = "sv-sounding-drawer";
+    var row = el("div", "sv-row");
+    var obs = button("OBS", function () {}, "on");
+    obs.title = "Observed radiosonde soundings: click a station on the map";
+    press(obs, true);
+    row.appendChild(obs);
+    drawer.appendChild(row);
     return drawer;
   }
 
@@ -1238,6 +1258,7 @@
   function setMeasure(on) {
     if (!els.measure || on === measuring) return;
     if (on && asosDrawing) boxCancelled();
+    if (on && sounding) closeDrawers();
     measuring = on;
     measured = 0;
     press(els.measure, on);
@@ -1408,6 +1429,11 @@
       // an open dialog or the timeseries window has the keyboard
       var series = document.getElementById("sv-series");
       if ((els.item && els.item.open) || (series && !series.hidden)) return;
+      if (window.StormWinds.isOpen() || window.StormSoundings.isOpen()) {
+        // Esc closes the window (a modal list closes itself)
+        if (e.key === "Escape" && !window.StormSoundings.close()) window.StormWinds.close();
+        return;
+      }
       if (e.key === "Escape") { escape(); return; }
       if ((e.ctrlKey || e.metaKey || e.altKey) && !e.getModifierState("AltGraph")) return;
       if (e.target.matches("textarea, input:not([type=checkbox]):not([type=range])")) return;
@@ -1717,7 +1743,17 @@
         press(d[0], false);
         d[1].classList.remove("open");
       });
+      syncSounding();
     };
+    // the sites are on the map and clickable while SOUNDING is open
+    function syncSounding() {
+      if (!els.soundingDrawer) return;
+      var open = els.soundingDrawer.classList.contains("open");
+      if (open === sounding) return;
+      sounding = open;
+      if (open) setMeasure(false);
+      window.StormSoundings.setActive(open);
+    }
     function drawerButton(icon, label, tip, drawer) {
       var b = toolButton(icon, label, tip, function () {
         var open = !drawer.classList.contains("open");
@@ -1726,6 +1762,7 @@
           press(d[0], on);
           d[1].classList.toggle("open", on);
         });
+        syncSounding();
       });
       drawers.push([b, drawer]);
       els.tools[icon] = b;
@@ -1744,12 +1781,20 @@
       drawerButton("surface", "SURFACE", "Show/hide ASOS replay (stations inside a box you draw)",
                    buildSurface());
     }
+    if (ARCHIVE && cfg.soundings) {
+      els.soundingDrawer = buildSounding();
+      drawerButton("sounding", "SOUNDING", "Observed radiosonde soundings", els.soundingDrawer);
+    }
     var team = els.team = els.tools.vehicles = toolButton("vehicles", "VEHICLES", "Toggle vehicle panel", function () {
       panelOpen = !panelOpen;
       press(team, panelOpen);
       updateVehicles();
     });
-    drawers.forEach(function (d) { bar.appendChild(d[0]); });
+    // SOUNDING starts the desktop's analysis group
+    drawers.forEach(function (d) {
+      if (d[1] === els.soundingDrawer) bar.appendChild(el("span", "sv-group"));
+      bar.appendChild(d[0]);
+    });
     var tools = drawerButton("map", "MAP", "Map tools", buildMap());
     bar.append(el("span", "sv-group"), team, el("span", "sv-group"), tools);
     buildVehicles();
@@ -2063,6 +2108,7 @@
     buildKeys();
     bindKeys();
     if (ARCHIVE) {
+      window.StormSoundings.start({ prompt: prompt });
       window.StormArchive.start({ handle: handle, unset: unset, activity: activity, els: els,
                                   refresh: clockMoved, selected: selectedVehicles,
                                   placeLayers: placeLayers });
@@ -2078,8 +2124,12 @@
   }
 
   window.StormViewer = { start: start, pointer: pointer,
-                         item: function (kind, id) { if (!boxing()) showItem(kind, id); },
-                         hazards: function (found) { if (!boxing()) showHazards(found); },
+                         // a click that also hit a hazard or an item belongs to the site
+                         station: function (id) {
+                           window.StormSoundings.open(id, now() / 1000);
+                         },
+                         item: function (kind, id) { if (!boxing() && !sounding) showItem(kind, id); },
+                         hazards: function (found) { if (!boxing() && !sounding) showHazards(found); },
                          radarFailed: failed, asosBox: boxDrawn, asosCancelled: boxCancelled,
                          mapClick: mapClick,
                          satelliteIdle: function () { tilesSince = 0; } };

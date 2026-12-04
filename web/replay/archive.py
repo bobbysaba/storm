@@ -107,6 +107,11 @@ class Archive:
                         for scans in volume["scans"].values() for scan in scans.values()}
         self._volumes = [_pack(json.dumps(volume, separators=(",", ":"))) for volume in day.level2]
         self._satellite = {frame["token"] for frame in day.satellite}
+        pack = lambda value: None if value is None else _pack(json.dumps(value, separators=(",", ":")))
+        self._winds, self._soundings = pack(day.winds), pack(day.soundings)
+        self._launches = {f"{station}-{launch['t']}"
+                          for station, found in (day.soundings or {}).get("stations", {}).items()
+                          for launch in found}
 
     def start(self) -> None:
         """Build in the background, so the mock-live viewer is up at once."""
@@ -209,7 +214,19 @@ class Archive:
     def trails(self, quantity: str) -> bytes | None:
         return self._trails.get(quantity)
 
+    def winds(self) -> bytes | None:
+        return self._winds
+
+    def soundings(self) -> bytes | None:
+        return self._soundings
+
     # only names in the day's own lists reach a file
+    def sounding(self, token: str, kind: str) -> bytes | None:
+        """A sounding's picture ("webp") or what its cursor line reads ("json")."""
+        if token not in self._launches or kind not in ("webp", "json"):
+            return None
+        return (self.day.folder / "soundings" / f"{token}.{kind}").read_bytes()
+
     def texture(self, token: str, name: str) -> bytes | None:
         folder = "level2" if token in self._level2 else "radar" if token in self._radar else None
         if folder is None or name not in ("data", "az", "lut"):

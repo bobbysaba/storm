@@ -141,6 +141,16 @@ browser downloads only the sweep on screen, and while playing the next one.
 Trails that need a storm track (storm-relative winds, time-to-space) are left
 out, as there is no TRACK.
 
+Observed soundings and lidar wind profiles are in ARCHIVE too, built by
+`web/replay/profiles.py` (`--only soundings`, `--only winds`). SOUNDING puts
+the radiosonde sites on the map; a click shows the launches up to the visitor's
+clock, each drawn ahead by the desktop's sounding window (for 17 May, 182
+soundings from 71 stations, 36 MB). VAD in the radar drawer shows the lidars'
+wind profiles as the desktop's window does. `static/winds.js` draws them and the
+build works out the parameters with `core/vad.py` at each position of the
+minimum intensity slider. A provider's own soundings (NSSL: truck sondes,
+TROPoe) and comparisons between sources are left out; the day has none.
+
 ## Map controls
 
 The layers pill and the keys are the desktop's (`ui/layer_order.py`,
@@ -156,5 +166,5 @@ tile files the server doesn't have.
 Choosing a radar site, surface observations
 from a live server, placing or editing shared items, the shared-items fetch for brokers
 without retained wildcard messages, ARCHIVE from anything but a replay folder, and
-ARCHIVE's other tools (lidar, soundings, tracking and the rest).
+ARCHIVE's other tools (lidar scans and stares, tracking and the rest).
 MONITOR first; the order is in the pull request that added this.
