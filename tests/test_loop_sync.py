@@ -1,17 +1,10 @@
 """LoopSync (shared live loop time), frame picking and vehicle position tracks."""
-import os
 from datetime import datetime, timedelta, timezone
 
 import pytest
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-
-pytest.importorskip("PyQt6")
-# QtWebEngine must be imported before any QApplication exists (a later test needs it)
-pytest.importorskip("PyQt6.QtWebEngineWidgets")
-
 from core.vehicle import PositionTrack
-from ui.loop_sync import RADAR, SATELLITE, TILE_WAIT_S, LoopSync, frame_at
+from session.loop import RADAR, SATELLITE, TILE_WAIT_S, LoopSession as LoopSync, frame_at
 
 T0 = datetime(2026, 5, 20, 21, 0, tzinfo=timezone.utc)
 
@@ -153,27 +146,6 @@ def test_track_ignores_missing_position():
     tr = PositionTrack()
     tr.append(0, None, -97.0)
     assert len(tr) == 0
-
-
-# SatelliteControls synced mode
-
-def test_satellite_controls_synced_disables_own_playback():
-    from PyQt6.QtWidgets import QApplication
-    from ui.controls.satellite_controls import SatelliteControls
-    app = QApplication.instance() or QApplication([])
-    assert app is not None   # held so it outlives the widgets below
-    sc = SatelliteControls()
-    sc.set_cache_size(5)
-    assert sc._btn_play.isEnabled()
-    sc._btn_play.setChecked(True)
-    sc.set_synced(True)
-    assert not sc.is_looping() and not sc._btn_play.isEnabled()
-    sc.set_cache_size(6)                    # new frames must not re-enable it
-    assert not sc._frame_slider.isEnabled()
-    sc.set_synced(False)
-    assert sc._btn_play.isEnabled()
-    sc.show()
-    assert not sc._playback_row.isVisible()   # the loop timeline drives it
 
 
 # MESO frame thinning (satellite fetcher)

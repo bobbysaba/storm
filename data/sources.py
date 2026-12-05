@@ -726,6 +726,11 @@ def sounding_key(source_id: str) -> str:
     return f"source:{source_id}"
 
 
+def layer_key(source_id: str) -> str:
+    """A source's key in the layer pill and layer health."""
+    return f"source:{source_id}"
+
+
 @dataclass(frozen=True)
 class Launch:
     """One entry in a sounding source's index."""

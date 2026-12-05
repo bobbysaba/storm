@@ -2,7 +2,7 @@
 
 from datetime import datetime, timezone
 
-from archive.time_controller import TimeController
+from archive.time_controller import TimeControllerFeed as TimeController
 
 
 def _utc(second: int) -> datetime:
@@ -40,7 +40,7 @@ def test_precision_playback_uses_whole_second_ticks():
     controller._on_tick()
 
     assert controller.speed == 1
-    assert controller._timer.interval() == 1000
+    assert controller._timer.interval_ms == 1000
     assert controller.current_time == datetime(
         2026, 4, 16, 0, 0, 4, tzinfo=timezone.utc
     )

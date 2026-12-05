@@ -87,11 +87,11 @@ def build_winds(out: Path, start: datetime) -> None:
 
     # every provider's, as the desktop's ARCHIVE gathers them
     found = [fetcher for _, fetcher in code_providers.every_hook(
-        settings.SETTINGS, "archive_wind_profiles", archive_time=start, parent=None)]
+        settings.SETTINGS, "archive_wind_profiles", archive_time=start)]
     found += [drawer.wind_profiles for _, drawer in code_providers.every_hook(
-        settings.SETTINGS, "archive_drawer", archive_time=start, parent=None)
+        settings.SETTINGS, "archive_drawer", archive_time=start)
         if getattr(drawer, "wind_profiles", None) is not None]
-    fetcher = combined.wind_profiles(found, parent=None)
+    fetcher = combined.wind_profiles(found)
     if fetcher is None:
         raise RuntimeError("no provider in storm.toml has lidar wind profiles")
     # on this thread, as the fetcher's worker does it
@@ -99,8 +99,6 @@ def build_winds(out: Path, start: datetime) -> None:
     fetcher.sets_ready.connect(got.append)
     fetcher.error.connect(lambda message: log.error("winds: %s", message))
     fetcher._bg_fetch()
-    from PyQt6.QtCore import QCoreApplication
-    QCoreApplication.processEvents()
     if not got or not got[0]:
         raise RuntimeError("no lidar wind profiles for the day")
     sources = {key: wind_source(vad_set, fetcher.source_name(key))
@@ -150,42 +148,86 @@ def _profiles(station: str, ts: str, cache: Path) -> list:
     return found
 
 
-def _render(window, station: str, info: dict, snd, folder: Path) -> dict:
-    """The desktop window with this one sounding: its picture below the header
-    (the browser has its own), and what its cursor line needs."""
-    from io import BytesIO
+def _render_params_strip(width: int, snd, scale: float):
+    """Draw the compact scalar-parameter footer under a sounding figure using Pillow."""
+    from PIL import Image, ImageDraw, ImageFont
 
+    from ui.sounding.params import _THRESHOLDS, _key_params
+    from ui.sounding.theme import _BORDER, _FIG_BG, _HDR_CLR, _MUTED, _TEXT, _threshold_color
+
+    strip_h = round(58 * scale)
+    img = Image.new("RGB", (width, strip_h), _FIG_BG)
+    draw = ImageDraw.Draw(img)
+    draw.line([(0, 0), (width, 0)], fill=_BORDER, width=max(1, round(scale)))
+    font = ImageFont.load_default(size=max(10, round(10 * scale)))
+    params = _key_params(snd)
+    cells = [
+        ("SBCAPE", params.get("sbcape"), "sbcape", ".0f", " J/kg"),
+        ("MLCAPE", params.get("mlcape"), "mlcape", ".0f", " J/kg"),
+        ("MUCAPE", params.get("mucape"), "mucape", ".0f", " J/kg"),
+        ("0-1 SRH", params.get("srh01"), "srh01", ".0f", " m²/s²"),
+        ("0-3 SRH", params.get("srh03"), "srh03", ".0f", " m²/s²"),
+        ("0-6 SHR", params.get("shear06"), "shear06", ".0f", " kt"),
+        ("STP", params.get("stp"), "stp", ".1f", ""),
+        ("SCP", params.get("scp"), "scp", ".1f", ""),
+    ]
+    col_w = width / len(cells)
+    y_lbl = round(10 * scale)
+    y_val = round(30 * scale)
+    for i, (label, val, key, fmt, unit) in enumerate(cells):
+        x = round((i + 0.5) * col_w)
+        draw.text((x, y_lbl), label, fill=_HDR_CLR, font=font, anchor="mt")
+        if val is None or val != val:
+            txt, clr = "—", _MUTED
+        else:
+            txt = f"{val:{fmt}}{unit}"
+            clr = _threshold_color(_THRESHOLDS, key, val) or _TEXT
+        draw.text((x, y_val), txt, fill=clr, font=font, anchor="mt")
+    return img
+
+
+def _render(renderer, station: str, info: dict, snd, folder: Path) -> dict:
+    """Draw one sounding offscreen (Matplotlib Agg + Pillow) into lossless WebP
+    and compute its normalized Skew-T plot box for cursor readouts."""
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+    from matplotlib.figure import Figure
     from PIL import Image
-    from PyQt6.QtCore import QBuffer, QIODevice, QRect
-    from PyQt6.QtWidgets import QApplication
 
-    from core.sounding import SoundingSet
+    from ui.sounding.theme import _FIG_BG
 
-    window.load(SoundingSet(lat=info["lat"], lon=info["lon"], elevation=info["elev"],
-                            fetch_time=snd.valid_time, soundings=[snd],
-                            station_id=station, station_name=station, source="obs"))
-    window.resize(*SOUNDING_SIZE)
-    QApplication.processEvents()
-    window._canvas.draw()
-    canvas = window._canvas.geometry()
-    top = canvas.top()
-    shot = window.grab(QRect(0, top, window.width(), window.height() - top))
-    buffer = QBuffer()
-    buffer.open(QIODevice.OpenModeFlag.WriteOnly)
-    shot.save(buffer, "PNG")
+    w_px = round(SOUNDING_SIZE[0] * SOUNDING_SCALE)
+    fig_h_px = round((SOUNDING_SIZE[1] - 120) * SOUNDING_SCALE)
+    dpi = round(100 * SOUNDING_SCALE)
+    renderer._fig = Figure(figsize=(SOUNDING_SIZE[0] / 100.0, (SOUNDING_SIZE[1] - 120) / 100.0),
+                           dpi=dpi, facecolor=_FIG_BG)
+    renderer._skewt_ax = None
+    renderer._eil_base_p = None
+    renderer._eil_top_p = None
+    renderer._observed_motion = None
+    canvas = FigureCanvasAgg(renderer._fig)
+    renderer._draw_skewt(snd)
+    canvas.draw()
+
+    buf = Image.frombytes("RGBA", (w_px, fig_h_px), bytes(canvas.buffer_rgba())).convert("RGB")
+    strip = _render_params_strip(w_px, snd, SOUNDING_SCALE)
+    total_h = fig_h_px + strip.height
+    combined = Image.new("RGB", (w_px, total_h), _FIG_BG)
+    combined.paste(buf, (0, 0))
+    combined.paste(strip, (0, fig_h_px))
+
     token = f"{station}-{int(snd.valid_time.timestamp())}"
-    Image.open(BytesIO(bytes(buffer.data()))).convert("RGB").save(
-        folder / f"{token}.webp", "WEBP", lossless=True)
+    combined.save(folder / f"{token}.webp", "WEBP", lossless=True)
 
-    # where the skew-T sits in the picture, for reading levels under the pointer
-    ax = window._skewt_ax
-    figure = window._fig.bbox
+    # where the skew-T sits in the combined picture, for reading levels under the pointer
+    ax = renderer._skewt_ax
+    figure = renderer._fig.bbox
     box = ax.bbox
-    height = window.height() - top
-    area = [(canvas.left() + canvas.width() * box.x0 / figure.width) / window.width(),
-            canvas.height() * (1 - box.y1 / figure.height) / height,
-            (canvas.left() + canvas.width() * box.x1 / figure.width) / window.width(),
-            canvas.height() * (1 - box.y0 / figure.height) / height]
+    area = [
+        (box.x0 / figure.width),
+        ((1.0 - box.y1 / figure.height) * fig_h_px) / total_h,
+        (box.x1 / figure.width),
+        ((1.0 - box.y0 / figure.height) * fig_h_px) / total_h,
+    ]
     low, high = ax.get_ylim()           # pressure at the bottom and the top
     levels = zip(_listed(snd.pressure, 1), _listed(snd.temperature, 1), _listed(snd.dewpoint, 1),
                  _listed(snd.wind_speed * 1.944, 0), _listed(snd.wind_direction, 0),
@@ -203,16 +245,13 @@ def build_soundings(out: Path, cache: Path, start: datetime, end: datetime) -> N
     the map and every launch ARCHIVE could show."""
     from concurrent.futures import ThreadPoolExecutor
 
-    from PyQt6.QtWidgets import QApplication
-
     from data.fetchers.obs_sounding_fetcher import _parse_profile
     from data.stations.sounding_stations import STATIONS, build_stations_geojson
-    from ui import theme
-    from ui.sounding.dialog import SoundingDialog
+    from ui.sounding.plots import SoundingPlotsMixin
 
-    os.environ["QT_SCALE_FACTOR"] = str(SOUNDING_SCALE)        # read as Qt starts
-    app = QApplication.instance() or QApplication([])
-    app.setStyleSheet(theme.DARK_THEME)
+    class _HeadlessRenderer(SoundingPlotsMixin):
+        pass
+
     times = launch_times(start, end)
     wanted = [(station, ts) for station in STATIONS for ts in times]
     with ThreadPoolExecutor(max_workers=4) as pool:
@@ -220,7 +259,7 @@ def build_soundings(out: Path, cache: Path, start: datetime, end: datetime) -> N
 
     folder = out / "soundings"
     folder.mkdir(parents=True, exist_ok=True)
-    window = SoundingDialog()
+    renderer = _HeadlessRenderer()
     stations: dict[str, list] = {}
     for station, info in STATIONS.items():
         found = {}
@@ -232,7 +271,7 @@ def build_soundings(out: Path, cache: Path, start: datetime, end: datetime) -> N
                 if snd is not None and snd.valid_time <= end:
                     found[snd.valid_time] = snd
         if found:
-            stations[station] = [_render(window, station, info, found[t], folder) for t in sorted(found)]
+            stations[station] = [_render(renderer, station, info, found[t], folder) for t in sorted(found)]
             log.info("soundings %s: %d", station, len(found))
     if not stations:
         raise RuntimeError("no observed soundings for the day")

@@ -54,7 +54,7 @@ _unavailable = False
 
 def _usable() -> bool:
     flags = runtime_flags.FLAGS
-    return not _unavailable and not flags.safe_map_mode and not flags.lite_mode
+    return not _unavailable and not flags.no_webgl and not flags.lite_mode
 
 
 def enabled() -> bool:

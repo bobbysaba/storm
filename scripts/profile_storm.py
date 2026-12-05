@@ -78,16 +78,13 @@ def _rss_rows() -> list[tuple[str, str]]:
     if sys.platform == "win32":
         return [("process RSS", "use Task Manager on Windows")]
     out = subprocess.run(["ps", "-axo", "rss=,command="], capture_output=True, text=True).stdout
-    py_kb = web_kb = 0
+    py_kb = 0
     for line in out.splitlines():
         kb, _, cmd = line.strip().partition(" ")
-        if "QtWebEngineProcess" in cmd:
-            web_kb += int(kb)
-        elif "main.py" in cmd and "python" in cmd.lower():
+        if "main.py" in cmd and "python" in cmd.lower():
             py_kb += int(kb)
     return [
         ("STORM python RSS", f"{py_kb / 1024:.0f} MB"),
-        ("QtWebEngineProcess RSS (all)", f"{web_kb / 1024:.0f} MB"),
     ]
 
 
@@ -99,10 +96,10 @@ def main() -> None:
 
     rows = [
         ("python startup", f"{_time_import('pass'):.0f} ms"),
-        ("import main (launch dialog)", f"{_time_import('import main'):.0f} ms"),
-        ("import main window", f"{_time_import('import main, ui.app.main_window'):.0f} ms"),
+        ("import main", f"{_time_import('import main'):.0f} ms"),
+        ("import webapp.app", f"{_time_import('import main, webapp.app'):.0f} ms"),
         ("import matplotlib (first radar frame)", f"{_time_import('import matplotlib.pyplot'):.0f} ms"),
-        ("import metpy.calc (sounding dialog)", f"{_time_import('import metpy.calc'):.0f} ms"),
+        ("import metpy.calc (sounding profile)", f"{_time_import('import metpy.calc'):.0f} ms"),
     ]
     rows += _radar_rows([int(g) for g in args.grids.split(",")])
     if args.rss:

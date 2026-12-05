@@ -47,19 +47,18 @@ def basemap_source() -> str:
     return "local" if mbtiles.usable(TILES_PATH) else "online"
 
 
-# the page inside Qt WebEngine gets Qt's side of the bridge to Python
-QT_HEAD = '<script src="qrc:///qtwebchannel/qwebchannel.js"></script>'
+# default script head when called without explicit server tags
+QT_HEAD = ""
 
 
 def build_map_html(base: str = _STORM_BASE, head: str = QT_HEAD,
                    online_basemap: bool = False) -> str:
     """Build the full HTML page for the MapLibre map.
 
-    The defaults are the page inside STORM's own window. Another host (the
-    web viewer, web/) gives the absolute URL its assets are served from as
-    ``base``, the script tags that connect the page to it as ``head``, and
-    ``online_basemap`` to take the base map from OpenFreeMap whatever
-    tiles/ holds.
+    Another host (``webapp/`` or ``web/``) gives the URL its assets are served
+    from as ``base``, the script tags that connect the page to it as ``head``,
+    and ``online_basemap`` to take the base map from OpenFreeMap whatever
+    ``tiles/`` holds.
     """
     if basemap_source() == "local" and not online_basemap:
         tile_source = f'tiles: ["{base}/tiles/{{z}}/{{x}}/{{y}}.pbf"],'

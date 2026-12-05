@@ -7,7 +7,8 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from urllib.request import urlopen, Request
 
-from PyQt6.QtCore import QObject, QTimer, pyqtSignal
+from core.events import Event
+from core.timers import RepeatingTimer, call_later
 
 import runtime_flags
 
@@ -59,7 +60,7 @@ class SatFrame:
         return self.timestamp.strftime("%Y-%m-%dT%H:%M:%S.000Z")
 
 
-class SatelliteFetcher(QObject):
+class SatelliteFeed:
     """
     Background poller for satellite imagery.
 
@@ -75,12 +76,12 @@ class SatelliteFetcher(QObject):
     set_active_mode() is polled.
     """
 
-    meso_sectors_updated = pyqtSignal(object)        # dict
-    frames_updated       = pyqtSignal(str, object)   # mode, list[SatFrame]
-    fetch_error          = pyqtSignal(str)           # error message
+    EVENTS = ("meso_sectors_updated", "frames_updated", "fetch_error",)
 
-    def __init__(self, parent=None):
-        super().__init__(parent)
+    def __init__(self):
+        self.meso_sectors_updated = Event()
+        self.frames_updated = Event()
+        self.fetch_error = Event()
 
         self._meso_bboxes: dict[int, dict | None] = {1: None, 2: None}
         self._frames:      dict[str, list]         = {"conus": [], "meso1": [], "meso2": []}
@@ -93,20 +94,17 @@ class SatelliteFetcher(QObject):
             "meso1_hist": False, "meso2_hist": False,
         }
 
-        self._caps_timer = QTimer(self)
-        self._meso_timer = QTimer(self)
-
-        self._caps_timer.timeout.connect(self._poll_caps)
-        self._meso_timer.timeout.connect(self._poll_meso)
+        self._caps_timer = RepeatingTimer(self._poll_caps, CAPS_POLL_MS)
+        self._meso_timer = RepeatingTimer(self._poll_meso, MESO_POLL_MS)
 
 
     def start(self):
-        self._caps_timer.start(CAPS_POLL_MS)
-        self._meso_timer.start(MESO_POLL_MS)
+        self._caps_timer.start()
+        self._meso_timer.start()
 
         # stagger initial fetches to avoid simultaneous TLS handshakes
-        QTimer.singleShot(2_000, self._poll_caps)
-        log.info("SatelliteFetcher: started")
+        call_later(2, self._poll_caps)
+        log.info("SatelliteFeed: started")
 
     def stop(self):
         for t in (self._caps_timer, self._meso_timer):
@@ -123,9 +121,9 @@ class SatelliteFetcher(QObject):
         targets = [mode] if mode else ["caps", "meso"]
         for m in targets:
             if m in ("caps", "conus"):
-                QTimer.singleShot(0, self._poll_caps)
+                call_later(0, self._poll_caps)
             elif m in ("meso", "meso1", "meso2"):
-                QTimer.singleShot(0, self._poll_meso)
+                call_later(0, self._poll_meso)
 
     def fetch_history(self, mode: str, count: int = MAX_FRAMES):
         """Backfill recent frames for a mode.
@@ -169,7 +167,7 @@ class SatelliteFetcher(QObject):
             try:
                 fn()
             except Exception as exc:
-                log.warning("SatelliteFetcher[%s]: %s", key, exc)
+                log.warning("SatelliteFeed[%s]: %s", key, exc)
                 self.fetch_error.emit(str(exc))
             finally:
                 with self._lock:
@@ -186,7 +184,7 @@ class SatelliteFetcher(QObject):
             self._meso_bboxes = sectors
         self.meso_sectors_updated.emit(sectors)
         log.debug(
-            "SatelliteFetcher: IEM caps MESO-1=%s  MESO-2=%s",
+            "SatelliteFeed: IEM caps MESO-1=%s  MESO-2=%s",
             sectors.get(1), sectors.get(2),
         )
 
@@ -204,11 +202,11 @@ class SatelliteFetcher(QObject):
                     self._frames["conus"] = frames
                 self.frames_updated.emit("conus", list(frames))
                 log.debug(
-                    "SatelliteFetcher: nowCOAST CONUS times=%d (latest: %s)",
+                    "SatelliteFeed: nowCOAST CONUS times=%d (latest: %s)",
                     len(times), times[-1],
                 )
         except Exception as exc:
-            log.warning("SatelliteFetcher: nowCOAST caps error: %s", exc)
+            log.warning("SatelliteFeed: nowCOAST caps error: %s", exc)
 
     def _worker_meso(self, idx: int):
         with self._lock:
@@ -237,7 +235,7 @@ class SatelliteFetcher(QObject):
             try:
                 self._worker_caps()
             except Exception as exc:
-                log.warning("SatelliteFetcher: caps fetch in history worker failed: %s", exc)
+                log.warning("SatelliteFeed: caps fetch in history worker failed: %s", exc)
             with self._lock:
                 bbox = self._meso_bboxes.get(idx)
 
@@ -255,11 +253,11 @@ class SatelliteFetcher(QObject):
             with urlopen(req, timeout=REQUEST_TIMEOUT) as resp:
                 ct = resp.headers.get("Content-Type", "")
                 if "image" not in ct:
-                    log.warning("SatelliteFetcher: unexpected Content-Type: %s", ct)
+                    log.warning("SatelliteFeed: unexpected Content-Type: %s", ct)
                     return b""
                 return resp.read()
         except Exception as exc:
-            log.warning("SatelliteFetcher: image fetch error: %s", exc)
+            log.warning("SatelliteFeed: image fetch error: %s", exc)
             return b""
 
     def _push_frame(self, mode: str, frame: SatFrame):
@@ -273,7 +271,7 @@ class SatelliteFetcher(QObject):
             frames_copy = list(cache)
         self.frames_updated.emit(mode, frames_copy)
         log.debug(
-            "SatelliteFetcher[%s]: cached %s (%d/%d)",
+            "SatelliteFeed[%s]: cached %s (%d/%d)",
             mode, frame.time_str, len(frames_copy), MAX_FRAMES,
         )
 

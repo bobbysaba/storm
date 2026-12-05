@@ -6,7 +6,6 @@ from datetime import datetime, timezone
 from urllib.error import URLError
 
 import pytest
-from PyQt6.QtWidgets import QApplication
 
 from providers.nssl.archive import clamps_common
 from providers.nssl.archive import clamps_wind_archive_fetcher as wind
@@ -183,59 +182,52 @@ def test_failures_are_reported_and_other_sources_still_load(monkeypatch, tmp_pat
     assert any(e.startswith("CLAMPS1-VAD:") for e in errors)
 
 
-def _wait(app, predicate, timeout=5.0):
+def _wait(predicate, timeout=5.0):
     end = time.monotonic() + timeout
     while not predicate() and time.monotonic() < end:
-        app.processEvents()
         time.sleep(0.01)
-    app.processEvents()
 
 
-@pytest.fixture(scope="module")
-def app():
-    return QApplication.instance() or QApplication([])
-
-
-def test_the_fetcher_loads_once_and_keeps_the_sets(monkeypatch, app):
+def test_the_fetcher_loads_once_and_keeps_the_sets(monkeypatch):
     calls = []
     sentinel = {"CLAMPS1-VAD": object()}
     monkeypatch.setattr(wind, "fetch_clamps_wind_sets", lambda t: calls.append(t) or (sentinel, []))
-    fetcher = wind.ArchiveClampsWindFetcher(datetime(2024, 4, 27, 20, tzinfo=timezone.utc))
+    fetcher = wind.ArchiveClampsWindFeed(datetime(2024, 4, 27, 20, tzinfo=timezone.utc))
     got = []
     fetcher.sets_ready.connect(got.append)
     assert fetcher.sets is None
     assert fetcher.fetch()
-    _wait(app, lambda: got)
+    _wait(lambda: got)
     assert got == [sentinel] and fetcher.sets == sentinel
     assert fetcher.fetch()          # answered from what's kept
     assert len(got) == 2 and len(calls) == 1
 
 
-def test_a_failed_load_reports_and_is_asked_again(monkeypatch, app):
+def test_a_failed_load_reports_and_is_asked_again(monkeypatch):
     answers = [({}, ["CLAMPS1-VAD: timed out"]), ({}, [])]
     monkeypatch.setattr(wind, "fetch_clamps_wind_sets", lambda t: answers.pop(0))
-    fetcher = wind.ArchiveClampsWindFetcher(datetime(2024, 4, 27, tzinfo=timezone.utc))
+    fetcher = wind.ArchiveClampsWindFeed(datetime(2024, 4, 27, tzinfo=timezone.utc))
     errors, ready = [], []
     fetcher.error.connect(errors.append)
     fetcher.sets_ready.connect(ready.append)
     fetcher.fetch()
-    _wait(app, lambda: errors)
+    _wait(lambda: errors)
     assert errors == ["CLAMPS1-VAD: timed out"] and fetcher.sets is None
     fetcher.fetch()
-    _wait(app, lambda: ready)
+    _wait(lambda: ready)
     assert ready == [{}] and fetcher.sets == {}
 
 
-def test_a_second_fetch_while_loading_is_refused(monkeypatch, app):
+def test_a_second_fetch_while_loading_is_refused(monkeypatch):
     import threading
     gate = threading.Event()
     monkeypatch.setattr(wind, "fetch_clamps_wind_sets", lambda t: (gate.wait(5), ({}, []))[1])
-    fetcher = wind.ArchiveClampsWindFetcher(datetime(2024, 4, 27, tzinfo=timezone.utc))
+    fetcher = wind.ArchiveClampsWindFeed(datetime(2024, 4, 27, tzinfo=timezone.utc))
     ready = []
     fetcher.sets_ready.connect(ready.append)
     assert fetcher.fetch()
     assert fetcher.is_loading()
     assert not fetcher.fetch()
     gate.set()
-    _wait(app, lambda: ready)
+    _wait(lambda: ready)
     assert ready == [{}]

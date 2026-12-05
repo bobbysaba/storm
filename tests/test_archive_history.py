@@ -121,7 +121,7 @@ def test_the_reader_replays_a_folder_of_recordings(tmp_path):
     record = {"vehicle_id": "WX1", "active": True, "mode": "point", "lat": 35.0, "lon": -97.0,
               "timestamp": "2024-04-27T23:00:00Z"}
     (tmp_path / "storm.scan_sectors.20240427").write_text(json.dumps(record) + "\n")
-    reader = mr.ArchiveMQTTReader(session_date=_utc(2024, 4, 27, 20),
+    reader = mr.ArchiveMQTTFeed(session_date=_utc(2024, 4, 27, 20),
                                   sources=[history.FolderSource(tmp_path, "storm")])
     reader._fetch_all()
     assert [ts for ts, _ in reader._data["scan_sectors"]] == [_utc(2024, 4, 27, 23)]

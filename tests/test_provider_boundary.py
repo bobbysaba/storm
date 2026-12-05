@@ -49,7 +49,7 @@ class Block:
             raise ImportError("blocked: " + name)
 
 sys.meta_path.insert(0, Block())
-import main, settings
+import main, settings, webapp.app, webapp.live, webapp.archive
 import ui.app
 for mod in pkgutil.iter_modules(ui.app.__path__):
     importlib.import_module("ui.app." + mod.name)

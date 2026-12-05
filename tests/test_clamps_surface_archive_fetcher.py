@@ -4,10 +4,9 @@ import time
 from datetime import datetime, timedelta, timezone
 
 import pytest
-from PyQt6.QtWidgets import QApplication
 
 from providers.nssl.archive import clamps_surface_archive_fetcher as sfc
-from providers.nssl.archive.clamps_surface_playback import ClampsSurfacePlayback
+from providers.nssl.archive.clamps_surface_playback import ClampsSurfacePlaybackFeed as ClampsSurfacePlayback
 from core.observation import Observation
 from providers.nssl import paths
 from tests.clamps_fakes import FakeThredds, surface_file
@@ -156,20 +155,13 @@ def test_playback_never_shows_the_future_or_stale_reports():
     assert playback.at("CLAMPS9", t) is None and playback.history("CLAMPS9", t) == []
 
 
-@pytest.fixture(scope="module")
-def app():
-    return QApplication.instance() or QApplication([])
-
-
-def _wait(app, predicate, timeout=5.0):
+def _wait(predicate, timeout=5.0):
     end = time.monotonic() + timeout
     while not predicate() and time.monotonic() < end:
-        app.processEvents()
         time.sleep(0.01)
-    app.processEvents()
 
 
-def test_playback_loads_the_session_span(monkeypatch, app):
+def test_playback_loads_the_session_span(monkeypatch):
     asked = []
 
     def fetch(day):
@@ -181,13 +173,13 @@ def test_playback_loads_the_session_span(monkeypatch, app):
     loaded = []
     playback.loaded.connect(loaded.append)
     playback.load(datetime(2024, 4, 27, 20, tzinfo=UTC))
-    _wait(app, lambda: loaded)
+    _wait(lambda: loaded)
     assert asked == ["2024-04-27", "2024-04-28"]
     # the next morning's 07Z is past the session's cap
     assert [o.timestamp.strftime("%d %H") for o in loaded[0]] == ["27 05", "27 07", "28 05"]
 
 
-def test_playback_reports_errors_and_nothing_after_shutdown(monkeypatch, app):
+def test_playback_reports_errors_and_nothing_after_shutdown(monkeypatch):
     def down(day):
         raise TimeoutError("down")
 
@@ -196,9 +188,9 @@ def test_playback_reports_errors_and_nothing_after_shutdown(monkeypatch, app):
     errors = []
     playback.error.connect(errors.append)
     playback.load(datetime(2024, 4, 27, tzinfo=UTC))
-    _wait(app, lambda: errors)
+    _wait(lambda: errors)
     assert errors == ["down"]
     playback.shutdown()
     playback.load(datetime(2024, 4, 27, tzinfo=UTC))
-    _wait(app, lambda: False, timeout=0.3)
+    _wait(lambda: False, timeout=0.3)
     assert errors == ["down"]

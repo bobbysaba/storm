@@ -18,11 +18,10 @@ from typing import Optional
 
 import numpy as np
 import requests
-from PyQt6.QtCore import QObject, pyqtSignal
+from core.events import Event
 
 from archive.session import session_bounds, session_days
 from core import package_sources, provenance
-from core.qt_signals import emit_alive
 from core.level2_radar_scan import Level2RadarScan, L2_PRODUCTS, DEFAULT_L2_PRODUCT
 from archive.fetchers.level2_reader import Level2Volume, UnsupportedLevel2, codes_to_values
 from data import endpoints
@@ -74,7 +73,7 @@ PARSED_IDLE_S = 45.0
 _KEY_SUFFIXES = ("_V06", "_V03", "", "_V06.gz", "_V03.gz", ".gz")
 
 
-class ArchiveRadarFetcher(QObject):
+class ArchiveRadarFeed:
     """
     Fetches and decodes NEXRAD Level-2 archive data for a single station.
 
@@ -92,12 +91,9 @@ class ArchiveRadarFetcher(QObject):
         Human-readable error message.
     """
 
-    scan_ready      = pyqtSignal(object)   # Level2RadarScan
-    index_loaded    = pyqtSignal(list)     # list[str] scan time ISO strings
-    loading_changed = pyqtSignal(bool)
-    error           = pyqtSignal(str)
+    EVENTS = ("scan_ready", "index_loaded", "loading_changed", "error",)
 
-    def __init__(self, station: str, session_date: datetime, parent=None):
+    def __init__(self, station: str, session_date: datetime):
         """
         Parameters
         ----------
@@ -106,7 +102,10 @@ class ArchiveRadarFetcher(QObject):
         session_date : datetime
             UTC datetime of the archive session (only the date portion is used).
         """
-        super().__init__(parent)
+        self.scan_ready = Event()
+        self.index_loaded = Event()
+        self.loading_changed = Event()
+        self.error = Event()
         # set by shutdown(); workers check it and _emit drops signals after it
         self._closed = threading.Event()
         self._signal_lock = threading.Lock()
@@ -166,11 +165,10 @@ class ArchiveRadarFetcher(QObject):
         return self._station
 
     def _emit(self, signal: str, *args) -> None:
-        # serialized with shutdown(), so nothing is delivered after close; by
-        # name, since reading a signal off a deleted fetcher already raises
+        # serialized with shutdown(), so nothing is delivered after close
         with self._signal_lock:
             if not self._closed.is_set():
-                emit_alive(self, signal, *args)
+                getattr(self, signal).emit(*args)
 
     def shutdown(self) -> None:
         """Stop all work and free the volumes before this fetcher is replaced.
@@ -287,19 +285,25 @@ class ArchiveRadarFetcher(QObject):
         try:
             keys: dict[datetime, str] = {}
             for day in session_days(self._date):
+                if self._closed.is_set():
+                    return
                 prefix = f"{day.strftime('%Y/%m/%d')}/{self._station}/"
                 url = f"{_S3_BASE}/?prefix={prefix}&list-type=2"
                 resp = package_sources.requests_get("radar", url, timeout=15)
+                if self._closed.is_set():
+                    return
                 resp.raise_for_status()
                 keys.update({t: k for t, k in self._parse_s3_listing(resp.text).items()
                              if start <= t <= cap})
+            if self._closed.is_set():
+                return
             times = list(keys)
             with self._index_lock:
                 self._index = sorted(times)
                 self._index_pos = {t: i for i, t in enumerate(self._index)}
                 self._index_keys = keys
             log.info(
-                "ArchiveRadarFetcher: %d scans indexed for %s on %s",
+                "ArchiveRadarFeed: %d scans indexed for %s on %s",
                 len(self._index), self._station, self._date.strftime("%Y-%m-%d"),
             )
             if not times:
@@ -315,10 +319,12 @@ class ArchiveRadarFetcher(QObject):
                 [t.strftime("%Y-%m-%dT%H:%M:%SZ") for t in self._index]
             )
             # pre-fetch the scan nearest to the current archive time.
-            if self._current_archive_time and self._index:
+            if not self._closed.is_set() and self._current_archive_time and self._index:
                 self.on_time_changed(self._current_archive_time)
         except Exception as exc:
-            log.error("ArchiveRadarFetcher: index fetch failed: %s", exc)
+            if self._closed.is_set():
+                return
+            log.error("ArchiveRadarFeed: index fetch failed: %s", exc)
             self._emit("error", f"Radar index failed for {self._station}: {exc}")
         finally:
             self._index_loading = False
@@ -339,7 +345,7 @@ class ArchiveRadarFetcher(QObject):
                 if dt:
                     times[dt] = key
         except Exception as exc:
-            log.warning("ArchiveRadarFetcher: S3 parse error: %s", exc)
+            log.warning("ArchiveRadarFeed: S3 parse error: %s", exc)
         return times
 
 
@@ -407,6 +413,8 @@ class ArchiveRadarFetcher(QObject):
         self._submit(("decode", cache_key), self._decode_cached_scan, scan_time, cache_key)
 
     def _submit(self, work_key: tuple, task, *args) -> None:
+        if self._closed.is_set():
+            return
         try:
             future = self._pool.submit(task, *args)
         except RuntimeError:
@@ -473,7 +481,7 @@ class ArchiveRadarFetcher(QObject):
             # back from the file we just wrote.
             self._decode_and_cache(scan_time, file_bytes, cache_key)
         except Exception as exc:
-            log.error("ArchiveRadarFetcher: fetch failed for %s: %s", scan_time, exc)
+            log.error("ArchiveRadarFeed: fetch failed for %s: %s", scan_time, exc)
             self._emit("error", f"Radar fetch error: {exc}")
         finally:
             with self._fetch_lock:
@@ -516,7 +524,7 @@ class ArchiveRadarFetcher(QObject):
             ):
                 self._emit("scan_ready", scan)
         except Exception as exc:
-            log.error("ArchiveRadarFetcher: decode failed for %s: %s", scan_time, exc)
+            log.error("ArchiveRadarFeed: decode failed for %s: %s", scan_time, exc)
             self._emit("error", f"Radar decode error: {exc}")
 
     def _update_loading_state(self) -> None:
@@ -555,7 +563,7 @@ class ArchiveRadarFetcher(QObject):
                     data = resp.content
                     provenance.record("radar", url, data)
                     log.debug(
-                        "ArchiveRadarFetcher: downloaded %s (%.1f MB)",
+                        "ArchiveRadarFeed: downloaded %s (%.1f MB)",
                         url.split("/")[-1], len(data) / 1e6,
                     )
                     # S3 sets no Content-Encoding on these, so check the magic bytes
@@ -564,7 +572,7 @@ class ArchiveRadarFetcher(QObject):
                     return data
             except Exception:
                 continue
-        log.warning("ArchiveRadarFetcher: could not download scan %s", scan_time)
+        log.warning("ArchiveRadarFeed: could not download scan %s", scan_time)
         return None
 
     def _release_idle_parse(self) -> None:
@@ -712,7 +720,7 @@ class ArchiveRadarFetcher(QObject):
                 break
         if radar_lat is None:
             # msg1 files don't carry lat/lon — fall back to NEXRAD_SITES table.
-            from ui.controls.radar_controls import NEXRAD_SITES
+            from data.radar.stations import NEXRAD_SITES
             for sid, _name, lat, lon in NEXRAD_SITES:
                 if sid == self._station:
                     radar_lat, radar_lon = lat, lon
@@ -884,7 +892,7 @@ def _process_velocity(data_ms, sweep, options: VelocityOptions) -> tuple[np.ndar
     try:
         return dealias(data_ms, nyquist), f"dealiased (region-based, Nyquist {nyquist:.1f} m/s)"
     except Exception as exc:
-        log.warning("ArchiveRadarFetcher: dealiasing failed, showing raw velocity: %s", exc)
+        log.warning("ArchiveRadarFeed: dealiasing failed, showing raw velocity: %s", exc)
         return data_ms, "raw: dealiasing failed"
 
 
@@ -902,5 +910,5 @@ def _parse_l2_filename_time(fname: str, station: str) -> Optional[datetime]:
         dt_str = f"{date_part}{time_part}"
         return datetime.strptime(dt_str, "%Y%m%d%H%M%S").replace(tzinfo=timezone.utc)
     except Exception as exc:
-        log.debug("ArchiveRadarFetcher: could not parse filename %r: %s", fname, exc)
+        log.debug("ArchiveRadarFeed: could not parse filename %r: %s", fname, exc)
         return None

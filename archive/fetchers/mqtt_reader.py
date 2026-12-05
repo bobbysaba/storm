@@ -6,7 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
-from PyQt6.QtCore import QObject, pyqtSignal
+from core.events import Event
 
 from archive import history
 from core.annotation import Annotation
@@ -16,7 +16,6 @@ from core.scan_sector import ScanSector
 from network.vehicle_sync import _observation_from_payload
 from archive.session import last_moving_time, session_bounds
 from archive.vehicle_speed import VehicleSpeed, calculate_vehicle_speed
-from core.qt_signals import emit_alive
 
 log = logging.getLogger(__name__)
 
@@ -89,7 +88,7 @@ def _expired(obj: dict, t: datetime) -> bool:
     return expires <= t
 
 
-class ArchiveMQTTReader(QObject):
+class ArchiveMQTTFeed:
     """
     Fetches recorded broker traffic (archive/history.py: the sources in
     [archive] history) and replays
@@ -114,23 +113,14 @@ class ArchiveMQTTReader(QObject):
     error(str)
     """
 
-    vehicle_position    = pyqtSignal(object)  # Observation
-    vehicles_cleared    = pyqtSignal()
-    annotation_received = pyqtSignal(object)
-    annotation_deleted  = pyqtSignal(str, str)
-    cone_received       = pyqtSignal(object)
-    cone_deleted        = pyqtSignal(str)
-    drawing_received    = pyqtSignal(object)
-    drawing_deleted     = pyqtSignal(str)
-    scan_sector_received = pyqtSignal(object)
-    scan_sectors_cleared = pyqtSignal()
-    error               = pyqtSignal(str)
-    loaded              = pyqtSignal()   # main thread, once every topic has been fetched
-    _load_complete      = pyqtSignal()   # internal — fires on bg thread, triggers main-thread replay
+    EVENTS = ("vehicle_position", "vehicles_cleared", "annotation_received", "annotation_deleted", "cone_received", "cone_deleted", "drawing_received", "drawing_deleted", "scan_sector_received", "scan_sectors_cleared", "error", "loaded",)
 
-    def __init__(self, session_date: datetime, sources: list | None = None, parent=None,
+    def __init__(self, session_date: datetime, sources: list | None = None,
                  renames: dict[str, str] | None = None):
-        super().__init__(parent)
+        for name in self.EVENTS:
+            setattr(self, name, Event())
+        # replay (the clock's thread) and the load's completion (the load's) share this state
+        self._lock = threading.RLock()
         # the [archive] history sources, tried in order for each file
         self._sources = history.build_sources() if sources is None else sources
         # vehicle IDs as recorded -> as shown (a provider's VEHICLE_RENAMES:
@@ -148,8 +138,6 @@ class ArchiveMQTTReader(QObject):
         self._last_emit_time: Optional[datetime] = None
         # what's on the map now, per topic: id -> the record it was drawn from
         self._shown: dict[str, dict[str, dict]] = {"annotations": {}, "cones": {}, "drawings": {}}
-        # _load_complete is queued automatically by Qt (bg thread → main thread)
-        self._load_complete.connect(self._on_load_complete)
 
 
     def load(self) -> None:
@@ -157,6 +145,10 @@ class ArchiveMQTTReader(QObject):
         threading.Thread(target=self._fetch_all, daemon=True).start()
 
     def on_time_changed(self, archive_time: datetime) -> None:
+        with self._lock:
+            self._replay(archive_time)
+
+    def _replay(self, archive_time: datetime) -> None:
         if not self._loaded:
             self._pending_time = archive_time
             return
@@ -241,7 +233,7 @@ class ArchiveMQTTReader(QObject):
         return [t for t in times if t is not None]
 
     def _on_load_complete(self) -> None:
-        """Called on the main thread once background fetch finishes."""
+        """Once the background fetch finishes: index the vehicles, replay the pending time."""
         histories: dict[str, list] = {}
         for _, obj in self._data.get("vehicles", []):
             try:
@@ -249,11 +241,12 @@ class ArchiveMQTTReader(QObject):
             except Exception:
                 continue
             histories.setdefault(observation.vehicle_id, []).append(observation)
-        self._vehicle_observations = histories
-        self._loaded = True
-        if self._pending_time is not None:
-            self.on_time_changed(self._pending_time)
-            self._pending_time = None
+        with self._lock:
+            self._vehicle_observations = histories
+            self._loaded = True
+            if self._pending_time is not None:
+                self._replay(self._pending_time)
+                self._pending_time = None
         self.loaded.emit()
 
 
@@ -283,25 +276,25 @@ class ArchiveMQTTReader(QObject):
                             parsed = [(ts, obj) for ts, obj in parsed if ts <= self._cap]
                         records[topic] += parsed
                         log.info(
-                            "ArchiveMQTTReader: loaded %d %s records for %s (%s)",
+                            "ArchiveMQTTFeed: loaded %d %s records for %s (%s)",
                             len(parsed), topic, date_str, source,
                         )
                     else:
-                        log.info("ArchiveMQTTReader: no %s file for %s", topic, date_str)
+                        log.info("ArchiveMQTTFeed: no %s file for %s", topic, date_str)
                 except Exception as exc:
                     if date_str == self._next_date_str:
                         # the next morning is extra; don't fail the session over it
-                        log.warning("ArchiveMQTTReader: fetch failed for %s %s: %s", topic, date_str, exc)
+                        log.warning("ArchiveMQTTFeed: fetch failed for %s %s: %s", topic, date_str, exc)
                         continue
-                    log.error("ArchiveMQTTReader: fetch failed for %s: %s", topic, exc)
+                    log.error("ArchiveMQTTFeed: fetch failed for %s: %s", topic, exc)
                     errors.append(f"{topic}: {exc}")
             for topic, rows in records.items():
                 self._data[topic] = sorted(rows, key=lambda item: item[0])
 
-        self._loaded = False  # set True on main thread via _load_complete signal
+        self._loaded = False  # set True by _on_load_complete
         if errors:
-            emit_alive(self, "error", f"Archive MQTT load errors: {'; '.join(errors)}")
-        emit_alive(self, "_load_complete")
+            self.error.emit(f"Archive MQTT load errors: {'; '.join(errors)}")
+        self._on_load_complete()
 
 
     def _emit_vehicles(self, t: datetime) -> None:
@@ -318,7 +311,7 @@ class ArchiveMQTTReader(QObject):
                 obs = _observation_from_payload(obj)
                 self.vehicle_position.emit(obs)
             except Exception as exc:
-                log.debug("ArchiveMQTTReader: vehicle parse error: %s", exc)
+                log.debug("ArchiveMQTTFeed: vehicle parse error: %s", exc)
 
     def items_at(self, topic: str, t: datetime) -> dict[str, dict]:
         """The annotations, cones or drawings that existed at time t, as
@@ -357,7 +350,7 @@ class ArchiveMQTTReader(QObject):
             try:
                 item = make(obj)
             except Exception as exc:
-                log.debug("ArchiveMQTTReader: %s parse error: %s", topic, exc)
+                log.debug("ArchiveMQTTFeed: %s parse error: %s", topic, exc)
                 continue
             shown[item_id] = obj
             received.emit(item)
@@ -375,4 +368,5 @@ class ArchiveMQTTReader(QObject):
             try:
                 self.scan_sector_received.emit(ScanSector.from_dict(obj))
             except Exception as exc:
-                log.debug("ArchiveMQTTReader: scan sector parse error: %s", exc)
+                log.debug("ArchiveMQTTFeed: scan sector parse error: %s", exc)
+

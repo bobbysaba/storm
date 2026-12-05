@@ -8,11 +8,10 @@ from datetime import date, datetime, timezone
 from urllib.parse import parse_qs, urlparse
 
 import pytest
-from PyQt6.QtWidgets import QApplication
 
 from archive.fetchers import damage_paths_archive_fetcher as dpf
 from archive.fetchers.damage_paths_archive_fetcher import (
-    ArchiveDamagePathsFetcher,
+    ArchiveDamagePathsFeed as ArchiveDamagePathsFetcher,
     _arcgis_query_url,
     _date_within_tolerance,
     _feature_intersects_bbox,
@@ -27,18 +26,13 @@ from archive.fetchers.damage_paths_archive_fetcher import (
 from archive.session import session_bounds
 
 
-def _qapp():
-    return QApplication.instance() or QApplication(["storm"])
-
-
 def _line_feature(coords, **props):
     return {"type": "Feature", "geometry": {"type": "LineString", "coordinates": coords}, "properties": props}
 
 
-def _wait_for(app, cond, timeout=5.0):
+def _wait_for(cond, timeout=5.0):
     deadline = time.time() + timeout
     while not cond() and time.time() < deadline:
-        app.processEvents()
         time.sleep(0.02)
 
 
@@ -230,7 +224,6 @@ def test_a_redrawn_box_drops_the_stale_load(monkeypatch):
         return {"type": "FeatureCollection", "features": [{"fresh": True}]}
 
     monkeypatch.setattr(dpf, "fetch_dat_damage_paths", fake_dat)
-    app = _qapp()
     fetcher = ArchiveDamagePathsFetcher(datetime(2013, 5, 31, tzinfo=timezone.utc))
     received = []
     fetcher.paths_ready.connect(received.append)
@@ -238,9 +231,9 @@ def test_a_redrawn_box_drops_the_stale_load(monkeypatch):
     fetcher.set_bbox(-98, 35, -97, 36)
     assert started_first.wait(timeout=5)
     fetcher.set_bbox(-90, 30, -89, 31)
-    _wait_for(app, lambda: received)
+    _wait_for(lambda: received)
     release_first.set()
-    _wait_for(app, lambda: False, timeout=0.4)
+    _wait_for(lambda: False, timeout=0.4)
 
     assert [r["features"] for r in received] == [[{"fresh": True}]]
 
@@ -249,14 +242,13 @@ def test_cancel_drops_the_load(monkeypatch):
     release = threading.Event()
     monkeypatch.setattr(dpf, "fetch_dat_damage_paths",
                         lambda *a, **kw: release.wait(5) and {"type": "FeatureCollection", "features": [1]})
-    app = _qapp()
     fetcher = ArchiveDamagePathsFetcher(datetime(2013, 5, 31, tzinfo=timezone.utc))
     received = []
     fetcher.paths_ready.connect(received.append)
     fetcher.set_bbox(-98, 35, -97, 36)
     fetcher.cancel()
     release.set()
-    _wait_for(app, lambda: False, timeout=0.4)
+    _wait_for(lambda: False, timeout=0.4)
     assert received == []
 
 
@@ -266,12 +258,11 @@ def test_falls_back_to_ncei_only_when_dat_has_nothing(monkeypatch):
                         lambda *a, **kw: calls.append("dat") or {"type": "FeatureCollection", "features": []})
     monkeypatch.setattr(dpf, "fetch_ncei_storm_events_damage_paths",
                         lambda *a, **kw: calls.append("ncei") or {"type": "FeatureCollection", "features": [{"id": 1}]})
-    app = _qapp()
     fetcher = ArchiveDamagePathsFetcher(datetime(2013, 5, 31, tzinfo=timezone.utc))
     received = []
     fetcher.paths_ready.connect(received.append)
     fetcher.set_bbox(-98, 35, -97, 36)
-    _wait_for(app, lambda: received)
+    _wait_for(lambda: received)
     assert calls == ["dat", "ncei"]
     assert received[0]["features"] == [{"id": 1}]
 
@@ -283,12 +274,11 @@ def test_a_dat_failure_also_falls_back(monkeypatch):
     monkeypatch.setattr(dpf, "fetch_dat_damage_paths", boom)
     monkeypatch.setattr(dpf, "fetch_ncei_storm_events_damage_paths",
                         lambda *a, **kw: {"type": "FeatureCollection", "features": [{"id": 2}]})
-    app = _qapp()
     fetcher = ArchiveDamagePathsFetcher(datetime(2013, 5, 31, tzinfo=timezone.utc))
     received = []
     fetcher.paths_ready.connect(received.append)
     fetcher.set_bbox(-98, 35, -97, 36)
-    _wait_for(app, lambda: received)
+    _wait_for(lambda: received)
     assert received[0]["features"] == [{"id": 2}]
 
 
@@ -300,12 +290,11 @@ def test_skips_ncei_when_dat_has_paths(monkeypatch):
         raise AssertionError("NCEI queried although DAT had paths")
 
     monkeypatch.setattr(dpf, "fetch_ncei_storm_events_damage_paths", fail_ncei)
-    app = _qapp()
     fetcher = ArchiveDamagePathsFetcher(datetime(2013, 5, 31, tzinfo=timezone.utc))
     received = []
     fetcher.paths_ready.connect(received.append)
     fetcher.set_bbox(-98, 35, -97, 36)
-    _wait_for(app, lambda: received)
+    _wait_for(lambda: received)
     assert received[0]["features"] == [{"id": 1}]
 
 
@@ -315,10 +304,9 @@ def test_both_sources_failing_is_an_error(monkeypatch):
 
     monkeypatch.setattr(dpf, "fetch_dat_damage_paths", boom)
     monkeypatch.setattr(dpf, "fetch_ncei_storm_events_damage_paths", boom)
-    app = _qapp()
     fetcher = ArchiveDamagePathsFetcher(datetime(2013, 5, 31, tzinfo=timezone.utc))
     errors = []
     fetcher.error.connect(errors.append)
     fetcher.set_bbox(-98, 35, -97, 36)
-    _wait_for(app, lambda: errors)
+    _wait_for(lambda: errors)
     assert errors and "offline" in errors[0]

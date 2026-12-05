@@ -26,9 +26,4 @@ dependencies:
   - pynmea2
   - git
   - pip
-  - pip:
-      - pyqt6==6.10.2
-      - pyqt6-qt6==6.10.2
-      - pyqt6-sip==13.11.0
-      - pyqt6-webengine==6.10.0
-      - pyqt6-webengine-qt6==6.10.2
+  # Qt dependencies removed in Step 10 (web UI only)

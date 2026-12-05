@@ -15,7 +15,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from urllib.request import Request, urlopen
 
-from PyQt6.QtCore import QObject, pyqtSignal
+from core.events import Event
 
 from data import auth
 from providers.nssl.archive import clamps_common
@@ -43,26 +43,26 @@ def _remote_size(url: str) -> int | None:
         return None
 
 
-class ArchiveRawLidarFetcher(QObject):
-    assets_ready = pyqtSignal(dict)            # platform_id -> list[LidarAsset] (None: couldn't check)
-    sites_ready = pyqtSignal(dict)             # instrument -> {lat, lon, altitude_m, description} (trailers)
-    file_ready = pyqtSignal(str, object)       # instrument, RawLidarRays (with .scans)
-    large_file = pyqtSignal(str, object, int)  # instrument, LidarAsset, bytes: held back
-    instrument_loaded = pyqtSignal(str, int)   # instrument, files kept
-    survey_done = pyqtSignal()
+class ArchiveRawLidarFeed:
+    EVENTS = ("assets_ready", "sites_ready", "file_ready", "large_file", "instrument_loaded", "survey_done", "error",)
 
     # the archive_lidar hook's attributes: the lidars in the order the LIDAR
     # button lists them, and the vehicle whose track places the truck's lidar
     sources = KNOWN_RAW_LIDAR_SOURCES
     track_vehicle = "dltruck"       # the lidar truck's broker ID (its FOFS folder name)
     description = "the lidar truck and the CLAMPS trailers"   # the LIDAR button's tooltip
-    error = pyqtSignal(str)                    # "<platform or instrument>: <what went wrong>"
 
     AUTO_LOAD_MAX_BYTES = 150 * 1024 * 1024
     _LOAD_ORDER = {"ppi": 0, "csm": 1}         # PPI files are smaller and show first
 
-    def __init__(self, session_date: datetime, parent=None):
-        super().__init__(parent)
+    def __init__(self, session_date: datetime):
+        self.assets_ready = Event()
+        self.sites_ready = Event()
+        self.file_ready = Event()
+        self.large_file = Event()
+        self.instrument_loaded = Event()
+        self.survey_done = Event()
+        self.error = Event()
         self._day = session_date.date()
         self._cancel = threading.Event()
         self._truck_track_source = None
@@ -70,8 +70,8 @@ class ArchiveRawLidarFetcher(QObject):
         self._track_lock = threading.Lock()
         # the same lidars' fixed-point stares, for the stares window (optional
         # for a provider's archive_lidar fetcher)
-        from providers.nssl.archive.lidar_stare_archive_fetcher import ArchiveLidarStareFetcher
-        self.stares = ArchiveLidarStareFetcher(session_date, parent=self)
+        from providers.nssl.archive.lidar_stare_archive_fetcher import ArchiveLidarStareFeed
+        self.stares = ArchiveLidarStareFeed(session_date)
 
     def set_truck_track(self, source) -> None:
         """source() -> the lidar truck's time-ordered observations for the

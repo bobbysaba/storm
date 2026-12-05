@@ -118,7 +118,7 @@ def test_discovery_reports_each_source_and_the_trailer_sites(monkeypatch, tmp_pa
         return found.get(source.platform_id, []) if day.day == 9 else []
     monkeypatch.setattr(qf, "discover_raw_lidar", discover)
     monkeypatch.setattr(qf, "read_site", lambda asset: {"lat": 35.0, "lon": -97.0})
-    fetcher = qf.ArchiveRawLidarFetcher(datetime(2023, 6, 9, 20, tzinfo=timezone.utc))
+    fetcher = qf.ArchiveRawLidarFeed(datetime(2023, 6, 9, 20, tzinfo=timezone.utc))
     assets, sites, errors = [], [], []
     fetcher.assets_ready.connect(assets.append)
     fetcher.sites_ready.connect(sites.append)
@@ -143,7 +143,7 @@ def test_the_survey_holds_back_large_files_and_drops_scan_less_ones(monkeypatch,
     monkeypatch.setattr(qf, "load_raw_lidar", load)
     monkeypatch.setattr("core.lidar_scans.classify_scans",
                         lambda rays: [] if rays.name == "vad.cdf" else ["scan"])
-    fetcher = qf.ArchiveRawLidarFetcher(datetime(2023, 6, 9, 20, tzinfo=timezone.utc))
+    fetcher = qf.ArchiveRawLidarFeed(datetime(2023, 6, 9, 20, tzinfo=timezone.utc))
     files, large, done = [], [], []
     fetcher.file_ready.connect(lambda i, rays: files.append(rays.name))
     fetcher.large_file.connect(lambda i, asset, size: large.append(asset.filename))
@@ -164,7 +164,7 @@ def test_the_truck_track_is_built_once_and_cancel_stops_loading(monkeypatch, tmp
                         or SimpleNamespace())
     monkeypatch.setattr("core.lidar_scans.classify_scans", lambda rays: ["scan"])
     asked = []
-    fetcher = qf.ArchiveRawLidarFetcher(datetime(2023, 6, 9, 20, tzinfo=timezone.utc))
+    fetcher = qf.ArchiveRawLidarFeed(datetime(2023, 6, 9, 20, tzinfo=timezone.utc))
     fetcher.set_truck_track(lambda: asked.append(1) or [])
     fetcher._load_files("DLTRUCK1", [_asset(mobile=True, name="a.cdf"), _asset(mobile=True, name="b.cdf")],
                         force=False)

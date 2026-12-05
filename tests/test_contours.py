@@ -6,7 +6,6 @@ import sqlite3
 import tomllib
 
 import pytest
-from PyQt6.QtWidgets import QApplication
 
 import settings
 from core import pmtiles
@@ -27,11 +26,6 @@ BASE = "https://api.example.org/data/meso"
 
 def _sources(text):
     return parse_sources(tomllib.loads(text).get("sources", []), settings.PROJECT_DIR)
-
-
-@pytest.fixture
-def app():
-    return QApplication.instance() or QApplication([])
 
 
 # --- parsing -------------------------------------------------------------------
@@ -125,7 +119,7 @@ def _mbtiles(path, tile: bytes):
 
 
 @pytest.mark.parametrize("tiles", ["pmtiles", "mbtiles"])
-def test_a_field_is_fetched_cached_and_described(monkeypatch, tmp_path, app, tiles):
+def test_a_field_is_fetched_cached_and_described(monkeypatch, tmp_path, tiles):
     monkeypatch.setattr(cf, "_CACHE_DIR", tmp_path / "cache")
     monkeypatch.setenv("MESO_KEY", "s3cret")
     (src,) = _sources(TABLE + f'tiles = "{tiles}"\napi_key_env = "MESO_KEY"\n')
@@ -140,7 +134,7 @@ def test_a_field_is_fetched_cached_and_described(monkeypatch, tmp_path, app, til
         f"{BASE}/20260507_15/metadata.json": json.dumps(meta).encode(),
         f"{BASE}/20260507_15/tmpc.{tiles}": tile_file.read_bytes(),
     })
-    fetcher = cf.ContourFetcher(src)
+    fetcher = cf.ContourFeed(src)
     ready, errors = [], []
     fetcher.overlay_ready.connect(ready.append)
     fetcher.fetch_error.connect(errors.append)
@@ -159,16 +153,18 @@ def test_a_field_is_fetched_cached_and_described(monkeypatch, tmp_path, app, til
     assert (out["minzoom"], out["maxzoom"], out["valid_time"]) == (3, 7, "2026-05-07T15:00:00Z")
     assert out["tile_path"].endswith(f"meso-20260507_15-tmpc.{tiles}")
 
-    from ui.map.tile_scheme_handler import StormSchemeHandler
-    served = out["tile_path"] if tiles == "mbtiles" else pmtiles.PMTilesFile(out["tile_path"])
-    assert StormSchemeHandler._contour_tile(served, 3, 1, 3) == b"pbf"
-    assert StormSchemeHandler._contour_tile(served, 3, 0, 0) is None
+    from webapp.tiles import Tiles
+
+    t = Tiles(tmp_path, tmp_path)
+    t.set_contour_tiles("meso-20260507_15-tmpc", out["tile_path"])
+    assert t.get("/contourtiles/meso-20260507_15-tmpc/3/1/3.pbf")[:2] == (200, b"pbf")
+    assert t.get("/contourtiles/meso-20260507_15-tmpc/3/0/0.pbf")[:2] == (200, b"")
 
 
-def test_a_missing_index_is_reported(monkeypatch, app):
+def test_a_missing_index_is_reported(monkeypatch):
     (src,) = _sources(TABLE)
     _serve(monkeypatch, {f"{BASE}/index.json": b'{"runs": []}'})
-    fetcher = cf.ContourFetcher(src)
+    fetcher = cf.ContourFeed(src)
     errors = []
     fetcher.fetch_error.connect(errors.append)
     fetcher._fetch_times_worker()
@@ -207,29 +203,3 @@ def test_prune_cache_never_removes_kept_file(monkeypatch, tmp_path):
     cf._prune_cache(keep=kept, now=now)
 
     assert kept.exists() and not other.exists()
-
-
-# --- the drawer ----------------------------------------------------------------
-
-def test_fields_in_other_groups_still_get_buttons(app):
-    from ui.controls.contour_controls import ContourControls
-    drawer = ContourControls()
-    drawer.set_products([cf.ContourVariable("tmpc", "sfc tmp", group="thermo"),
-                         cf.ContourVariable("xyz", "xyz"),
-                         cf.ContourVariable("ozone", "ozone", group="chemistry")])
-    assert set(drawer._product_buttons) == {"tmpc", "xyz", "ozone"}
-
-
-def test_fields_keep_the_order_metadata_lists_them_in(app):
-    from ui.controls.contour_controls import ContourControls
-    variables = cf.variables_from_metadata({"variables": {
-        "sbcp": {"group": "parcel"}, "dwpc": {"group": "thermo"}, "tmpc": {"group": "thermo"}}})
-    assert [v.variable_id for v in variables] == ["sbcp", "dwpc", "tmpc"]
-    drawer = ContourControls()
-    drawer.set_products(variables)
-    grid = drawer._product_grid
-    def at(row, col):
-        item = grid.itemAtPosition(row, col)
-        return item.widget().text() if item else None
-    # column 0 is thermo (header, then its fields as listed), column 1 parcel
-    assert [at(1, 0), at(2, 0), at(1, 1)] == ["dwpc", "tmpc", "sbcp"]

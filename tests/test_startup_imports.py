@@ -5,9 +5,9 @@ HEAVY = ("matplotlib", "metpy", "scipy", "cartopy", "xarray")
 
 
 def test_startup_does_not_load_science_stack():
-    """main and the main window must not pull in the heavy science modules at import."""
+    """main and the web app server must not pull in the heavy science modules at import."""
     code = (
-        "import sys, main, ui.app.main_window\n"
+        "import sys, main, webapp.app\n"
         f"print(','.join(m for m in {HEAVY!r} if m in sys.modules))\n"
     )
     out = subprocess.run(

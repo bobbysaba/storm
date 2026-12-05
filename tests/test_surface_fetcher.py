@@ -1,49 +1,11 @@
 from datetime import datetime, timezone
-import sys
-import types
-
-if "PyQt6" not in sys.modules:
-    pyqt6 = types.ModuleType("PyQt6")
-    qtcore = types.ModuleType("PyQt6.QtCore")
-
-    class _Signal:
-        def connect(self, *_args, **_kwargs):
-            pass
-
-        def emit(self, *_args, **_kwargs):
-            pass
-
-    class _QObject:
-        def __init__(self, *_args, **_kwargs):
-            pass
-
-    class _QTimer:
-        def __init__(self, *_args, **_kwargs):
-            self.timeout = _Signal()
-
-        def setInterval(self, *_args, **_kwargs):
-            pass
-
-        def start(self):
-            pass
-
-        def stop(self):
-            pass
-
-    qtcore.QObject = _QObject
-    qtcore.QTimer = _QTimer
-    qtcore.pyqtSignal = lambda *_args, **_kwargs: _Signal()
-    pyqt6.QtCore = qtcore
-    sys.modules["PyQt6"] = pyqt6
-    sys.modules["PyQt6.QtCore"] = qtcore
-
 from pathlib import Path
 
 import pytest
 
 import settings
 from data.fetchers import surface_fetcher as sf
-from data.fetchers.surface_fetcher import SurfaceFetcher
+from data.fetchers.surface_fetcher import SurfaceFeed as SurfaceFetcher
 from data.sources import station_to_mslp
 
 NSSL_PROFILE = Path(__file__).resolve().parents[1] / "profiles" / "nssl.toml"

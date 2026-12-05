@@ -14,7 +14,7 @@ from email.utils import parsedate_to_datetime
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
-from PyQt6.QtCore import QObject, pyqtSignal
+from core.events import Event
 
 from core.sounding import SoundingSet
 from data.sources import (
@@ -99,14 +99,14 @@ def fetch_sounding_set(source: Source, get=http_get, now: datetime | None = None
     return sounding_set(source, soundings, now)
 
 
-class SourceSoundingFetcher(QObject):
+class SourceSoundingFeed:
     """Fetches one sounding source at a time, in the background."""
 
-    sounding_ready = pyqtSignal(object)   # SoundingSet
-    fetch_error = pyqtSignal(str)
+    EVENTS = ("sounding_ready", "fetch_error",)
 
-    def __init__(self, sources: tuple[Source, ...], parent=None):
-        super().__init__(parent)
+    def __init__(self, sources: tuple[Source, ...]):
+        self.sounding_ready = Event()
+        self.fetch_error = Event()
         self.sources: dict[str, Source] = {s.id: s for s in sources}
         self._busy: set[str] = set()
         self._lock = threading.Lock()

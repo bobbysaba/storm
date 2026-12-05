@@ -15,8 +15,81 @@ from __future__ import annotations
 import csv
 import io
 from dataclasses import dataclass, replace
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
+
+
+TABLE_TIME_FORMAT = "%Y-%m-%d %H:%M:%S"
+
+
+def parse_track_time(text: str, session_day: date) -> datetime | None:
+    """'YYYY-MM-DD HH:MM[:SS]', or just 'HH:MM[:SS]' on the session date."""
+    text = text.strip()
+    for fmt in (TABLE_TIME_FORMAT, "%Y-%m-%d %H:%M", "%Y-%m-%dT%H:%M:%S"):
+        try:
+            return datetime.strptime(text, fmt).replace(tzinfo=timezone.utc)
+        except ValueError:
+            pass
+    for fmt in ("%H:%M:%S", "%H:%M"):
+        try:
+            t = datetime.strptime(text, fmt).time()
+            return datetime.combine(session_day, t, tzinfo=timezone.utc)
+        except ValueError:
+            pass
+    return None
+
+
+def rows_to_points(rows: list[tuple[int | None, str, str, str]], originals: dict[int, "TrackPoint"],
+                   session_day: date) -> tuple[list["TrackPoint"], dict[tuple[int, int], str]]:
+    """Validate table rows (point_id or None for a new row, time, lat, lon).
+    Returns the track and, per bad (row, column), the reason. Two points at
+    the same second are ambiguous -- the track keeps one point per time --
+    so both are marked."""
+    errors: dict[tuple[int, int], str] = {}
+    parsed = []
+    for r, (point_id, time_text, lat_text, lon_text) in enumerate(rows):
+        when = parse_track_time(time_text, session_day)
+        if when is None:
+            errors[(r, 1)] = "Time must be YYYY-MM-DD HH:MM:SS (or HH:MM:SS on this date)"
+        try:
+            lat = float(lat_text)
+            if not -90 <= lat <= 90:
+                raise ValueError
+        except ValueError:
+            lat = None
+            errors[(r, 2)] = "Latitude must be a number from -90 to 90"
+        try:
+            lon = float(lon_text)
+            if not -180 <= lon <= 180:
+                raise ValueError
+        except ValueError:
+            lon = None
+            errors[(r, 3)] = "Longitude must be a number from -180 to 180"
+        parsed.append((point_id, when, lat, lon))
+
+    seen: dict[datetime, int] = {}
+    for r, (_, when, _, _) in enumerate(parsed):
+        if when is None:
+            continue
+        if when in seen:
+            for row in (seen[when], r):
+                errors[(row, 1)] = f"Two points at {when:%H:%M:%S} -- keep one point per time"
+        seen.setdefault(when, r)
+    if errors:
+        return [], errors
+
+    next_id = max([*originals, *(pid for pid, *_ in parsed if pid is not None)], default=0) + 1
+    points = []
+    for point_id, when, lat, lon in parsed:
+        old = originals.get(point_id) if point_id is not None else None
+        if old is None:
+            points.append(TrackPoint(point_id=next_id, time=when, lat=lat, lon=lon, source="table"))
+            next_id += 1
+        elif (old.time, round(old.lat, 5), round(old.lon, 5)) != (when, round(lat, 5), round(lon, 5)):
+            points.append(replace(old, time=when, lat=lat, lon=lon, source="table_edited"))
+        else:
+            points.append(old)
+    return sorted(points, key=lambda p: p.time), {}
 
 
 @dataclass(frozen=True)

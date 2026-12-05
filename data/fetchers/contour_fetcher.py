@@ -28,7 +28,7 @@ from urllib.error import URLError
 from urllib.parse import urljoin
 from urllib.request import Request, urlopen
 
-from PyQt6.QtCore import QObject, pyqtSignal
+from core.events import Event
 
 from core import mbtiles, pmtiles
 from data.sources import Source
@@ -58,16 +58,16 @@ class ContourVariable:
     group: str = "other"
 
 
-class ContourFetcher(QObject):
+class ContourFeed:
     """Lists a contours source's runs and fields and fetches a field's tiles."""
 
-    times_ready = pyqtSignal(object)             # list[ContourRun], oldest first
-    variables_ready = pyqtSignal(str, object)    # time_id, list[ContourVariable]
-    overlay_ready = pyqtSignal(object)           # metadata dict for MapLibre
-    fetch_error = pyqtSignal(str)
+    EVENTS = ("times_ready", "variables_ready", "overlay_ready", "fetch_error",)
 
-    def __init__(self, source: Source, parent=None):
-        super().__init__(parent)
+    def __init__(self, source: Source):
+        self.times_ready = Event()
+        self.variables_ready = Event()
+        self.overlay_ready = Event()
+        self.fetch_error = Event()
         self.source = source
         self._base_url = source.url.rstrip("/")
         _prune_cache()

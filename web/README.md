@@ -1,16 +1,19 @@
 # STORM in a browser
 
-A server that runs STORM's headless core and shows what it learns on the same
-map page the desktop window uses (`ui/map/map_template.html`). Read-only so
-far: one radar's reflectivity, velocity, correlation coefficient and specific
-differential phase with their loops, GOES satellite, the SPC outlooks, watches, MDs and NWS
-warnings, the team's vehicles with their station plots and timeseries, and its
-annotations, drawings, storm cones (click one for its details) and scan
-sectors. MAP has MEASURE and the ANNOTATIONS switch, the layers pill reorders
-what is on, and the gear has text size and the keyboard shortcuts. A replay
-also has surface (ASOS) station plots.
+A server that runs STORM's core without Qt and shows what it learns on the same
+map page the app uses (`ui/map/map_template.html`). Read-only for public
+visitors: one radar's reflectivity, velocity, correlation coefficient and specific
+differential phase with their loops, GOES satellite, the SPC outlooks, watches,
+MDs and NWS warnings, the team's vehicles with their station plots and
+timeseries, and its annotations, drawings, storm cones (click one for its
+details) and scan sectors. MAP has MEASURE and the ANNOTATIONS switch, the
+layers pill reorders what is on, and the gear has text size and the keyboard
+shortcuts. A replay also has surface (ASOS) station plots.
 Clicking an outlook, MD, watch or warning opens its text.
-It is the start of the hosted demo, and of a browser version of STORM.
+The reusable server modules (`hub.py`, `server.py`, `plots.py`, `radar.py`,
+`satellite.py`, `hazard_text.py`, JS panels) are shared directly with `webapp/`
+(see Decision D1 in `WEB_UI_PLAN.md`; `python -m webapp --hosted` also turns off
+editing, file browsing, and publishing when running the full app UI hosted).
 
 ```bash
 conda activate storm
@@ -146,11 +149,11 @@ browser downloads only the sweep on screen, and while playing the next one.
 Trails that need a storm track (storm-relative winds, time-to-space) are left
 out, as there is no TRACK.
 
-Observed soundings and lidar wind profiles are in ARCHIVE too, built by
+Observed soundings and lidar wind profiles are in ARCHIVE too, built offscreen without Qt by
 `web/replay/profiles.py` (`--only soundings`, `--only winds`). SOUNDING puts
 the radiosonde sites on the map; a click shows the launches up to the visitor's
-clock, each drawn ahead by the desktop's sounding window (for 17 May, 182
-soundings from 71 stations, 36 MB). VAD in the radar drawer shows the lidars'
+clock, each rendered ahead via `FigureCanvasAgg` and Pillow (for 17 May, 182
+soundings from 71 stations, ~36 MB). VAD in the radar drawer shows the lidars'
 wind profiles as the desktop's window does. `static/winds.js` draws them and the
 build works out the parameters with `core/vad.py` at each position of the
 minimum intensity slider. A provider's own soundings (NSSL: truck sondes,

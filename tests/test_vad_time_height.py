@@ -1,12 +1,7 @@
-"""VAD time-height grid and the VAD window's HODOGRAPH / TIME-HEIGHT toggle."""
-import os
+"""VAD time-height grid tests."""
 from datetime import datetime, timedelta, timezone
-from types import SimpleNamespace
 
 import numpy as np
-import pytest
-
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from core.vad import VADProfile, VADSet, time_height_grid
 
@@ -41,50 +36,3 @@ def test_a_lone_profile_beside_a_gap_stays_narrow():
 
 def test_no_usable_profiles_gives_no_grid():
     assert time_height_grid(VADSet([_profile(0, heights=(300.0,))])) is None
-
-
-@pytest.fixture
-def dialog(monkeypatch):
-    pytest.importorskip("PyQt6")
-    from PyQt6.QtWidgets import QApplication
-    app = QApplication.instance() or QApplication([])
-    from ui.dialogs import vad_dialog
-    vs = VADSet([_profile(m, speed=10.0 + m) for m in (0, 5, 10, 15)])
-    monkeypatch.setattr(vad_dialog, "fetch_recent_vads", lambda site, count=12: vs)
-    dlg = vad_dialog.VADDialog("TLX")
-    dlg._fetch_data()
-    yield dlg
-    dlg.close()
-    dlg.deleteLater()
-    app.processEvents()
-
-
-def test_toggle_switches_between_hodograph_and_time_height(dialog):
-    assert dialog._view == "hodograph" and dialog._hodo_ax is not None
-    assert not dialog._view_widget.isHidden()                          # several profiles: toggle offered
-    dialog._view_buttons["time_height"].click()
-    assert dialog._view == "time_height"
-    assert dialog._th_ax is not None and dialog._hodo_ax is None
-    assert dialog._view_buttons["time_height"].isChecked() and not dialog._view_buttons["hodograph"].isChecked()
-    dialog._view_buttons["hodograph"].click()
-    assert dialog._hodo_ax is not None and dialog._th_ax is None
-
-
-def test_clicking_the_time_height_plot_picks_that_profile(dialog):
-    import matplotlib.dates as mdates
-    dialog._set_view("time_height")
-    when = mdates.date2num(T0 + timedelta(minutes=10, seconds=40))
-    dialog._on_canvas_click(SimpleNamespace(inaxes=dialog._th_ax, xdata=when))
-    assert dialog._scrubber.value() == 2 and dialog._cur_idx == 2
-
-
-def test_one_profile_offers_no_toggle(monkeypatch):
-    pytest.importorskip("PyQt6")
-    from PyQt6.QtWidgets import QApplication
-    QApplication.instance() or QApplication([])
-    from ui.dialogs import vad_dialog
-    monkeypatch.setattr(vad_dialog, "fetch_recent_vads", lambda site, count=12: VADSet([_profile(0)]))
-    dlg = vad_dialog.VADDialog("TLX")
-    dlg._fetch_data()
-    assert dlg._view_widget.isHidden() and dlg._hodo_ax is not None
-    dlg.deleteLater()

@@ -106,11 +106,11 @@ def test_every_function_the_viewer_calls_is_in_the_map_page():
         assert f"window.{name} = function" in page, name
 
 
-def test_the_shim_has_every_slot_of_the_qt_bridge():
-    slots = set(re.findall(r"@pyqtSlot\([^)]*\)\n    def (on_\w+)", (ROOT / "ui" / "map" / "bridge.py").read_text(encoding="utf-8")))
+def test_the_shim_has_every_bridge_slot():
+    from webapp.app import BRIDGE_SLOTS
     shim = (ROOT / "web" / "static" / "shim.js").read_text(encoding="utf-8")
     listed = set(re.findall(r'^\s+"(on_\w+)",?$', shim, re.M)) | set(re.findall(r"bridge\.(on_\w+) =", shim))
-    assert len(slots) == 29 and listed == slots
+    assert len(BRIDGE_SLOTS) == 29 and listed == BRIDGE_SLOTS
 
 
 # --- the page --------------------------------------------------------------------
@@ -134,10 +134,10 @@ def test_the_web_page_has_no_qt_in_it(tmp_path, monkeypatch):
     assert page.count("https://example.org/demo/storm/plots/") == 1
 
 
-def test_the_qt_page_is_unchanged():
+def test_the_default_map_page_builds():
     import ui.map.html as html
     page = html.build_map_html()
-    assert '<script src="qrc:///qtwebchannel/qwebchannel.js"></script>' in page
+    assert "qrc:" not in page
     for url in ("storm://app/static/cwa_boundaries.geojson", "storm://app/plots/", "storm://app/radar/gl/"):
         assert url in page
     assert "__STORM_" not in page and "web/viewer" not in page
@@ -333,15 +333,15 @@ def test_scan_sectors_are_sent_together_and_expire():
     assert vehicles() == [[]]
 
 
-def test_the_viewers_keys_are_the_desktops():
-    from ui import shortcuts
+def test_the_viewers_keys_are_the_apps():
+    from core import shortcut_table
     js = (ROOT / "web" / "static" / "viewer.js").read_text(encoding="utf-8")
     table = re.search(r"var KEYS = \[\n(.*?)\n  \];", js, re.S).group(1)
     listed = re.findall(r'\["([^"]+)", "(\w+)", "([^"]+)", "([^"]+)"\]', table)
-    desktop = {s.action: (s.group, s.keys[0], s.label) for s in shortcuts.for_mode(shortcuts.LIVE)}
+    shortcuts = {s.action: (s.group, s.keys[0], s.label) for s in shortcut_table.for_mode("live")}
     assert len(listed) == 11
     for group, action, key, label in listed:
-        assert desktop[action] == (group, key, label), action
+        assert shortcuts[action] == (group, key, label), action
 
 
 def test_the_layers_pill_lists_the_desktops_layers():

@@ -9,7 +9,8 @@ from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
-from PyQt6.QtCore import QObject, QTimer, pyqtSignal
+from core.events import Event
+from core.timers import RepeatingTimer
 
 import settings
 from core.observation import Observation
@@ -116,25 +117,23 @@ class SurfaceFetchError(RuntimeError):
     """Recoverable provider error with context useful for field debugging."""
 
 
-class SurfaceFetcher(QObject):
+class SurfaceFeed:
     """Live surface obs: ASOS (IEM) inside a box drawn on the map, plus the
     station_obs [[sources]] in storm.toml (data/sources.py), each on its own
     refresh_min. Every source is checked once a minute and fetched when due;
     fetch_now() fetches every source that's on."""
 
-    observations_updated = pyqtSignal(object)
-    status_updated = pyqtSignal(str)
-    diagnostics_updated = pyqtSignal(object)
-    error = pyqtSignal(str)
+    EVENTS = ("observations_updated", "status_updated", "diagnostics_updated", "error",)
 
-    def __init__(self, parent=None, sources: tuple[Source, ...] | None = None):
-        super().__init__(parent)
+    def __init__(self, sources: tuple[Source, ...] | None = None):
+        self.observations_updated = Event()
+        self.status_updated = Event()
+        self.diagnostics_updated = Event()
+        self.error = Event()
         if sources is None:
             sources = settings.SETTINGS.sources_of("station_obs")
         self.sources: dict[str, Source] = {s.id: s for s in sources}
-        self._timer = QTimer(self)
-        self._timer.setInterval(60_000)
-        self._timer.timeout.connect(self._fetch_due)
+        self._timer = RepeatingTimer(self._fetch_due, 60_000)
         self._state_lock = threading.Lock()
         self._running = False
         self._pending_refresh = False
@@ -171,6 +170,15 @@ class SurfaceFetcher(QObject):
 
     def network_enabled(self, key: str) -> bool:
         return self._networks_enabled.get(key, False)
+
+    @property
+    def asos_enabled(self) -> bool:
+        return self._asos_enabled
+
+    @property
+    def asos_bbox(self) -> tuple[float, float, float, float] | None:
+        """The box ASOS is fetched for, or None until one is drawn."""
+        return self._asos_bbox
 
     def _update_timer(self):
         if any(self._networks_enabled.values()) or (self._asos_enabled and self._asos_bbox is not None):
@@ -530,7 +538,7 @@ class SurfaceFetcher(QObject):
 
     @staticmethod
     def _preview_bytes(raw: bytes, limit: int = 180) -> str:
-        return SurfaceFetcher._preview_text(raw.decode("utf-8", errors="replace"), limit=limit)
+        return SurfaceFeed._preview_text(raw.decode("utf-8", errors="replace"), limit=limit)
 
     @staticmethod
     def _preview_text(text: str, limit: int = 180) -> str:

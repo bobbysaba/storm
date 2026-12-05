@@ -20,11 +20,10 @@ import threading
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
-from PyQt6.QtCore import QObject, pyqtSignal
+from core.events import Event
 
 from providers.nssl.archive import clamps_common
 from archive.session import session_bounds, session_days
-from core.qt_signals import emit_alive
 from core.vad import VADProfile, VADSet
 from providers.nssl import paths
 
@@ -180,21 +179,21 @@ def fetch_clamps_wind_sets(session_time: datetime) -> tuple[dict[str, VADSet], l
     return results, errors
 
 
-class ArchiveClampsWindFetcher(QObject):
+class ArchiveClampsWindFeed:
     """Loads every wind-profile source for the session, once, in the
     background. The sets are kept, so opening the VAD window again
     doesn't download them again."""
 
-    sets_ready = pyqtSignal(dict)   # {platform_id: VADSet}
-    error = pyqtSignal(str)
+    EVENTS = ("sets_ready", "error",)
 
     # what the VAD window calls a source (the archive_wind_profiles hook),
     # and the instruments for STORM's VAD tooltip and status line
     source_name = staticmethod(wind_source_name)
     description = "the lidar truck and the CLAMPS trailers"
 
-    def __init__(self, session_date: datetime, parent=None):
-        super().__init__(parent)
+    def __init__(self, session_date: datetime):
+        self.sets_ready = Event()
+        self.error = Event()
         self._session_date = session_date
         self._lock = threading.Lock()
         self._busy = False
@@ -231,6 +230,6 @@ class ArchiveClampsWindFetcher(QObject):
             if results or not errors:
                 self._sets = results     # a failed load is asked again next time
         if errors and not results:
-            emit_alive(self, "error", "; ".join(dict.fromkeys(errors)))
+            self.error.emit("; ".join(dict.fromkeys(errors)))
             return
-        emit_alive(self, "sets_ready", results)
+        self.sets_ready.emit(results)

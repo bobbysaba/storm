@@ -326,7 +326,7 @@ def test_pre_2020_outlook_falls_back_to_the_cycle_shapefile_zip(monkeypatch):
         return _Resp(status_code=404)
 
     monkeypatch.setattr(requests, "get", fake_get)
-    fetcher = haf.ArchiveHazardFetcher(datetime(2019, 6, 8, tzinfo=timezone.utc))
+    fetcher = haf.ArchiveHazardFeed(datetime(2019, 6, 8, tzinfo=timezone.utc))
     got = []
     fetcher.spc_received.connect(lambda *payload: got.append(payload))
 
@@ -352,7 +352,7 @@ def test_2020_outlook_found_as_geojson_never_asks_for_the_zip(monkeypatch):
         return _Resp(text='{"type":"FeatureCollection","features":[]}')
 
     monkeypatch.setattr(requests, "get", fake_get)
-    fetcher = haf.ArchiveHazardFetcher(datetime(2024, 5, 17, tzinfo=timezone.utc))
+    fetcher = haf.ArchiveHazardFeed(datetime(2024, 5, 17, tzinfo=timezone.utc))
     fetcher._fetch_outlook(1, datetime(2024, 5, 17, 13, 0, tzinfo=timezone.utc))
 
     assert urls and not any(u.endswith("-shp.zip") for u in urls)
@@ -363,7 +363,7 @@ def test_non_zip_md_reply_is_not_cached_so_the_next_change_retries(monkeypatch):
     from archive.fetchers import hazard_archive_fetcher as haf
 
     monkeypatch.setattr(requests, "get", lambda url, **kw: _Resp(content=b"Too many requests"))
-    fetcher = haf.ArchiveHazardFetcher(datetime(2024, 5, 17, tzinfo=timezone.utc))
+    fetcher = haf.ArchiveHazardFeed(datetime(2024, 5, 17, tzinfo=timezone.utc))
     emitted = []
     fetcher.spc_mds_received.connect(emitted.append)
     t = datetime(2024, 5, 17, 20, 0, tzinfo=timezone.utc)

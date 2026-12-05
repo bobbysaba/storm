@@ -75,19 +75,19 @@ def parse_vehicle_file(options, text, vehicle_id, file_date):
     return parse_vehicle_csv(text, vehicle_id, file_date=file_date)
 
 
-def live_sounding_fetcher(options, parent=None):
+def live_sounding_fetcher(options):
     """The lidar truck's soundings from the NSSL API; None without a key."""
     if not api_enabled():
         return None
-    from providers.nssl.live.clamps_sounding_fetcher import ClampsSoundingFetcher
-    return ClampsSoundingFetcher(parent)
+    from providers.nssl.live.clamps_sounding_fetcher import ClampsSoundingFeed
+    return ClampsSoundingFeed()
 
 
-def archive_drawer(options, archive_time=None, parent=None):
+def archive_drawer(options, archive_time=None):
     """ARCHIVE's NSSL button and drawer: NSSL's vehicles, lidar, radiosondes,
     CopterSondes and TROPoe, all from THREDDS, for every team."""
     from providers.nssl.archive.drawer import NsslArchiveDrawer
-    return NsslArchiveDrawer(options, archive_time, parent=parent)
+    return NsslArchiveDrawer(options, archive_time)
 
 
 def api_headers() -> dict[str, str]:

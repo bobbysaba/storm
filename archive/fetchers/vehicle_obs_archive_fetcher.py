@@ -10,13 +10,12 @@ import threading
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
 
-from PyQt6.QtCore import QObject, pyqtSignal
+from core.events import Event
 
 from archive import vehicle_obs
 from archive.session import last_moving_time
 from archive.vehicle_speed import VehicleSpeed, calculate_vehicle_speed
 from core.observation import Observation
-from core.qt_signals import emit_alive
 
 log = logging.getLogger(__name__)
 
@@ -26,19 +25,19 @@ _FRESH_SECONDS = 60
 _ROSTER_WAIT_S = 120
 
 
-class ArchiveVehicleObsFetcher(QObject):
+class ArchiveVehicleObsFeed:
     """Loads and replays optional one-second observations for archive vehicles."""
 
-    observation_ready = pyqtSignal(object)
-    vehicles_cleared = pyqtSignal()
-    load_finished = pyqtSignal(object)  # set[str] of MQTT vehicle IDs
+    EVENTS = ("observation_ready", "vehicles_cleared", "load_finished", "vehicle_loaded", "error",)
     # each vehicle as its track comes in: (vehicle ID, lat, lon) at the fix
     # nearest the session's start time, before the whole load finishes
-    vehicle_loaded = pyqtSignal(str, float, float)
-    error = pyqtSignal(str)
 
-    def __init__(self, session_date: datetime, sources: list | None = None, parent=None):
-        super().__init__(parent)
+    def __init__(self, session_date: datetime, sources: list | None = None):
+        self.observation_ready = Event()
+        self.vehicles_cleared = Event()
+        self.load_finished = Event()
+        self.vehicle_loaded = Event()
+        self.error = Event()
         self._date_str = session_date.strftime("%Y%m%d")
         self._session_day = session_date.date()
         self._session_time = session_date
@@ -226,8 +225,8 @@ class ArchiveVehicleObsFetcher(QObject):
         }
         self._loaded = True
         if errors and not loaded:
-            emit_alive(self, "error", "; ".join(errors))
-        emit_alive(self, "load_finished", set(loaded))
+            self.error.emit("; ".join(errors))
+        self.load_finished.emit(set(loaded))
 
     def _fetch_vehicles(self, vehicles: dict[str, str | None],
                         loaded: dict[str, list[Observation]], errors: list[str]) -> None:
@@ -252,7 +251,7 @@ class ArchiveVehicleObsFetcher(QObject):
                     continue
                 if observations:
                     nearest = min(observations, key=lambda obs: abs(obs.timestamp - self._session_time))
-                    emit_alive(self, "vehicle_loaded", vehicle_id, nearest.lat, nearest.lon)
+                    self.vehicle_loaded.emit(vehicle_id, nearest.lat, nearest.lon)
 
     def _fetch_vehicle(self, vehicle_id: str, icon_type: str | None) -> list[Observation]:
         """The first source with rows for this vehicle in the session, as one

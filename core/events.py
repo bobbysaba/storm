@@ -14,6 +14,9 @@ class Event:
     def connect(self, listener) -> None:
         self._listeners += (listener,)
 
+    def disconnect(self, listener) -> None:
+        self._listeners = tuple(l for l in self._listeners if l != listener)
+
     def emit(self, *args) -> None:
         for listener in self._listeners:
             try:

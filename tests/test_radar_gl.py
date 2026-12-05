@@ -64,7 +64,7 @@ def test_enabled_only_when_opted_in_and_not_safe_or_lite():
     rf.FLAGS.lite_mode = True
     assert not radar_gl.enabled()
     rf.FLAGS.lite_mode = False
-    rf.FLAGS.safe_map_mode = True
+    rf.FLAGS.no_webgl = True
     assert not radar_gl.enabled()
 
 
@@ -76,7 +76,7 @@ def test_archive_draws_with_webgl_unless_turned_off():
     rf.FLAGS.lite_mode = True
     assert not radar_gl.archive_enabled()
     rf.FLAGS.lite_mode = False
-    rf.FLAGS.safe_map_mode = True
+    rf.FLAGS.no_webgl = True
     assert not radar_gl.archive_enabled()
 
 

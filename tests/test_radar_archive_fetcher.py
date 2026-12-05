@@ -8,10 +8,9 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
-from PyQt6.QtWidgets import QApplication
 
 import archive.fetchers.radar_archive_fetcher as raf
-from archive.fetchers.radar_archive_fetcher import ArchiveRadarFetcher
+from archive.fetchers.radar_archive_fetcher import ArchiveRadarFeed as ArchiveRadarFetcher
 
 _SCAN_TIME = datetime(2013, 5, 31, 23, 9, 57, tzinfo=timezone.utc)
 _PREFIX = "KTLX20130531_230957"
@@ -313,25 +312,7 @@ def test_decoded_scans_outside_the_window_are_evicted(fetcher):
     assert list(fetcher._decoded_cache) == [(times[21], "reflectivity", 0, None)]
 
 
-# tilt picker
-
-def test_tilt_list_shows_each_angle_once_and_answers_with_sweep_indices(monkeypatch):
-    app = QApplication.instance() or QApplication([])  # noqa: F841 (kept alive)
-    from ui.controls.radar_controls import RadarControls
-    monkeypatch.setattr(RadarControls, "_refresh_product_availability", lambda self, site: None)
-    controls = RadarControls()
-    controls.configure_for_archive(True)
-    angles = [0.5, 0.5, 0.9, 0.9, 1.3, 1.3, 1.8, 2.4, 3.1, 0.5]   # VCP 12 split cuts + SAILS
-    controls.set_archive_tilts(angles, current_index=1)
-    shown = [controls._tilt_combo.itemText(i) for i in range(controls._tilt_combo.count())]
-    assert shown == ["0.5°", "0.9°", "1.3°", "1.8°", "2.4°", "3.1°"]
-    assert controls.current_tilt_index() == 0
-    picked = []
-    controls.tilt_changed.connect(picked.append)
-    controls._tilt_combo.setCurrentIndex(2)          # 1.3°
-    assert picked == [4]
-    controls.select_tilt(3)                          # sweep 3 is 0.9°
-    assert controls._tilt_combo.currentText() == "0.9°" and picked[-1] == 2
+# tilt picker helpers (pure-Python session layer handles UI selection)
 
 
 def test_next_scan_after_returns_the_first_later_scan(fetcher):
@@ -378,20 +359,4 @@ def test_turned_on_again_shows_the_cached_scan_again(fetcher):
     fetcher.on_time_changed(_SCAN_TIME)
     fetcher.set_active(False)
     fetcher.set_active(True)
-    QApplication.processEvents()
     assert shown == [scan, scan]
-
-
-def test_archive_show_on_map_starts_on_and_never_drives_the_live_radar(monkeypatch):
-    app = QApplication.instance() or QApplication([])  # noqa: F841 (kept alive)
-    from ui.controls.radar_controls import RadarControls
-    monkeypatch.setattr(RadarControls, "_refresh_product_availability", lambda self, site: None)
-    controls = RadarControls()
-    controls.configure_for_archive(True)
-    assert controls.is_data_enabled() and controls._chk_show_data.isVisibleTo(controls)
-    live, archive = [], []
-    controls.radar_toggled.connect(live.append)
-    controls.archive_data_toggled.connect(archive.append)
-    controls._chk_show_data.setChecked(False)
-    controls._chk_show_data.setChecked(True)
-    assert archive == [False, True] and live == []

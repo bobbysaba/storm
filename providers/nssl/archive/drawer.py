@@ -24,9 +24,7 @@ import logging
 import threading
 from datetime import datetime
 
-from PyQt6.QtCore import QObject, pyqtSignal
-
-from core.qt_signals import emit_alive
+from core.events import Event
 from providers.nssl import paths
 
 log = logging.getLogger(__name__)
@@ -36,12 +34,12 @@ HISTORY_ROOT = paths.file_url(paths.FOFS_ANNOTATIONS)
 HISTORY_PREFIX = "storm"
 
 
-class NsslArchiveDrawer(QObject):
+class NsslArchiveDrawer:
     """What STORM's provider-drawer mixin (ui/app/main_window_provider_drawers.py)
     builds NSSL's button and drawer from."""
 
-    # {item: True / False / None (unknown)}, from check_availability()
-    availability_ready = pyqtSignal(object)
+    # availability_ready({item: True / False / None (unknown)}), from check_availability()
+    EVENTS = ("availability_ready",)
 
     label = "NSSL"
     # what a guest's vehicles from here are tagged with: "NSSL probe1"
@@ -54,21 +52,21 @@ class NsslArchiveDrawer(QObject):
         ("retrievals", "Retrievals", "CLAMPS TROPoe temperature and humidity retrievals"),
     )
 
-    def __init__(self, options: dict, archive_time: datetime, parent=None):
-        super().__init__(parent)
+    def __init__(self, options: dict, archive_time: datetime):
+        self.availability_ready = Event()
         from archive import history
-        from providers.nssl.archive.clamps_surface_playback import ClampsSurfacePlayback
-        from providers.nssl.archive.clamps_wind_archive_fetcher import ArchiveClampsWindFetcher
-        from providers.nssl.archive.raw_lidar_quicklook_fetcher import ArchiveRawLidarFetcher
-        from providers.nssl.archive.sounding_archive_fetcher import NsslArchiveSoundingFetcher
+        from providers.nssl.archive.clamps_surface_playback import ClampsSurfacePlaybackFeed
+        from providers.nssl.archive.clamps_wind_archive_fetcher import ArchiveClampsWindFeed
+        from providers.nssl.archive.raw_lidar_quicklook_fetcher import ArchiveRawLidarFeed
+        from providers.nssl.archive.sounding_archive_fetcher import NsslArchiveSoundingFeed
         from providers.nssl.archive.vehicle_aliases import LEGACY_IDS
         from providers.nssl.archive.vehicle_obs_archive_fetcher import FofsVehicleObsSource
         self.team = options.get("team") is True
         self._archive_time = archive_time
-        self.lidar = ArchiveRawLidarFetcher(archive_time, parent=parent)
-        self.wind_profiles = ArchiveClampsWindFetcher(archive_time, parent=parent)
-        self.soundings = NsslArchiveSoundingFetcher(parent=parent)
-        self.surface = ClampsSurfacePlayback(parent)
+        self.lidar = ArchiveRawLidarFeed(archive_time)
+        self.wind_profiles = ArchiveClampsWindFeed(archive_time)
+        self.soundings = NsslArchiveSoundingFeed()
+        self.surface = ClampsSurfacePlaybackFeed()
         # a guest's Vehicles: NSSL's recorded traffic and one-second obs
         self.history_sources = [history.UrlSource(HISTORY_ROOT, HISTORY_PREFIX)]
         self.vehicle_obs_sources = [FofsVehicleObsSource()]
@@ -79,7 +77,7 @@ class NsslArchiveDrawer(QObject):
         threading.Thread(target=self._check, daemon=True).start()
 
     def _check(self) -> None:
-        emit_alive(self, "availability_ready", availability(self._archive_time))
+        self.availability_ready.emit(availability(self._archive_time))
 
 
 def availability(when: datetime) -> dict:

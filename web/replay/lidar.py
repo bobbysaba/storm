@@ -54,17 +54,17 @@ def build_lidar(out: Path, site: str, tracks: dict, start: datetime, end: dateti
     from archive import combined
     from core import lidar_scans
     from core.geo import haversine_km
+    from data.radar.stations import NEXRAD_SITES
+    from session.lidar import LidarSession
     from settings import code_providers
-    from ui.app.main_window_lidar import MainWindowLidarMixin
     from ui.map.radar_colormaps import radar_colormaps
-    from ui.controls.radar_controls import NEXRAD_SITES
 
     found = [f for _, f in code_providers.every_hook(
-        settings.SETTINGS, "archive_lidar", archive_time=start, parent=None)]
+        settings.SETTINGS, "archive_lidar", archive_time=start)]
     found += [d.lidar for _, d in code_providers.every_hook(
-        settings.SETTINGS, "archive_drawer", archive_time=start, parent=None)
+        settings.SETTINGS, "archive_drawer", archive_time=start)
         if getattr(d, "lidar", None) is not None]
-    fetcher = combined.lidar(found, parent=None)
+    fetcher = combined.lidar(found)
     if fetcher is None:
         raise RuntimeError("no provider in storm.toml has lidar scans")
     parts = getattr(fetcher, "parts", [fetcher])
@@ -106,7 +106,7 @@ def build_lidar(out: Path, site: str, tracks: dict, start: datetime, end: dateti
                 distance = (f", {haversine_km(stop.lat, stop.lon, *radar):.0f} km from {site}"
                             if radar else "")
                 spans = lidar_scans.periods(stop.scans)
-                heading = MainWindowLidarMixin._lidar_heading_text(stop)
+                heading = LidarSession.heading_text(stop)
                 n = len(stop.scans)
                 scanned = f"{lidar_scans.describe_periods(spans)} · {n} PPI scan{'s' if n != 1 else ''}"
                 sweeps = []

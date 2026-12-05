@@ -8,7 +8,7 @@ import pytest
 
 import archive.fetchers.radar_archive_fetcher as raf
 from archive.fetchers.level2_reader import Level2Volume, UnsupportedLevel2, codes_to_values
-from archive.fetchers.radar_archive_fetcher import ArchiveRadarFetcher
+from archive.fetchers.radar_archive_fetcher import ArchiveRadarFeed as ArchiveRadarFetcher
 
 _SCAN_TIME = datetime(2024, 5, 6, 2, 4, 1, tzinfo=timezone.utc)
 _AZIMUTHS = (0.0, 90.0, 180.0, 270.0)

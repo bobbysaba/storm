@@ -26,10 +26,9 @@ import urllib.parse
 from datetime import date, datetime, timedelta, timezone
 from urllib.request import Request, urlopen
 
-from PyQt6.QtCore import QObject, pyqtSignal
+from core.events import Event
 
 from core import package_sources
-from core.qt_signals import emit_alive
 from data import endpoints
 
 log = logging.getLogger(__name__)
@@ -373,15 +372,15 @@ def fetch_ncei_storm_events_damage_paths(
     return {"type": "FeatureCollection", "features": features}
 
 
-class ArchiveDamagePathsFetcher(QObject):
+class ArchiveDamagePathsFeed:
     """Loads the damage paths inside a drawn box on the session's date, in
     the background. A newer box abandons the one still loading."""
 
-    paths_ready = pyqtSignal(dict)  # normalized GeoJSON FeatureCollection
-    error = pyqtSignal(str)
+    EVENTS = ("paths_ready", "error",)
 
-    def __init__(self, session_date: datetime, parent=None):
-        super().__init__(parent)
+    def __init__(self, session_date: datetime):
+        self.paths_ready = Event()
+        self.error = Event()
         self._session_date = session_date
         self._generation = 0
 
@@ -409,7 +408,7 @@ class ArchiveDamagePathsFetcher(QObject):
         if not self._current(generation):
             return
         if dat_fc.get("features"):
-            emit_alive(self, "paths_ready", dat_fc)
+            self.paths_ready.emit(dat_fc)
             return
 
         try:
@@ -417,7 +416,7 @@ class ArchiveDamagePathsFetcher(QObject):
         except Exception as exc:  # noqa: BLE001
             log.warning("Damage paths: NCEI Storm Events fallback failed: %s", exc)
             if self._current(generation):
-                emit_alive(self, "error", f"Damage paths unavailable: {exc}")
+                self.error.emit(f"Damage paths unavailable: {exc}")
             return
         if self._current(generation):
-            emit_alive(self, "paths_ready", ncei_fc)
+            self.paths_ready.emit(ncei_fc)

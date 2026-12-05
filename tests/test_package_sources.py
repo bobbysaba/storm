@@ -9,7 +9,7 @@ import pytest
 
 import settings
 from core import package_sources, provenance
-from ui.app import main_window_case
+from session import case as main_window_case
 
 
 @pytest.fixture(autouse=True)
@@ -187,7 +187,7 @@ def test_archive_radar_takes_the_packaged_volume(monkeypatch, tmp_path):
     path, entries = _package(tmp_path, {url: gzip.compress(b"level2 volume")})
     package_sources.activate(path, entries)
     monkeypatch.setattr(requests, "get", lambda *a, **k: pytest.fail("went to the network"))
-    fetcher = raf.ArchiveRadarFetcher("KTLX", scan)
+    fetcher = raf.ArchiveRadarFeed("KTLX", scan)
     try:
         fetcher._index_keys = {scan: key}
         assert fetcher._download_scan(scan) == b"level2 volume"
@@ -202,7 +202,7 @@ def test_archive_radar_records_what_it_downloads(monkeypatch):
     scan = datetime(2024, 4, 27, 20, 4, 45, tzinfo=timezone.utc)
     key = "2024/04/27/KTLX/KTLX20240427_200445_V06"
     monkeypatch.setattr(requests, "get", lambda url, **k: _Resp(b"volume", url=url))
-    fetcher = raf.ArchiveRadarFetcher("KTLX", scan)
+    fetcher = raf.ArchiveRadarFeed("KTLX", scan)
     try:
         fetcher._index_keys = {scan: key}
         assert fetcher._download_scan(scan) == b"volume"

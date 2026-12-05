@@ -11,13 +11,9 @@ import numpy as np
 import pytest
 import requests
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-
 h5py = pytest.importorskip("h5py")
-pytest.importorskip("PyQt6")
 
 from PIL import Image
-from PyQt6.QtWidgets import QApplication
 
 import archive.fetchers.goes_scan as gs
 import archive.fetchers.satellite_archive_fetcher as saf
@@ -30,9 +26,7 @@ def _utc(*args):
     return datetime(*args, tzinfo=timezone.utc)
 
 
-@pytest.fixture
-def app():
-    return QApplication.instance() or QApplication([])
+def _unused_qt_gap(): pass
 
 
 # --- a synthetic GOES-16 CMI file -------------------------------------------
@@ -309,7 +303,7 @@ class _SyncPool:
 
 
 @pytest.fixture
-def fetcher_env(monkeypatch, app):
+def fetcher_env(monkeypatch):
     """A fetcher whose listings, threads and downloads run inline."""
     listed = []
     keys = {
@@ -340,7 +334,7 @@ def fetcher_env(monkeypatch, app):
 
 
 def _fetcher(when=_utc(2024, 5, 6, 20)):
-    f = saf.ArchiveSatelliteFetcher(when)
+    f = saf.ArchiveSatelliteFeed(when)
     f._pool = _SyncPool()
     return f
 
@@ -480,107 +474,3 @@ def test_meso_boxes_follow_the_clock(fetcher_env):
     n = len(fetcher_env.loaded)
     f.on_time_changed(_utc(2024, 5, 6, 23, 8))
     assert len(fetcher_env.loaded) == n                         # not asked again every tick
-
-
-# --- the drawer ---------------------------------------------------------------
-
-def _controls():
-    from ui.controls.satellite_controls import SatelliteControls
-    return SatelliteControls()
-
-
-def test_band_buttons_only_in_archive(app):
-    live = _controls()
-    assert live.band_buttons() == {}
-    arch = _controls()
-    arch.configure_for_archive(True)
-    assert set(arch.band_buttons()) == {"vis", "ir"} and arch.current_band() == "vis"
-
-
-def test_bands_are_exclusive_and_ir_shows_its_legend(app):
-    c = _controls()
-    c.configure_for_archive(True)
-    bands = []
-    c.band_changed.connect(bands.append)
-    c._btn_ir.setChecked(True)
-    assert c.current_band() == "ir" and not c._btn_vis.isChecked()
-    assert c._ir_legend.isVisibleTo(c)
-    c._btn_ir.setChecked(False)                                 # can't leave no band chosen
-    assert c.current_band() == "ir"
-    c.select_band("vis")
-    assert c.current_band() == "vis" and not c._ir_legend.isVisibleTo(c)
-    assert bands == ["ir", "vis"]
-
-
-def test_unavailable_disables_the_drawer_with_its_reason(app):
-    c = _controls()
-    c.configure_for_archive(True)
-    c._btn_conus.setChecked(True)
-    c.set_unavailable("No GOES-16 imagery before 28 Feb 2017")
-    assert c.current_mode() == ""
-    assert not any(b.isEnabled() for b in (*c.sector_buttons().values(), *c.band_buttons().values()))
-    assert c._note.isVisibleTo(c) and "2017" in c._note.text()
-    assert c._btn_conus.toolTip() == c._note.text()
-
-
-# --- the window ---------------------------------------------------------------
-
-class _Recorder:
-    def __init__(self):
-        self.calls = []
-
-    def __getattr__(self, name):
-        return lambda *args, **kwargs: self.calls.append((name, args, kwargs))
-
-
-def _host():
-    from ui.app.main_window import MainWindow
-
-    class Host:
-        _on_satellite_toggled = MainWindow._on_satellite_toggled
-        _on_archive_satellite_band_changed = MainWindow._on_archive_satellite_band_changed
-        _on_archive_satellite_unavailable = MainWindow._on_archive_satellite_unavailable
-
-        def __init__(self):
-            self._archive = True
-            self._archive_sat_has_data = True
-            self._archive_satellite = _Recorder()
-            self.satellite_controls = _Recorder()
-            self.satellite_controls.current_mode = lambda: "conus"
-            self.map_widget = _Recorder()
-            self.status_msg_label = _Recorder()
-            self._archive_controls = _Recorder()
-            self._archive_status = _Recorder()
-            self.status = _Recorder()
-            self._layer_status = {"satellite": self.status}
-            self.active = []
-
-        def _set_layer_active(self, key, on):
-            self.active.append((key, on))
-
-    return Host()
-
-
-def test_satellite_button_turns_the_archive_fetcher_on_and_off():
-    h = _host()
-    h._on_satellite_toggled(True)
-    h._on_satellite_toggled(False)
-    assert [c[1] for c in h._archive_satellite.calls if c[0] == "set_active"] == [(True,), (False,)]
-
-
-def test_band_change_drops_the_old_frame():
-    h = _host()
-    h._on_archive_satellite_band_changed("ir")
-    assert ("set_band", ("ir",), {}) in h._archive_satellite.calls
-    assert ("clear_satellite_frame", (), {}) in h.map_widget.calls
-    assert h._archive_sat_has_data is False
-
-
-def test_unavailable_reads_none_not_error():
-    h = _host()
-    h._on_archive_satellite_unavailable("No GOES-16 imagery before 28 Feb 2017")
-    assert ("set_satellite_status", ("Sat: none",), {"tooltip": "No GOES-16 imagery before 28 Feb 2017"}) \
-        in h._archive_status.calls
-    assert ("set_source_active", ("mode", False), {}) in h.status.calls
-    assert not any(name == "mark_error" for name, _, _ in h.status.calls)
-    assert ("set_unavailable", ("No GOES-16 imagery before 28 Feb 2017",), {}) in h.satellite_controls.calls

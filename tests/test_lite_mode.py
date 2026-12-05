@@ -1,27 +1,9 @@
-"""Tests for lite mode and the Chromium flag builder."""
+"""Tests for lite mode."""
 
 from types import SimpleNamespace
 
 import runtime_flags as rf
 from ui.layers.surface_plot_layer import thin_stations
-
-
-def setup_function():
-    rf.reset_flags()
-
-
-def test_chromium_flags_defaults_match_previous_behaviour():
-    assert rf.chromium_flags("darwin") == "--no-sandbox --in-process-gpu"
-    assert rf.chromium_flags("win32") == "--no-sandbox --in-process-gpu --ignore-gpu-blocklist"
-    rf.FLAGS.runtime_safe = True
-    assert rf.chromium_flags("win32") == "--no-sandbox --disable-gpu --disable-gpu-compositing"
-
-
-def test_chromium_flags_lite_and_user_flags_without_duplicates():
-    rf.apply_overrides(lite_mode=True, webengine_flags="--disable-gpu-compositing --in-process-gpu")
-    assert rf.chromium_flags("linux") == (
-        "--no-sandbox --in-process-gpu --renderer-process-limit=1 --disable-gpu-compositing"
-    )
 
 
 def _item(sid, lat, lon):

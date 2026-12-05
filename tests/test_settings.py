@@ -280,18 +280,15 @@ def test_the_nssl_profile_opens_on_norman():
     assert (m.home_lat, m.home_lon, m.zoom) == (35.22, -97.44, 6)
 
 
-@pytest.mark.parametrize("text, title", [
-    (_BROKER + '[unit]\ntemperature = "C"\n', "Settings File Problems"),
-    ("[mqtt\n", "Settings File Not Used"),
+@pytest.mark.parametrize("text, unread", [
+    (_BROKER + '[unit]\ntemperature = "C"\n', False),
+    ("[mqtt\n", True),
 ])
-def test_startup_lists_every_problem(tmp_path, monkeypatch, text, title):
-    import main
-    from PyQt6.QtWidgets import QMessageBox
-    import ui.map.html
-    shown = []
-    monkeypatch.setattr(settings, "SETTINGS", _load(tmp_path, text))
-    monkeypatch.setattr(ui.map.html, "basemap_source", lambda: "offline")
-    monkeypatch.setattr(QMessageBox, "warning", lambda _parent, t, body: shown.append((t, body)))
-    main._warn_missing_files()
-    assert [t for t, _ in shown] == [title]
-    assert all(f"• {line}" in shown[0][1] for line in settings.SETTINGS.problems)
+def test_startup_reports_every_settings_problem(tmp_path, text, unread):
+    from session.launch import LaunchSession
+    from webapp.store import SettingsStore
+
+    loaded = _load(tmp_path, text)
+    form = LaunchSession(SettingsStore(tmp_path / "settings.json"), loaded).form()
+    assert form["problems"] == list(loaded.problems)
+    assert form["settings_unread"] is unread

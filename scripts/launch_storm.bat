@@ -6,15 +6,6 @@ REM Any options given to this file are passed on to main.py (e.g. --perf-log).
 REM Resolve project root (one level above scripts/)
 FOR %%I IN ("%~dp0..") DO SET "PROJECT_DIR=%%~fI"
 
-REM ── Single-instance guard ─────────────────────────────────────────────────────
-powershell -NoProfile -WindowStyle Hidden -Command "(Get-WmiObject Win32_Process | Where-Object {$_.Name -eq 'pythonw.exe' -and $_.CommandLine -like '*main.py*'} | Measure-Object).Count" > "%TEMP%\_storm_running.tmp" 2>nul
-SET /P STORM_COUNT=<"%TEMP%\_storm_running.tmp"
-DEL /F /Q "%TEMP%\_storm_running.tmp" 2>nul
-IF %STORM_COUNT% GTR 0 (
-    powershell -NoProfile -WindowStyle Hidden -Command "Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.MessageBox]::Show('STORM is already running.', 'STORM', 'OK', 'Information')"
-    EXIT /B 0
-)
-
 REM ── Find conda ────────────────────────────────────────────────────────────────
 SET "CONDA_BAT="
 FOR %%D IN (

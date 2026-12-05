@@ -1,12 +1,10 @@
-"""UpdateWorker._do_check against real throwaway git repositories."""
+"""UpdateChecker._do_check against real throwaway git repositories."""
 import shutil
 import subprocess
 
 import pytest
 
-pytest.importorskip("PyQt6")
-
-from data.update_checker import UpdateWorker
+from data.update_checker import UpdateChecker as UpdateWorker
 
 pytestmark = pytest.mark.skipif(shutil.which("git") is None, reason="needs git")
 

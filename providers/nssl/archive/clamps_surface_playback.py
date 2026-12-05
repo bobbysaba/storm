@@ -10,19 +10,18 @@ import threading
 from bisect import bisect_right
 from datetime import datetime
 
-from PyQt6.QtCore import QObject, pyqtSignal
+from core.events import Event
 
-from core.qt_signals import emit_alive
 
 _STALE_SECONDS = 300    # a trailer with no report for 5 minutes leaves the map
 
 
-class ClampsSurfacePlayback(QObject):
-    loaded = pyqtSignal(object)    # list[Observation]
-    error = pyqtSignal(str)
+class ClampsSurfacePlaybackFeed:
+    EVENTS = ("loaded", "error",)
 
-    def __init__(self, parent=None):
-        super().__init__(parent)
+    def __init__(self):
+        self.loaded = Event()
+        self.error = Event()
         self._closed = threading.Event()
         self.rows: dict[str, list] = {}
         self._times: dict[str, list[datetime]] = {}
@@ -41,10 +40,10 @@ class ClampsSurfacePlayback(QObject):
                     if start <= obs.timestamp <= cap]
         except Exception as exc:  # noqa: BLE001
             if not self._closed.is_set():
-                emit_alive(self, "error", str(exc))
+                self.error.emit(str(exc))
             return
         if not self._closed.is_set():
-            emit_alive(self, "loaded", rows)
+            self.loaded.emit(rows)
 
     def install(self, rows) -> None:
         """Take a load's rows (on the GUI thread)."""

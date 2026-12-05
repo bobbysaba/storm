@@ -112,27 +112,3 @@ def test_each_vehicle_gets_an_exact_scan_sector_subscription():
     subscribed.clear()
     client.connected.emit()
     assert subscribed == ["storm/scan_sectors/+", "storm/scan_sectors/lidar1"]
-
-
-def test_the_desktops_signals_hand_another_threads_item_to_the_window():
-    import threading
-    from PyQt6.QtCore import QCoreApplication, QObject, QThread
-    from network.qt_item_sync import QtAnnotationSync
-    app = QCoreApplication.instance() or QCoreApplication([])
-    client, _ = _client()
-    sync = QtAnnotationSync(client)
-
-    class Window(QObject):
-        threads = []
-
-        def got(self, _item):
-            self.threads.append(QThread.currentThread())
-
-    window = Window()
-    sync.annotation_received.connect(window.got)
-    worker = threading.Thread(target=sync.annotation_received.emit, args=(_items()[0][1],))
-    worker.start()
-    worker.join()
-    assert window.threads == []                   # queued, not run on the worker
-    app.processEvents()
-    assert window.threads == [app.thread()]

@@ -6,11 +6,10 @@ from datetime import datetime, timezone
 from urllib.parse import unquote
 
 import pytest
-from PyQt6.QtWidgets import QApplication
 
 from archive.fetchers import asos_archive_fetcher as aaf
 from archive.fetchers.asos_archive_fetcher import (
-    ArchiveAsosFetcher,
+    ArchiveAsosFeed as ArchiveAsosFetcher,
     _batch_url,
     fetch_asos_history,
     parse_asos_history_csv,
@@ -29,10 +28,6 @@ _CSV = (
     "OKC,2013-05-31 20:52,75.00,65.00,M,170.00,13.00,M,1003.10\n"
     "XXX,2013-05-31 20:52,75.00,65.00,M,170.00,13.00,M,1003.10\n"
 )
-
-
-def _qapp():
-    return QApplication.instance() or QApplication(["storm"])
 
 
 def _utc(hour, minute=0):
@@ -151,7 +146,10 @@ def test_requests_are_recorded_for_case_packages(monkeypatch):
 # ── replay ───────────────────────────────────────────────────
 
 def _populated_fetcher():
-    _qapp()
+    return _populated_fetcher_init()
+
+
+def _populated_fetcher_init():
     fetcher = ArchiveAsosFetcher(_utc(0))
     fetcher._on_results(fetcher._generation, parse_asos_history_csv(_CSV, _ROSTER),
                         {"OUN": "Norman", "OKC": "Oklahoma City"})
@@ -208,7 +206,6 @@ def test_rewind_removes_stations_without_a_report_yet_and_steps_others_back():
 
 
 def test_replay_does_nothing_before_load_completes():
-    _qapp()
     fetcher = ArchiveAsosFetcher(_utc(0))
     updates = []
     fetcher.station_updated.connect(lambda *a: updates.append(a))
@@ -217,7 +214,6 @@ def test_replay_does_nothing_before_load_completes():
 
 
 def test_results_replay_at_the_clock_already_set():
-    _qapp()
     fetcher = ArchiveAsosFetcher(_utc(0))
     fetcher.on_time_changed(_utc(21, 0))      # the clock moved while loading
     updates = []
@@ -243,7 +239,6 @@ def test_observations_by_station_and_state():
 def test_a_redrawn_box_drops_the_stale_load(monkeypatch):
     """The first load finishes after the second box is drawn; its results
     never replace the second box's."""
-    app = _qapp()
     release_first = threading.Event()
     started_first = threading.Event()
     calls = {"n": 0}
@@ -267,20 +262,15 @@ def test_a_redrawn_box_drops_the_stale_load(monkeypatch):
     fetcher.set_bbox(-98, 35, -97, 36)        # redraw before the first finishes
     deadline = time.time() + 5
     while not finished and time.time() < deadline:
-        app.processEvents()
         time.sleep(0.02)
     release_first.set()
-    deadline = time.time() + 0.5
-    while time.time() < deadline:
-        app.processEvents()
-        time.sleep(0.02)
+    time.sleep(0.2)
 
     assert finished == [1]
     assert set(fetcher.observations_by_station()) == {"FRESH"}
 
 
 def test_a_box_without_stations_finishes_with_zero(monkeypatch):
-    _qapp()
     monkeypatch.setattr(aaf, "load_asos_station_roster", lambda: _ROSTER)
     fetcher = ArchiveAsosFetcher(_utc(0))
     started, finished = [], []
@@ -293,7 +283,6 @@ def test_a_box_without_stations_finishes_with_zero(monkeypatch):
 
 
 def test_load_announces_and_caps_the_station_count(monkeypatch):
-    _qapp()
     roster = {f"S{i:03d}": {"lat": 35.0, "lon": -97.0, "name": ""} for i in range(450)}
     seen = {}
     monkeypatch.setattr(aaf, "load_asos_station_roster", lambda: roster)
@@ -308,8 +297,6 @@ def test_load_announces_and_caps_the_station_count(monkeypatch):
 
 
 def test_a_roster_failure_is_reported(monkeypatch):
-    _qapp()
-
     def boom():
         raise RuntimeError("offline")
 
@@ -322,7 +309,6 @@ def test_a_roster_failure_is_reported(monkeypatch):
 
 
 def test_a_stale_failure_is_not_reported(monkeypatch):
-    _qapp()
     monkeypatch.setattr(aaf, "load_asos_station_roster", lambda: _ROSTER)
 
     def boom(*a, **kw):

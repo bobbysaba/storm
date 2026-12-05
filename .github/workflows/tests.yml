@@ -23,26 +23,9 @@ jobs:
         # login shell so the conda env is active in every step
         shell: bash -el {0}
     env:
-      QT_QPA_PLATFORM: offscreen
-      # Chromium's sandbox can't start on the CI runners
-      QTWEBENGINE_DISABLE_SANDBOX: "1"
       PYTHONUNBUFFERED: "1"
     steps:
       - uses: actions/checkout@v5
-
-      # same Qt WebEngine and multimedia libraries setup.py installs on Linux
-      - name: Linux system libraries
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y \
-            libnss3 libxss1 libasound2t64 libatk-bridge2.0-0 \
-            libgtk-3-0 libx11-xcb1 libxcomposite1 libxdamage1 \
-            libxrandr2 libxkbcommon0 libxkbcommon-x11-0 \
-            libxcb-cursor0 libxcb-icccm4 libxcb-image0 \
-            libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 \
-            libxcb-shape0 libxcb-xinerama0 libxcb-xkb1 \
-            libgl1 libegl1 libpulse0
 
       - uses: conda-incubator/setup-miniconda@v3
         with:
@@ -54,19 +37,9 @@ jobs:
       - name: Install pytest
         run: conda install -y -c conda-forge pytest
 
-      # through qt_compat, as main.py does: on Windows the env's own icuuc.dll
-      # otherwise shadows the system one Qt needs
       - name: Versions
         run: |
           python --version
-          python -c "import qt_compat; qt_compat.use_windows_icu(); import PyQt6.QtCore as q; print('PyQt', q.PYQT_VERSION_STR, 'Qt', q.QT_VERSION_STR)"
-
-      - name: Windows DLL details
-        if: failure() && runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          Get-ChildItem -Recurse -Include "icuuc*.dll", "msvcp140.dll" "$env:CONDA\envs\storm", "$env:WINDIR\System32" -ErrorAction SilentlyContinue |
-            ForEach-Object { "{0}  {1}" -f $_.VersionInfo.FileVersion, $_.FullName }
 
       - name: Tests
         run: python -m pytest -q -rxs -p no:cacheprovider
@@ -81,5 +54,4 @@ jobs:
         with:
           python-version: "3.11"
       - run: pip install ./headless pytest
-      # the app's conftest imports Qt, which the headless publisher doesn't use
       - run: python -m pytest -q -p no:cacheprovider --noconftest tests/test_headless.py

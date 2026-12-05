@@ -35,7 +35,7 @@ def render_volume(job: tuple) -> dict:
     """One volume file into ``folder``, in a worker process; its line of
     level2.json."""
     from archive.fetchers.level2_reader import Level2Volume
-    from archive.fetchers.radar_archive_fetcher import ArchiveRadarFetcher, VelocityOptions
+    from archive.fetchers.radar_archive_fetcher import ArchiveRadarFeed, VelocityOptions
     from core.level2_radar_scan import L2_PRODUCTS
     from ui.map import radar_gl
 
@@ -50,7 +50,7 @@ def render_volume(job: tuple) -> dict:
     station = types.SimpleNamespace(_station=site)
 
     def decode(product: str, sweep: int, dealias: bool = False):
-        return ArchiveRadarFetcher._decode_parsed(
+        return ArchiveRadarFeed._decode_parsed(
             station, when, volume, product, sweep, VelocityOptions(dealias))
 
     base = decode("reflectivity", 0)

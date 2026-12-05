@@ -43,6 +43,6 @@ def test_label_point_uses_the_largest_part():
     assert 10 < lon < 14 and 30 < lat < 34
 
 
-def test_scheme_handler_serves_geojson_mime():
-    from ui.map.tile_scheme_handler import _mime_for
-    assert _mime_for("cwa_boundaries.geojson") == b"application/geo+json"
+def test_server_serves_geojson_mime():
+    from web.server import CONTENT_TYPES
+    assert CONTENT_TYPES[".geojson"] == "application/geo+json"

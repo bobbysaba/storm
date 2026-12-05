@@ -191,41 +191,10 @@ def test_the_feed_fetches_only_as_many_old_scans_as_asked(monkeypatch):
     assert asked == [1] and got == [("KTLX", "N0B", b"scan")]
 
 
-def test_the_desktops_fetcher_repeats_the_feeds_events():
-    from data.fetchers.radar_fetcher import RadarFetcher
-    fetcher = RadarFetcher()
-    got = []
-    fetcher.new_data.connect(lambda *args: got.append(args))
-    fetcher.set_site("ktlx")
-    fetcher.feed.new_data.emit("KTLX", "N0B", b"scan")
-    assert got == [("KTLX", "N0B", b"scan")] and fetcher.feed._site == "KTLX"
+def test_radar_renders_gl_textures_and_png_without_qt():
+    from ui.map import radar_gl, radar_overlay as ro
 
-
-def test_the_desktops_radar_layer_still_draws_both_ways():
-    from ui.map import radar_gl
-    from ui.map.radar_layer import RadarOverlay
-
-    class Map:
-        def __init__(self):
-            self.scripts, self.pngs, self.textures = [], [], []
-            self.scheme_handler = self
-
-        def run_js(self, script):
-            self.scripts.append(script)
-
-        def set_radar_png(self, png):
-            self.pngs.append(png)
-
-        def set_radar_gl(self, textures):
-            self.textures.append(textures)
-
-    m = Map()
-    overlay = RadarOverlay(m)
-    overlay.update(_scan())                     # as a PNG: live radar's default
-    assert m.pngs[-1].startswith(b"\x89PNG") and "radar-overlay" in m.scripts[-1]
-    overlay.inject_gl(radar_gl.build_payload(_scan()))
-    assert set(m.textures[-1]) == {"data", "az", "lut"} and "stormSetRadarGL" in m.scripts[-1]
-    overlay._maybe_adjust_grid(10_000.0)
-    overlay._maybe_adjust_grid(10_000.0)
-    overlay.clear()
-    assert any("stormHideRadarGL" in s for s in m.scripts)
+    payload = radar_gl.build_payload(_scan())
+    assert set(payload) >= {"data_png", "az_png", "lut_png", "meta"}
+    png, _bounds, _scale = ro.render_scan_to_png(_scan(), 256)
+    assert png.startswith(b"\x89PNG")

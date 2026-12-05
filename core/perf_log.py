@@ -146,19 +146,12 @@ def _storm_commit(root: Path) -> str:
 
 def _versions() -> dict:
     found = {}
-    for name in ("numpy", "PyQt6.QtCore", "matplotlib", "metpy", "pyart", "xarray", "pyproj", "PIL"):
+    for name in ("numpy", "matplotlib", "metpy", "pyart", "xarray", "pyproj", "PIL"):
         try:
             module = __import__(name, fromlist=["_"])
-            found[name] = getattr(module, "__version__", None) or getattr(module, "PYQT_VERSION_STR", None) \
-                or getattr(module, "QT_VERSION_STR", None)
+            found[name] = getattr(module, "__version__", None)
         except Exception:  # noqa: BLE001
             continue
-    try:
-        from PyQt6.QtCore import QT_VERSION_STR, PYQT_VERSION_STR
-        found["Qt"], found["PyQt6"] = QT_VERSION_STR, PYQT_VERSION_STR
-        found.pop("PyQt6.QtCore", None)
-    except Exception:  # noqa: BLE001
-        pass
     return found
 
 

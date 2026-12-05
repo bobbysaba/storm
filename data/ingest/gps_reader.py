@@ -3,7 +3,7 @@ import logging
 import threading
 import time
 
-from PyQt6.QtCore import QObject, pyqtSignal
+from core.events import Event
 
 from core.observation import Observation
 
@@ -91,18 +91,18 @@ def _detect_gps_port(baud: int) -> str | None:
 
     candidates = sorted(list_ports.comports(), key=_score_port, reverse=True)
     if not candidates:
-        log.debug("GPSReader: no serial ports found during auto-detect")
+        log.debug("GPSFeed: no serial ports found during auto-detect")
         return None
 
-    log.info("GPSReader: auto-detecting GPS port from %d candidate(s)…", len(candidates))
+    log.info("GPSFeed: auto-detecting GPS port from %d candidate(s)…", len(candidates))
     for p in candidates:
-        log.debug("GPSReader: probing %s (score=%d, desc=%r)",
+        log.debug("GPSFeed: probing %s (score=%d, desc=%r)",
                   p.device, _score_port(p), p.description)
         if _probe_port(p.device, baud):
-            log.info("GPSReader: detected GPS on %s (%s)", p.device, p.description)
+            log.info("GPSFeed: detected GPS on %s (%s)", p.device, p.description)
             return p.device
 
-    log.warning("GPSReader: auto-detect found no GPS device")
+    log.warning("GPSFeed: auto-detect found no GPS device")
     return None
 
 
@@ -128,24 +128,24 @@ def _extract_fix(msg) -> tuple[float, float] | None:
     return None
 
 
-class GPSReader(QObject):
+class GPSFeed:
     """
     Reads NMEA 0183 from a serial port and emits obs_ready once per
     GPS_EMIT_INTERVAL seconds.  Observation contains only lat/lon
     (no meteorological fields — those come from Track A).
 
     Usage:
-        reader = GPSReader(vehicle_id="WX1",
+        reader = GPSFeed(vehicle_id="WX1",
                            port="/dev/tty.usbserial-0001", baud=4800)
         reader.obs_ready.connect(main_window.update_vehicle_obs)
         reader.start()
     """
 
-    obs_ready = pyqtSignal(object)   # Observation
+    EVENTS = ("obs_ready",)
 
     def __init__(self, vehicle_id: str,
-                 port: str, baud: int = 4800, parent=None):
-        super().__init__(parent)
+                 port: str, baud: int = 4800):
+        self.obs_ready = Event()
         self._vehicle_id = vehicle_id
         self._port       = port
         self._baud       = baud
@@ -162,13 +162,13 @@ class GPSReader(QObject):
         )
         self._thread.start()
         if self._port:
-            log.info("GPSReader: started on %s @ %d baud", self._port, self._baud)
+            log.info("GPSFeed: started on %s @ %d baud", self._port, self._baud)
         else:
-            log.info("GPSReader: started in auto-detect mode @ %d baud", self._baud)
+            log.info("GPSFeed: started in auto-detect mode @ %d baud", self._baud)
 
     def stop(self):
         self._stop_event.set()
-        log.info("GPSReader: stop requested")
+        log.info("GPSFeed: stop requested")
 
 
     def _run(self):
@@ -177,7 +177,7 @@ class GPSReader(QObject):
             import serial
             import pynmea2
         except ImportError as e:
-            log.error("GPSReader: missing dependency — %s", e)
+            log.error("GPSFeed: missing dependency — %s", e)
             return
 
         lat: float | None = None
@@ -188,12 +188,12 @@ class GPSReader(QObject):
             try:
                 port = self._port or _detect_gps_port(self._baud)
                 if not port:
-                    log.debug("GPSReader: no GPS found — retrying in %.0fs", RETRY_DELAY)
+                    log.debug("GPSFeed: no GPS found — retrying in %.0fs", RETRY_DELAY)
                     self._stop_event.wait(RETRY_DELAY)
                     continue
 
                 with serial.Serial(port, self._baud, timeout=1.0) as ser:
-                    log.info("GPSReader: serial port %s open", port)
+                    log.info("GPSFeed: serial port %s open", port)
                     while not self._stop_event.is_set():
                         try:
                             raw = ser.readline().decode("ascii", errors="replace").strip()
@@ -208,7 +208,7 @@ class GPSReader(QObject):
                         except pynmea2.ParseError:
                             continue
 
-                        log.debug("GPSReader: parsed %s lat=%r lon=%r",
+                        log.debug("GPSFeed: parsed %s lat=%r lon=%r",
                                   type(msg).__name__,
                                   getattr(msg, "latitude", "N/A"),
                                   getattr(msg, "longitude", "N/A"))
@@ -220,7 +220,7 @@ class GPSReader(QObject):
                             if fix:
                                 lat, lon = fix
                             else:
-                                log.debug("GPSReader: sentence received but no valid fix yet")
+                                log.debug("GPSFeed: sentence received but no valid fix yet")
 
                         now = time.monotonic()
                         if lat is not None and (now - last_emit) >= GPS_EMIT_INTERVAL:
@@ -234,5 +234,5 @@ class GPSReader(QObject):
 
             except Exception as e:
                 # catches serial.SerialException and anything else
-                log.warning("GPSReader: %s — retrying in %.0fs", e, RETRY_DELAY)
+                log.warning("GPSFeed: %s — retrying in %.0fs", e, RETRY_DELAY)
                 self._stop_event.wait(RETRY_DELAY)

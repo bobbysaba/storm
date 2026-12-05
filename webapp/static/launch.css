@@ -1,0 +1,140 @@
+/* The launch page: ui/launch/styles.py's dialog, in the browser. Color names are
+   ui/palette.py tokens, filled in by webapp/page.py. */
+html, body { margin: 0; min-height: 100%; background: $bg_base; color: $text;
+  font-family: "Segoe UI", "Helvetica Neue", sans-serif; }
+body.launch { display: flex; justify-content: center; align-items: flex-start; padding: 24px 16px; box-sizing: border-box; }
+#la-card { width: 100%; max-width: 420px; box-sizing: border-box; background: $bg_base; }
+button, input, select { font-family: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid $accent; outline-offset: 1px; }
+
+#la-title { margin: 8px 0 0; text-align: center; font-size: 30px; font-weight: 700; letter-spacing: 8px;
+  color: $accent; padding-left: 8px; }
+#la-sub { margin: 4px 0 0; text-align: center; font-size: 11px; color: $text_muted; }
+.la-rule { height: 1px; margin: 16px 0; background: $border_subtle; border: 0; }
+.la-label { display: block; margin: 0 0 6px; font-size: 10px; font-weight: 600; letter-spacing: 1px; color: $text_muted; }
+.la-field { margin-bottom: 14px; }
+.la-row { display: flex; gap: 6px; }
+.la-row > * { flex: 1; min-width: 0; }
+.la-row > .la-fixed { flex: 0 0 36px; }
+
+input[type=text], input[type=password], input[type=datetime-local], select {
+  box-sizing: border-box; width: 100%; height: 32px; padding: 0 10px; background: $bg_elevated;
+  border: 1px solid $border; border-radius: 6px; color: $text; font-size: 12px; }
+input:disabled, select:disabled { opacity: 0.55; }
+input::placeholder { color: $text_muted; }
+select option { background: $bg_panel; color: $text; }
+.la-small { height: 32px; background: $bg_elevated; border: 1px solid $border; border-radius: 6px; color: $text_secondary; }
+.la-small:hover { border-color: $border_strong; color: $text_bright; }
+
+.la-icons { display: flex; gap: 4px; }
+.la-icon { flex: 1; min-width: 0; padding: 6px 0 4px; display: flex; flex-direction: column; align-items: center; gap: 2px;
+  background: $bg_elevated; border: 1px solid $border_subtle; border-radius: 6px; color: $text_muted;
+  font-size: 8px; font-weight: 600; letter-spacing: 0.4px; }
+.la-icon svg { width: 22px; height: 22px; }
+.la-icon:hover { border-color: $border_strong; color: $text_secondary; }
+.la-icon.on { border-color: $accent; background: $accent@0.12; color: $accent; }
+
+.la-modes { display: flex; gap: 6px; margin-bottom: 12px; }
+.la-mode { flex: 1; height: 34px; background: transparent; border: 1px solid $border; border-radius: 6px;
+  color: $text_label; font-size: 11px; font-weight: 700; letter-spacing: 0.8px; }
+.la-mode:hover { color: $text_bright; border-color: $border_strong; }
+.la-mode.on { color: $bg_base; border-color: var(--mode); background: var(--mode); }
+
+.la-check { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; font-size: 11px; font-weight: 600; color: $text_secondary; }
+.la-check input { width: 14px; height: 14px; margin: 0; accent-color: $accent; }
+.la-hint { margin: 6px 0 0; font-size: 11px; color: $text_muted; line-height: 1.4; }
+
+#la-data-toggle { width: 100%; height: 18px; padding: 0; text-align: left; background: none; border: 0;
+  color: $text_muted; font-size: 10px; font-weight: 600; letter-spacing: 1px; }
+#la-data-toggle:hover { color: $text_secondary; }
+#la-data { margin-top: 8px; display: grid; gap: 6px; }
+#la-data[hidden], .la-hidden { display: none; }
+.la-strip { display: flex; gap: 6px; align-items: center; }
+.la-strip > .la-label { flex: 0 0 28px; margin: 0; }
+.la-toggle { flex: 1; min-width: 0; height: 28px; padding: 0 4px; background: transparent; border: 1px solid $border;
+  border-radius: 6px; color: $text_secondary; font-size: 10px; font-weight: 600; letter-spacing: 0.5px; }
+.la-toggle:hover { border-color: $border_strong; color: $text_bright; }
+.la-toggle.on { background: $accent@0.15; border-color: $accent; color: $accent; }
+
+#la-go { display: block; margin: 18px auto 0; min-width: 180px; height: 38px; padding: 0 28px; background: $accent;
+  border: 0; border-radius: 8px; color: $bg_base; font-size: 12px; font-weight: 700; letter-spacing: 1.5px; }
+#la-go:hover { background: $accent_hover; }
+#la-go:active { background: $accent_pressed; }
+#la-go:disabled { opacity: 0.6; cursor: default; }
+#la-update { display: block; margin: 10px auto 0; height: 26px; padding: 0 16px; background: transparent;
+  border: 1px solid $border; border-radius: 6px; color: $text_muted; font-size: 10px; font-weight: 600; letter-spacing: 0.8px; }
+#la-update[hidden] { display: none; }
+#la-update.accent { border-color: $accent; color: $accent; }
+#la-update.ok { border-color: $ok; color: $ok; }
+#la-update.error { border-color: $error; color: $error_soft; }
+#la-update.deps { border-color: $warn; color: $warn; white-space: normal; height: auto; padding: 6px 10px; }
+#la-update:disabled { cursor: default; }
+.la-link { display: block; margin: 6px auto 0; padding: 0; background: none; border: 0; color: $text_disabled;
+  font-size: 9px; letter-spacing: 1px; font-weight: 600; }
+.la-link:hover { color: $text_muted; }
+
+.la-banner { margin: 0 0 14px; padding: 10px 12px; border: 1px solid $border_warn; border-radius: 8px;
+  background: $bg_warn_tint; color: $warn; font-size: 11px; line-height: 1.45; }
+.la-banner.error { border-color: $border_error; background: $bg_error_tint; color: $error_soft; }
+.la-banner b { display: block; margin-bottom: 4px; letter-spacing: 0.5px; }
+.la-banner ul { margin: 4px 0 0; padding-left: 18px; }
+.la-banner a { color: inherit; }
+
+dialog { margin: auto; max-width: 440px; width: calc(100% - 32px); box-sizing: border-box; padding: 20px 22px; background: $bg_panel;
+  border: 1px solid $border_soft@0.6; border-radius: 10px; color: $text; }
+dialog::backdrop { background: rgba(0, 0, 0, 0.6); }
+dialog h2 { margin: 0 0 10px; font-size: 14px; letter-spacing: 0.5px; color: $text_bright; }
+dialog p { margin: 0 0 14px; font-size: 12px; line-height: 1.5; white-space: pre-wrap; color: $text_secondary; }
+dialog pre { margin: 0 0 14px; max-height: 50vh; overflow: auto; padding: 10px; background: $bg_deep; border: 1px solid $border_subtle;
+  border-radius: 6px; font: 11px/1.4 ui-monospace, Menlo, Consolas, monospace; color: $text_secondary; white-space: pre-wrap; }
+dialog .la-actions { display: flex; justify-content: flex-end; gap: 8px; }
+dialog button { height: 28px; padding: 0 14px; background: transparent; border: 1px solid $border; border-radius: 6px;
+  color: $text_secondary; font-size: 11px; font-weight: 600; }
+dialog button:hover { border-color: $border_strong; color: $text_bright; }
+dialog button.primary { background: $accent; border-color: $accent; color: $bg_base; }
+#la-wait { text-align: center; font-size: 12px; color: $text_label; margin-top: 40px; }
+
+.la-browse { flex: 0 0 auto; padding: 0 10px; font-size: 11px; font-weight: 600; }
+.la-avail-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 8px; }
+.la-inline-link { padding: 0; border: 0; background: none; color: $accent; font-size: 11px; font-weight: 600; }
+.la-inline-link:hover { text-decoration: underline; }
+.la-avail-badge { margin-left: auto; font-size: 10px; color: $text_muted; }
+.la-case-box { display: flex; align-items: flex-start; gap: 8px; margin-top: 8px; padding: 7px 10px;
+  border: 1px solid $border; border-radius: 6px; background: $bg_elevated; font-size: 11px; color: $text_secondary; }
+.la-case-text { flex: 1; line-height: 1.4; }
+
+dialog.la-cal-dlg { max-width: 310px; padding: 14px; }
+.la-cal-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 10px; }
+.la-cal-head strong { font-size: 12px; letter-spacing: 0.5px; color: $text_bright; }
+.la-cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; margin-bottom: 10px; }
+.la-cal-wk { text-align: center; font-size: 9px; font-weight: 700; color: $text_muted; }
+dialog button.la-cal-day { height: 28px; padding: 0; border-radius: 5px; font-size: 11px; }
+dialog button.la-cal-day.has { background: $available@0.28; border-color: $available; color: $text_bright; }
+dialog button.la-cal-day.cur { background: $accent; border-color: $accent; color: $bg_base; }
+.la-cal-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+
+dialog.la-df-dlg { max-width: 780px; width: calc(100% - 24px); padding: 16px; }
+.la-df-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+.la-df-bar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 8px; }
+.la-df-bar select { width: auto; min-width: 82px; height: 28px; }
+.la-df-seg { display: flex; gap: 4px; margin-left: auto; }
+.la-df-months { display: flex; gap: 4px; flex-wrap: wrap; margin-bottom: 10px; }
+.la-df-months .la-toggle { height: 24px; min-width: 38px; font-size: 10px; }
+.la-df-cols { display: grid; grid-template-columns: 220px 1fr; gap: 12px; margin-bottom: 12px; }
+.la-df-left, .la-df-right { min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.la-df-insts { height: 290px; overflow: auto; border: 1px solid $border_subtle; border-radius: 6px; padding: 6px; background: $bg_deep; }
+.la-df-grp { margin: 6px 0 3px; font-size: 9px; font-weight: 700; letter-spacing: 0.8px; color: $text_muted; }
+.la-df-site { display: flex; align-items: center; gap: 6px; padding: 3px 4px; font-size: 11px; color: $text_secondary; cursor: pointer; }
+.la-df-cnt { margin-left: auto; font-size: 10px; color: $text_muted; }
+.la-df-status { font-size: 11px; color: $text_label; }
+.la-df-hm { max-height: 116px; overflow: auto; border: 1px solid $border_subtle; border-radius: 6px; padding: 6px; background: $bg_deep; }
+.la-df-hmrow { display: grid; grid-template-columns: 38px repeat(12, 1fr); gap: 3px; align-items: center; margin-bottom: 3px; }
+.la-df-hmy { font-size: 10px; color: $text_muted; }
+dialog button.la-df-cell { height: 18px; padding: 0; font-size: 9px; border-radius: 3px; background: $available; border-color: transparent; color: $bg_base; }
+dialog button.la-df-cell:disabled { background: $bg_elevated; color: transparent; cursor: default; }
+dialog button.la-df-cell.on { outline: 2px solid $text_bright; }
+.la-df-dayshead { display: flex; align-items: center; justify-content: space-between; }
+.la-df-days { height: 140px; overflow: auto; border: 1px solid $border_subtle; border-radius: 6px; padding: 4px; background: $bg_deep; }
+dialog button.la-df-day { display: block; width: 100%; height: auto; padding: 5px 8px; border: 0; border-radius: 4px; text-align: left; font-size: 11px; }
+dialog button.la-df-day.sel { background: $accent@0.2; color: $accent; }

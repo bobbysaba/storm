@@ -4,25 +4,17 @@ import threading
 from types import SimpleNamespace
 
 import pytest
-from PyQt6.QtCore import QObject, pyqtSignal
-from PyQt6.QtWidgets import QApplication, QToolButton
 
 from archive import combined
+from core.events import Event
 
 
-@pytest.fixture(scope="module")
-def app():
-    return QApplication.instance() or QApplication([])
-
-
-class _Stares(QObject):
-    found = pyqtSignal(dict)
-    ready = pyqtSignal(str, object)
-    failed = pyqtSignal(str, str)
-    progress = pyqtSignal(str, str)
-
+class _Stares:
     def __init__(self, instruments):
-        super().__init__()
+        self.found = Event()
+        self.ready = Event()
+        self.failed = Event()
+        self.progress = Event()
         self.sources = tuple(SimpleNamespace(instrument=i) for i in instruments)
         self.loads = []
 
@@ -39,17 +31,15 @@ class _Stares(QObject):
         self.loads.append(instrument)
 
 
-class _Lidar(QObject):
-    assets_ready = pyqtSignal(dict)
-    sites_ready = pyqtSignal(dict)
-    file_ready = pyqtSignal(str, object)
-    large_file = pyqtSignal(str, object, int)
-    instrument_loaded = pyqtSignal(str, int)
-    survey_done = pyqtSignal()
-    error = pyqtSignal(str)
-
+class _Lidar:
     def __init__(self, instruments, vehicle, description):
-        super().__init__()
+        self.assets_ready = Event()
+        self.sites_ready = Event()
+        self.file_ready = Event()
+        self.large_file = Event()
+        self.instrument_loaded = Event()
+        self.survey_done = Event()
+        self.error = Event()
         self.sources = tuple(SimpleNamespace(instrument=i, platform_id=f"{i}-PPI") for i in instruments)
         self.track_vehicle = vehicle
         self.description = description
@@ -79,7 +69,7 @@ def test_one_or_no_fetcher_is_used_as_it_is():
     assert combined.wind_profiles([]) is None
 
 
-def test_two_providers_lidars_answer_as_one(app):
+def test_two_providers_lidars_answer_as_one():
     team, nssl = _Lidar(["OURS"], None, "our lidar"), _Lidar(["DLTRUCK1", "CLAMPS1"], "dltruck", "NSSL's")
     both = combined.lidar([team, nssl])
     assert [s.instrument for s in both.sources] == ["OURS", "DLTRUCK1", "CLAMPS1"]
@@ -124,7 +114,7 @@ def test_two_providers_lidars_answer_as_one(app):
     assert nssl.stares.loads == ["DLTRUCK1"] and both.stares.name("CLAMPS1") == "CLAMPS1 lidar"
 
 
-def test_a_file_found_on_a_worker_thread_reaches_the_window(app):
+def test_a_file_found_on_a_worker_thread_reaches_the_caller():
     team, nssl = _Lidar(["OURS"], None, ""), _Lidar(["DLTRUCK1"], "dltruck", "")
     both = combined.lidar([team, nssl])
     got = []
@@ -132,7 +122,6 @@ def test_a_file_found_on_a_worker_thread_reaches_the_window(app):
     worker = threading.Thread(target=lambda: nssl.file_ready.emit("DLTRUCK1", "rays"))
     worker.start()
     worker.join()
-    app.processEvents()
     assert got == [("DLTRUCK1", "rays")]
 
 
@@ -144,12 +133,10 @@ def test_a_lidar_two_providers_both_offer_goes_to_the_first():
     assert first.loaded == [("X", ["f"])] and second.loaded == []
 
 
-class _Wind(QObject):
-    sets_ready = pyqtSignal(dict)
-    error = pyqtSignal(str)
-
+class _Wind:
     def __init__(self, prefix):
-        super().__init__()
+        self.sets_ready = Event()
+        self.error = Event()
         self.prefix, self.sets, self.fetches = prefix, None, 0
         self.description = f"{prefix} winds"
 
@@ -164,7 +151,7 @@ class _Wind(QObject):
         return True
 
 
-def test_wind_profiles_from_two_providers_come_back_together(app):
+def test_wind_profiles_from_two_providers_come_back_together():
     team, nssl = _Wind("ours"), _Wind("nssl")
     both = combined.wind_profiles([team, nssl])
     got, errors = [], []
@@ -185,27 +172,3 @@ def test_wind_profiles_from_two_providers_come_back_together(app):
     team.error.emit("down")
     nssl.error.emit("down")
     assert errors == ["down"]
-
-
-class _LidarHost:
-    from ui.app.main_window_lidar import MainWindowLidarMixin as _mixin
-    _add_lidar_button = _mixin._add_lidar_button
-    _set_lidar_button = _mixin._set_lidar_button
-
-
-def test_a_drawers_lidar_row_follows_the_teams_lidar_button(app):
-    host = _LidarHost()
-    host.btn_raw_lidar = QToolButton()
-    host.btn_raw_lidar.setCheckable(True)
-    host._lidar_buttons = [host.btn_raw_lidar]
-    host._set_lidar_button(False, "Looking for lidar data for this date…")
-    row = QToolButton()
-    row.setCheckable(True)
-    host._add_lidar_button(row)
-    assert not row.isEnabled() and row.toolTip().startswith("Looking")
-    host._set_lidar_button(True, "Doppler lidar: ours; NSSL's")
-    assert row.isEnabled() and row.toolTip() == "Doppler lidar: ours; NSSL's"
-    row.setChecked(True)
-    assert host.btn_raw_lidar.isChecked()
-    host.btn_raw_lidar.setChecked(False)
-    assert not row.isChecked()

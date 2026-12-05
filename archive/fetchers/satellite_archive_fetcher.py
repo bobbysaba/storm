@@ -9,12 +9,11 @@ from datetime import datetime, timedelta, timezone
 from typing import Optional
 from urllib.parse import quote
 
-from PyQt6.QtCore import QObject, pyqtSignal
+from core.events import Event
 
 from archive.fetchers import goes_scan
 from archive.session import session_bounds
 from core import package_sources
-from core.qt_signals import emit_alive
 from data.endpoints import GOES16_BUCKET, GOES19_BUCKET, s3_bucket_url
 
 log = logging.getLogger(__name__)
@@ -85,7 +84,7 @@ class SatFrame:
         return self.timestamp.strftime("%Y-%m-%dT%H:%M:%S.000Z")
 
 
-class ArchiveSatelliteFetcher(QObject):
+class ArchiveSatelliteFeed:
     """
     Historical GOES-East imagery backed by NOAA's public AWS archive.
 
@@ -99,15 +98,15 @@ class ArchiveSatelliteFetcher(QObject):
     imagery report ``unavailable`` rather than an error.
     """
 
-    frame_ready = pyqtSignal(object)          # SatFrame
-    capabilities_loaded = pyqtSignal(list)    # list[str] for current mode
-    loading_changed = pyqtSignal(bool)
-    error = pyqtSignal(str)
-    unavailable = pyqtSignal(str)             # why the day has no imagery
-    meso_sectors_updated = pyqtSignal(object)  # {1: bbox|None, 2: bbox|None}
+    EVENTS = ("frame_ready", "capabilities_loaded", "loading_changed", "error", "unavailable", "meso_sectors_updated",)
 
-    def __init__(self, session_date: datetime, parent=None):
-        super().__init__(parent)
+    def __init__(self, session_date: datetime):
+        self.frame_ready = Event()
+        self.capabilities_loaded = Event()
+        self.loading_changed = Event()
+        self.error = Event()
+        self.unavailable = Event()
+        self.meso_sectors_updated = Event()
         self._date = _ensure_utc(session_date)
         self._bucket = _bucket_for_date(self._date)
         self._mode = ""   # no mode until user explicitly selects one
@@ -136,6 +135,9 @@ class ArchiveSatelliteFetcher(QObject):
     @property
     def band(self) -> str:
         return self._band
+
+    def shutdown(self) -> None:
+        self._pool.shutdown(wait=False, cancel_futures=True)
 
     def is_active(self) -> bool:
         return self._active
@@ -223,31 +225,31 @@ class ArchiveSatelliteFetcher(QObject):
             for mode in modes:
                 self._index_mode(mode, self._refs_from_keys(keys, _MODE_CONFIG[mode].get("sector_token")))
         except Exception as exc:
-            log.error("ArchiveSatelliteFetcher: index build failed: %s", exc)
-            emit_alive(self, "error", f"Satellite index failed: {exc}")
+            log.error("ArchiveSatelliteFeed: index build failed: %s", exc)
+            self.error.emit(f"Satellite index failed: {exc}")
         finally:
             self._indexing_modes.difference_update(modes)
 
     def _index_mode(self, mode: str, by_band: dict[str, list[_FrameRef]]) -> None:
         self._indexes[mode] = by_band
         self._indexed_modes.add(mode)
-        log.info("ArchiveSatelliteFetcher: indexed %s %s", mode,
+        log.info("ArchiveSatelliteFeed: indexed %s %s", mode,
                  ", ".join(f"{len(r)} {b}" for b, r in by_band.items()))
 
         if any(by_band.values()) and mode in ("meso1", "meso2"):
             # emit now (bbox may still be None) so the UI enables the buttons
-            emit_alive(self, "meso_sectors_updated", dict(self._meso_bboxes))
+            self.meso_sectors_updated.emit(dict(self._meso_bboxes))
 
         if mode == "conus" and not any(by_band.values()):
             self.unavailable_reason = (
                 f"No GOES-East imagery for {self._date.strftime('%Y-%m-%d')}"
             )
-            emit_alive(self, "unavailable", self.unavailable_reason)
-            emit_alive(self, "capabilities_loaded", [])
+            self.unavailable.emit(self.unavailable_reason)
+            self.capabilities_loaded.emit([])
             return
 
         if mode == self._mode:
-            emit_alive(self, "capabilities_loaded", self._mode_times_iso())
+            self.capabilities_loaded.emit(self._mode_times_iso())
         if self._current_archive_time is not None and mode == self._mode:
             self.on_time_changed(self._current_archive_time)
 
@@ -266,7 +268,7 @@ class ArchiveSatelliteFetcher(QObject):
         bbox_dict = _bbox_to_dict(bbox)
         if self._meso_bboxes.get(idx) != bbox_dict:
             self._meso_bboxes[idx] = bbox_dict
-            emit_alive(self, "meso_sectors_updated", dict(self._meso_bboxes))
+            self.meso_sectors_updated.emit(dict(self._meso_bboxes))
 
     def _refresh_meso_bboxes(self) -> None:
         with self._fetch_lock:
@@ -309,7 +311,7 @@ class ArchiveSatelliteFetcher(QObject):
                     scan = goes_scan.load_scan(f"{s3_bucket_url(self._bucket)}/{ref.key}", mode, None)
                     self._set_meso_bbox(idx, scan.bbox, ref.timestamp)
         except Exception as exc:  # noqa: BLE001 -- only the hover preview goes without
-            log.warning("ArchiveSatelliteFetcher: MESO sector boxes failed: %s", exc)
+            log.warning("ArchiveSatelliteFeed: MESO sector boxes failed: %s", exc)
         finally:
             with self._fetch_lock:
                 self._meso_bbox_busy = False
@@ -416,7 +418,7 @@ class ArchiveSatelliteFetcher(QObject):
             if cache_key in self._pending or cache_key in self._cache:
                 return
             self._pending.add(cache_key)
-        emit_alive(self, "loading_changed", True)      # also reached from _fetch_mode_bbox's thread
+        self.loading_changed.emit(True)      # also reached from _fetch_mode_bbox's thread
         self._pool.submit(self._fetch_frame, mode, band, ref)
 
     def _fetch_frame(self, mode: str, band: str, ref: _FrameRef) -> None:
@@ -440,16 +442,16 @@ class ArchiveSatelliteFetcher(QObject):
             if mode == self._mode and band == self._band and self._current_archive_time is not None:
                 pos = self._nearest_pos(mode, self._current_archive_time, band)
                 if pos is not None and self._refs(mode, band)[pos].timestamp == ref.timestamp:
-                    emit_alive(self, "frame_ready", frame)
+                    self.frame_ready.emit(frame)
         except Exception as exc:
-            log.error("ArchiveSatelliteFetcher: frame fetch failed %s %s %s: %s", mode, band, ref.timestamp, exc)
-            emit_alive(self, "error", f"Satellite frame failed: {exc}")
+            log.error("ArchiveSatelliteFeed: frame fetch failed %s %s %s: %s", mode, band, ref.timestamp, exc)
+            self.error.emit(f"Satellite frame failed: {exc}")
         finally:
             with self._fetch_lock:
                 self._pending.discard(cache_key)
                 idle = not self._pending
             if idle:
-                emit_alive(self, "loading_changed", False)
+                self.loading_changed.emit(False)
 
     def _evict_locked(self) -> None:
         """Drop the cached frames farthest in time from the current position,

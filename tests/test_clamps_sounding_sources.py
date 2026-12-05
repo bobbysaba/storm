@@ -239,7 +239,7 @@ def test_radiosondes_get_the_truck_lookup_and_never_the_api(monkeypatch):
                         lambda when, truck: seen.append(truck) or expected)
     monkeypatch.setattr(archive, "fetch_clamps_tropoe_soundings",
                         lambda when: pytest.fail("radiosondes don't fall back to TROPoe"))
-    fetcher = archive.NsslArchiveSoundingFetcher()
+    fetcher = archive.NsslArchiveSoundingFeed()
     lookup = lambda when: None
     fetcher.set_truck_position(lookup)
     values, errors = _run(fetcher, fetcher._do_fetch_sondes, t)
@@ -254,7 +254,7 @@ def test_retrievals_are_their_own_product_and_the_future_never_shows(monkeypatch
     yesterday = _set(t - timedelta(days=1)).soundings[0]
     retrievals.soundings[:0] = [yesterday, older]
     monkeypatch.setattr(archive, "fetch_clamps_tropoe_soundings", lambda when: retrievals)
-    fetcher = archive.NsslArchiveSoundingFetcher()
+    fetcher = archive.NsslArchiveSoundingFeed()
     values, errors = _run(fetcher, fetcher._do_fetch_retrievals, t)
     assert errors == []
     (sset,) = values
@@ -269,9 +269,9 @@ def test_none_or_a_failure_says_which_product(monkeypatch):
     def down(*args):
         raise TimeoutError("down")
     monkeypatch.setattr(archive, "fetch_clamps_tropoe_soundings", down)
-    fetcher = archive.NsslArchiveSoundingFetcher()
+    fetcher = archive.NsslArchiveSoundingFeed()
     _, sonde_errors = _run(fetcher, fetcher._do_fetch_sondes, t)
-    other = archive.NsslArchiveSoundingFetcher()
+    other = archive.NsslArchiveSoundingFeed()
     _, tropoe_errors = _run(other, other._do_fetch_retrievals, t)
     assert sonde_errors == ["Radiosondes: none by 22:00Z on 2024-04-27"]
     assert tropoe_errors == ["TROPoe unavailable: down"]

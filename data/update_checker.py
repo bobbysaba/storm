@@ -10,13 +10,13 @@ import threading
 # Suppress console windows on Windows for all subprocess calls
 _HIDE_WINDOW = {"creationflags": 0x08000000} if sys.platform == "win32" else {}
 
-from PyQt6.QtCore import QObject, pyqtSignal
+from core.events import Event
 
 
-class UpdateWorker(QObject):
-    """Runs git fetch / pull on daemon threads and signals results.
+class UpdateChecker:
+    """Runs git fetch / pull on daemon threads and reports results as events.
 
-    Signals:
+    Events:
         check_done(int):         commits behind the tracked branch (origin/main normally).
                                  -1 = network/git error
                                  -2 = dev build (dirty working tree or local commits)
@@ -24,12 +24,12 @@ class UpdateWorker(QObject):
         conda_update_done(bool, str):  (success, error_message)
     """
 
-    check_done = pyqtSignal(int)
-    pull_done  = pyqtSignal(bool, bool)
-    conda_update_done = pyqtSignal(bool, str)
+    EVENTS = ("check_done", "pull_done", "conda_update_done")
 
     def __init__(self):
-        super().__init__()
+        self.check_done = Event()
+        self.pull_done = Event()
+        self.conda_update_done = Event()
         self._root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
     def start_check(self):

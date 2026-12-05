@@ -3,7 +3,7 @@
 import json
 from datetime import datetime, timezone
 
-from archive.fetchers.mqtt_reader import ArchiveMQTTReader, _parse_jsonl
+from archive.fetchers.mqtt_reader import ArchiveMQTTFeed as ArchiveMQTTReader, _parse_jsonl
 
 
 def _utc(hour: int, minute: int = 0) -> datetime:

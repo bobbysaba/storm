@@ -10,7 +10,9 @@ import logging
 import math
 import queue
 import re
+import sys
 import threading
+from types import SimpleNamespace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
@@ -77,8 +79,9 @@ def load_about(path: Path) -> dict:
 def page_head(base: str, radar_site: str = "", satellite: bool = False, replay: bool = False,
               surface: bool = False, archive: bool = False, level2: bool = False,
               winds: bool = False, soundings: bool = False, lidar: bool = False,
-              about: dict | None = None) -> str:
-    """The tags that connect the map page to this server (in place of Qt's)."""
+              about: dict | None = None, token: str = "") -> str:
+    """The tags that connect the map page to this server (in place of Qt's).
+    ``token`` is the app server's (webapp/): the page sends it with each command."""
     # the version, icons and legend are the desktop's own
     cfg = json.dumps({"base": base, "version": config.VERSION, "radarSite": radar_site,
                       "radarProducts": PRODUCTS,
@@ -94,6 +97,8 @@ def page_head(base: str, radar_site: str = "", satellite: bool = False, replay: 
                       "satellite": satellite,
                       "replay": replay,
                       "about": about,
+                      # the app server's commands (webapp/): the bridge sends its slots there
+                      "token": token,
                       # this server can also play the day on the visitor's clock
                       "archive": archive,
                       # and there has the Level 2 volumes, with tilts
@@ -164,11 +169,12 @@ def version_assets(page: str, base: str) -> tuple[str, dict[str, str]]:
 def build_page(base: str, radar_site: str = "", satellite: bool = False, replay: bool = False,
                surface: bool = False, archive: bool = False, level2: bool = False,
                winds: bool = False, soundings: bool = False, lidar: bool = False,
-               about: dict | None = None) -> bytes:
+               about: dict | None = None, token: str = "", online_basemap: bool = True) -> bytes:
     from ui.map import html
-    head = page_head(base, radar_site, satellite, replay, surface, archive, level2, winds, soundings, lidar, about)
+    head = page_head(base, radar_site, satellite, replay, surface, archive, level2, winds, soundings, lidar,
+                     about, token)
     return html.build_map_html(base=base, head=head,
-                               online_basemap=True).encode("utf-8")
+                               online_basemap=online_basemap).encode("utf-8")
 
 
 def stylesheet(path: Path) -> bytes:
@@ -188,23 +194,34 @@ def _file_under(folder: Path, relative: str) -> Path | None:
     return path if path.is_file() else None
 
 
-def make_server(hub: Hub, host: str, port: int, public_url: str,
+def make_server(hub: Hub, host: str, port: int, public_url: str | None,
                 radar=None, radar_site: str = "", satellite=None, texts=None,
                 replay: bool = False, plots=None, history=None,
                 station_plot=None, archive=None,
-                about: dict | None = None, max_per_address: int = 0) -> ThreadingHTTPServer:
+                about: dict | None = None, max_per_address: int = 0, app=None) -> ThreadingHTTPServer:
     """``public_url`` is where browsers reach this server, with any path a proxy
     adds ("https://example.org/demo/storm"). Requests may come with that path
     or without it. ``max_per_address`` caps one address's open pages (0: no
-    cap); the address is the one the proxy in front reports."""
-    base = public_url.rstrip("/")
-    prefix = urlsplit(base).path
-    page = build_page(base, radar_site if radar else "", satellite is not None, replay,
-                      station_plot is not None, archive is not None,
-                      bool(archive and archive.day.level2), bool(archive and archive.day.winds),
-                      bool(archive and archive.day.soundings), bool(archive and archive.day.lidar), about)
-    text, versions = version_assets(say_loading_first(page.decode("utf-8")), base)
-    page = text.encode("utf-8")
+    cap); the address is the one the proxy in front reports.
+
+    ``app`` makes this the app's server (webapp/app.py): ``public_url`` may be
+    None, for the address the server was given (a port of 0 picks a free one),
+    every request but the page's assets goes through ``app.guard``, POST
+    /cmd runs ``app.commands``, and ``app.get`` serves the rest (local tiles).
+    """
+    site = SimpleNamespace(base="", prefix="", page=b"", versions={})
+
+    def prepare(url: str) -> None:
+        site.base = url.rstrip("/")
+        site.prefix = urlsplit(site.base).path
+        page = build_page(site.base, radar_site if radar else "", satellite is not None, replay,
+                          station_plot is not None, archive is not None,
+                          bool(archive and archive.day.level2), bool(archive and archive.day.winds),
+                          bool(archive and archive.day.soundings), bool(archive and archive.day.lidar), about,
+                          token=app.guard.token if app else "", online_basemap=app is None)
+        text, site.versions = version_assets(say_loading_first(page.decode("utf-8")), site.base)
+        site.page = text.encode("utf-8")
+
     streams: dict[str, int] = {}            # address -> its open /events
     streams_lock = threading.Lock()
 
@@ -223,6 +240,35 @@ def make_server(hub: Hub, host: str, port: int, public_url: str,
         def do_GET(self):
             self._route(head=False)
 
+        def do_POST(self):
+            path = unquote(urlsplit(self.path).path)
+            if app is None or path not in ("/cmd", "/studio/upload") or (path != "/cmd" and not hasattr(app, "post")):
+                self._refuse(405, b"method not allowed")
+                return
+            denied = app.guard.check("POST", path, self.headers, self._query)
+            if denied:
+                self._refuse(denied.status, denied.text.encode())
+                return
+            try:
+                length = int(self.headers.get("Content-Length", ""))
+            except ValueError:
+                length = -1
+            limit = app.max_body if path == "/cmd" else getattr(app, "max_upload", 512 << 20)
+            if not 0 <= length <= limit:
+                self._refuse(413 if length > 0 else 411, b"bad length")
+                return
+            body = self.rfile.read(length)
+            if path == "/cmd":
+                status, reply = app.commands.handle(body)
+            else:
+                status, reply = app.post(path, self._query, body)
+            self._send(status, reply, "application/json", False)
+
+        def _refuse(self, status: int, body: bytes):
+            # a body this handler didn't read can't be left for the next request
+            self.close_connection = True
+            self._send(status, body, "text/plain", False, close=True)
+
         def _route(self, head: bool):
             # nothing here takes a body, and one left unread would be read as
             # the next request on a connection a proxy shares between visitors
@@ -234,10 +280,20 @@ def make_server(hub: Hub, host: str, port: int, public_url: str,
                 self.end_headers()
                 return
             path = unquote(urlsplit(self.path).path)
-            if prefix and (path == prefix or path.startswith(prefix + "/")):
-                path = path[len(prefix):] or "/"
+            if site.prefix and (path == site.prefix or path.startswith(site.prefix + "/")):
+                path = path[len(site.prefix):] or "/"
+            if app is not None:
+                verdict = app.guard.check("GET", path, self.headers, self._query)
+                if verdict is not None:
+                    self._guarded(verdict, head)
+                    return
+                found = app.get(path, self._query)
+                if found is not None:
+                    status, body, ctype, cache = found
+                    self._send(status, body, ctype, head, cache=cache)
+                    return
             if path in ("/", "/index.html"):
-                self._send(200, page, "text/html; charset=utf-8", head, cache="no-cache")
+                self._send(200, site.page, "text/html; charset=utf-8", head, cache="no-cache")
             elif path == "/events":
                 self._events(head)
             elif path in ("/radar/gl/data.png", "/radar/gl/az.png", "/radar/gl/lut.png"):
@@ -261,7 +317,7 @@ def make_server(hub: Hub, host: str, port: int, public_url: str,
                 self.send_header("Cache-Control", "public, max-age=86400")
                 self.end_headers()
             elif path == "/healthz":
-                body = json.dumps({"clients": hub.client_count}).encode()
+                body = json.dumps(app.healthz() if app else {"clients": hub.client_count}).encode()
                 self._send(200, body, "application/json", head, cache="no-store")
             elif path.startswith("/static/") or path.startswith("/web/"):
                 folder, name = (STATIC, path[8:]) if path.startswith("/static/") else (WEB_STATIC, path[5:])
@@ -270,13 +326,27 @@ def make_server(hub: Hub, host: str, port: int, public_url: str,
                     self._send(404, b"not found", "text/plain", head)
                 else:
                     ctype = CONTENT_TYPES.get(file.suffix.lower(), "application/octet-stream")
-                    if self._query("v") and self._query("v") == versions.get(path):
+                    if self._query("v") and self._query("v") == site.versions.get(path):
                         cache = FOREVER
                     else:
                         cache = "public, max-age=86400" if folder is STATIC else "no-cache"
                     self._send(200, read_asset(folder, file), ctype, head, cache=cache)
             else:
                 self._send(404, b"not found", "text/plain", head)
+
+        def _guarded(self, verdict, head: bool):
+            """The guard's answer when it isn't "go ahead": a refusal, or the
+            token's first visit, which becomes a cookie and a plain address."""
+            if verdict.cookie:
+                self.send_response(302)
+                self.send_header("Location", site.prefix + "/")
+                self.send_header("Set-Cookie", verdict.cookie)
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Content-Length", "0")
+                self._security_headers()
+                self.end_headers()
+            else:
+                self._send(verdict.status, verdict.text.encode(), "text/plain", head)
 
         def _query(self, name: str) -> str:
             return parse_qs(urlsplit(self.path).query).get(name, [""])[0]
@@ -327,7 +397,7 @@ def make_server(hub: Hub, host: str, port: int, public_url: str,
                 self._send(200, body, CONTENT_TYPES["." + kind], head, cache="public, max-age=3600")
 
         def _send(self, status, body: bytes, ctype: str, head: bool, cache: str = "no-store",
-                  encoding: str = ""):
+                  encoding: str = "", close: bool = False):
             if status >= 400:
                 log.warning("%d %s", status, self.path)
             self.send_response(status)
@@ -336,6 +406,8 @@ def make_server(hub: Hub, host: str, port: int, public_url: str,
             self.send_header("Cache-Control", cache)
             if encoding:
                 self.send_header("Content-Encoding", encoding)
+            if close:
+                self.send_header("Connection", "close")
             self._security_headers()
             self.end_headers()
             if not head:
@@ -466,8 +538,26 @@ def make_server(hub: Hub, host: str, port: int, public_url: str,
             finally:
                 hub.disconnect(client)
 
+        def finish(self):
+            try:
+                super().finish()
+            except OSError:
+                pass
+
     class Server(ThreadingHTTPServer):
         daemon_threads = True
+        block_on_close = False
         request_queue_size = 128
 
-    return Server((host, port), Handler)
+        def handle_error(self, request, client_address):
+            exc = sys.exc_info()[1]
+            if isinstance(exc, (BrokenPipeError, ConnectionResetError, ConnectionAbortedError)):
+                return
+            super().handle_error(request, client_address)
+
+    server = Server((host, port), Handler)
+    bound = server.server_address[1]
+    if app is not None:
+        app.guard.bind(host, bound)
+    prepare(public_url or f"http://{host}:{bound}")
+    return server

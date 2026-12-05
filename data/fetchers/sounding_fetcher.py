@@ -9,7 +9,7 @@ from urllib.error import HTTPError, URLError
 
 import numpy as np
 
-from PyQt6.QtCore import QObject, pyqtSignal
+from core.events import Event
 
 from core.sounding import Sounding, SoundingSet, PRESSURE_LEVELS, SOUNDING_SLOTS
 
@@ -32,7 +32,7 @@ _LEVEL_VARS = (
 )
 
 
-class SoundingFetcher(QObject):
+class SoundingFeed:
     """Fire-and-forget fetcher for HRRR point soundings.
 
     Signals:
@@ -40,8 +40,7 @@ class SoundingFetcher(QObject):
         fetch_error(str)             — emitted on recoverable errors
     """
 
-    sounding_ready = pyqtSignal(object)  # SoundingSet
-    fetch_error    = pyqtSignal(str)
+    EVENTS = ("sounding_ready", "fetch_error",)
 
     def fetch(self, lat: float, lon: float):
         """Start a background fetch for (lat, lon).  Returns immediately."""
@@ -67,9 +66,9 @@ class SoundingFetcher(QObject):
             log.exception(msg)
             self.fetch_error.emit(msg)
 
-
-
-
+    def __init__(self):
+        self.sounding_ready = Event()
+        self.fetch_error = Event()
 def _build_hourly_params() -> str:
     """Build the comma-joined list of pressure-level variable names."""
     parts = []

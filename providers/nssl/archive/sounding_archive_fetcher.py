@@ -8,8 +8,7 @@ import logging
 import threading
 from datetime import datetime
 
-from archive.fetchers.sounding_archive_fetcher import ArchiveSoundingFetcher
-from core.qt_signals import emit_alive
+from archive.fetchers.sounding_archive_fetcher import ArchiveSoundingFeed
 from core.sounding import SoundingSet
 from providers.nssl.archive.clamps_sonde_archive_fetcher import TruckPosition, fetch_clamps_sonde_soundings
 from providers.nssl.archive.clamps_tropoe_archive_fetcher import fetch_clamps_tropoe_soundings
@@ -17,8 +16,8 @@ from providers.nssl.archive.clamps_tropoe_archive_fetcher import fetch_clamps_tr
 log = logging.getLogger(__name__)
 
 
-class NsslArchiveSoundingFetcher(ArchiveSoundingFetcher):
-    """ArchiveSoundingFetcher plus NSSL / CLAMPS profiles: the lidar truck's
+class NsslArchiveSoundingFeed(ArchiveSoundingFeed):
+    """ArchiveSoundingFeed plus NSSL / CLAMPS profiles: the lidar truck's
     radiosondes and TROPoe retrievals."""
 
     # how the Skew-T's comparison pills name them
@@ -28,8 +27,8 @@ class NsslArchiveSoundingFetcher(ArchiveSoundingFetcher):
     # lidar truck, which publishes as its FOFS folder name
     track_vehicle = "dltruck"
 
-    def __init__(self, parent=None):
-        super().__init__(parent)
+    def __init__(self):
+        super().__init__()
         self._truck_position: TruckPosition | None = None
 
     def set_truck_position(self, lookup: TruckPosition | None) -> None:
@@ -65,12 +64,12 @@ class NsslArchiveSoundingFetcher(ArchiveSoundingFetcher):
             sset = _within_day(fetch(), t)
         except Exception as exc:  # noqa: BLE001
             log.warning("Archive sounding: %s failed: %s", name, exc)
-            emit_alive(self, "fetch_error", f"{name} unavailable: {exc}")
+            self.fetch_error.emit(f"{name} unavailable: {exc}")
             return
         if sset is None:
-            emit_alive(self, "fetch_error", f"{name}: none by {t:%H:%MZ} on {t:%Y-%m-%d}")
+            self.fetch_error.emit(f"{name}: none by {t:%H:%MZ} on {t:%Y-%m-%d}")
             return
-        emit_alive(self, "sounding_ready", sset)
+        self.sounding_ready.emit(sset)
 
 
 def _within_day(sset: SoundingSet | None, t: datetime) -> SoundingSet | None:

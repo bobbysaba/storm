@@ -33,7 +33,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 import numpy as np
-from PyQt6.QtCore import QObject, pyqtSignal
+from core.events import Event
 
 from providers.nssl import paths
 from providers.nssl.archive import clamps_common
@@ -163,18 +163,18 @@ def merge_stares(parts: list[LidarStare]) -> LidarStare | None:
                       [f for p in same for f in p.files], warnings)
 
 
-class ArchiveLidarStareFetcher(QObject):
+class ArchiveLidarStareFeed:
     """Finds each lidar's stare files for the session, and loads one lidar's
     when the stares window asks for it."""
-    found = pyqtSignal(dict)          # instrument -> [LidarAsset]; None: couldn't check
-    ready = pyqtSignal(str, object)   # instrument, LidarStare
-    failed = pyqtSignal(str, str)     # instrument, why there's nothing to show
-    progress = pyqtSignal(str, str)   # instrument, how its download is going
+    EVENTS = ("found", "ready", "failed", "progress",)
 
     sources = KNOWN_STARE_SOURCES
 
-    def __init__(self, session_date: datetime, parent=None):
-        super().__init__(parent)
+    def __init__(self, session_date: datetime):
+        self.found = Event()
+        self.ready = Event()
+        self.failed = Event()
+        self.progress = Event()
         from archive.session import activity_from, session_bounds
         self._day = session_date.date()
         # the rays that belong to this session, as for the scans: from 12Z on

@@ -5,10 +5,9 @@ import threading
 from datetime import datetime, timezone, timedelta
 from typing import Optional
 
-from PyQt6.QtCore import QObject, pyqtSignal
+from core.events import Event
 from archive.fetchers import spc_shapefiles
 from core import package_sources
-from core.qt_signals import emit_alive
 from data import endpoints
 from data.hazards.feed import (
     _spc_cat_key,
@@ -61,7 +60,7 @@ _DAY_OUTLOOK_CYCLES: dict[int, list[tuple[int, int, int, int]]] = {
 _EMPTY_FC = '{"type":"FeatureCollection","features":[]}'
 
 
-class ArchiveHazardFetcher(QObject):
+class ArchiveHazardFeed:
     """
     Replays historical hazard data (warnings, watches, MDs, outlooks) in sync
     with the archive time controller.
@@ -80,15 +79,15 @@ class ArchiveHazardFetcher(QObject):
     error(str)
     """
 
-    spc_received     = pyqtSignal(str, str, str, str, str, str)
-    nws_received     = pyqtSignal(str)
-    watches_received = pyqtSignal(str)
-    spc_mds_received = pyqtSignal(str)
-    loading_changed  = pyqtSignal(bool)
-    error            = pyqtSignal(str)
+    EVENTS = ("spc_received", "nws_received", "watches_received", "spc_mds_received", "loading_changed", "error",)
 
-    def __init__(self, session_date: datetime, parent=None):
-        super().__init__(parent)
+    def __init__(self, session_date: datetime):
+        self.spc_received = Event()
+        self.nws_received = Event()
+        self.watches_received = Event()
+        self.spc_mds_received = Event()
+        self.loading_changed = Event()
+        self.error = Event()
         self._date = session_date
 
         # per-type caches: {rounded_time → geojson_str}
@@ -158,9 +157,9 @@ class ArchiveHazardFetcher(QObject):
             resp.raise_for_status()
             geojson_str = _normalize_sbw_geojson(resp.text)
             self._sbw_cache[rounded_time] = geojson_str
-            emit_alive(self, "nws_received", geojson_str)
+            self.nws_received.emit(geojson_str)
         except Exception as exc:
-            log.warning("ArchiveHazardFetcher: SBW fetch failed for %s: %s", rounded_time, exc)
+            log.warning("ArchiveHazardFeed: SBW fetch failed for %s: %s", rounded_time, exc)
         finally:
             with self._sbw_lock:
                 self._sbw_pending.discard(rounded_time)
@@ -185,9 +184,9 @@ class ArchiveHazardFetcher(QObject):
             resp.raise_for_status()
             geojson_str = _normalize_watch_geojson(resp.text)
             self._watch_cache[rounded_time] = geojson_str
-            emit_alive(self, "watches_received", geojson_str)
+            self.watches_received.emit(geojson_str)
         except Exception as exc:
-            log.warning("ArchiveHazardFetcher: Watch fetch failed for %s: %s", rounded_time, exc)
+            log.warning("ArchiveHazardFeed: Watch fetch failed for %s: %s", rounded_time, exc)
         finally:
             with self._watch_lock:
                 self._watch_pending.discard(rounded_time)
@@ -227,7 +226,7 @@ class ArchiveHazardFetcher(QObject):
             if not resp.content.startswith(b"PK"):
                 # IEM answers a burst of requests with a short non-zip reply; that
                 # isn't "no MDs", so don't cache it -- the next clock change asks again
-                log.info("ArchiveHazardFetcher: MCD reply for %s wasn't a zip (%r); will retry",
+                log.info("ArchiveHazardFeed: MCD reply for %s wasn't a zip (%r); will retry",
                          rounded_time, resp.content[:80])
                 return
 
@@ -236,9 +235,9 @@ class ArchiveHazardFetcher(QObject):
                 json.dumps({"type": "FeatureCollection", "features": features})
             )
             self._mcd_cache[rounded_time] = geojson_str
-            emit_alive(self, "spc_mds_received", geojson_str)
+            self.spc_mds_received.emit(geojson_str)
         except Exception as exc:
-            log.warning("ArchiveHazardFetcher: MCD fetch failed for %s: %s", rounded_time, exc)
+            log.warning("ArchiveHazardFeed: MCD fetch failed for %s: %s", rounded_time, exc)
         finally:
             with self._mcd_lock:
                 self._mcd_pending.discard(rounded_time)
@@ -289,7 +288,7 @@ class ArchiveHazardFetcher(QObject):
                         )
                         found = True
                         log.debug(
-                            "ArchiveHazardFetcher: day %s outlook %s found at %s",
+                            "ArchiveHazardFeed: day %s outlook %s found at %s",
                             day,
                             key,
                             ct.strftime("%Y%m%d_%H%M"),
@@ -297,7 +296,7 @@ class ArchiveHazardFetcher(QObject):
                         break
                     except Exception as exc:
                         log.warning(
-                            "ArchiveHazardFetcher: day %s outlook %s @ %s failed: %s",
+                            "ArchiveHazardFeed: day %s outlook %s @ %s failed: %s",
                             day,
                             key,
                             ct.strftime("%Y%m%d_%H%M"),
@@ -335,7 +334,7 @@ class ArchiveHazardFetcher(QObject):
                         break
                     except Exception as exc:
                         log.warning(
-                            "ArchiveHazardFetcher: day %s outlook %s significant @ %s failed: %s",
+                            "ArchiveHazardFeed: day %s outlook %s significant @ %s failed: %s",
                             day,
                             key,
                             ct.strftime("%Y%m%d_%H%M"),
@@ -362,7 +361,7 @@ class ArchiveHazardFetcher(QObject):
                         resp.raise_for_status()
                     except Exception as exc:
                         log.warning(
-                            "ArchiveHazardFetcher: day %s outlook shapefile zip @ %s failed: %s",
+                            "ArchiveHazardFeed: day %s outlook shapefile zip @ %s failed: %s",
                             day, ct.strftime("%Y%m%d_%H%M"), exc,
                         )
                         continue
@@ -370,7 +369,7 @@ class ArchiveHazardFetcher(QObject):
                     if not by_suffix:
                         continue
                     log.info(
-                        "ArchiveHazardFetcher: day %s outlook found via pre-2020 shapefile archive at %s",
+                        "ArchiveHazardFeed: day %s outlook found via pre-2020 shapefile archive at %s",
                         day, ct.strftime("%Y%m%d_%H%M"),
                     )
                     # Route through the same normalization the geojson path
@@ -409,7 +408,7 @@ class ArchiveHazardFetcher(QObject):
                             )
                     break
                 else:
-                    log.warning("ArchiveHazardFetcher: day %s outlook not found for any candidate cycle (geojson or shapefile)", day)
+                    log.warning("ArchiveHazardFeed: day %s outlook not found for any candidate cycle (geojson or shapefile)", day)
 
             payload = (
                 results.get("categorical", _EMPTY_FC),
@@ -420,10 +419,10 @@ class ArchiveHazardFetcher(QObject):
                 results.get("sig",         _EMPTY_FC),
             )
             self._outlook_cache[(day, cycle)] = payload
-            emit_alive(self, "spc_received", *payload)
+            self.spc_received.emit(*payload)
         except Exception as exc:
-            log.error("ArchiveHazardFetcher: outlook fetch error: %s", exc)
-            emit_alive(self, "error", f"Outlook fetch error: {exc}")
+            log.error("ArchiveHazardFeed: outlook fetch error: %s", exc)
+            self.error.emit(f"Outlook fetch error: {exc}")
         finally:
             self._outlook_pending.discard((day, cycle))
 

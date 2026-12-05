@@ -9,7 +9,7 @@ from urllib.request import urlopen
 from urllib.error import HTTPError, URLError
 
 import numpy as np
-from PyQt6.QtCore import QObject, pyqtSignal
+from core.events import Event
 
 from core.sounding import Sounding, SoundingSet
 from core import package_sources
@@ -25,7 +25,7 @@ _SPC_TIMEOUT     = 8    # seconds
 _KNOTS_TO_MS     = 0.51444
 
 
-class ObsSoundingFetcher(QObject):
+class ObsSoundingFeed:
     """Fire-and-forget fetcher for observed (radiosonde) soundings from IEM.
 
     Signals:
@@ -33,8 +33,7 @@ class ObsSoundingFetcher(QObject):
         fetch_error(str)             — emitted on recoverable errors
     """
 
-    sounding_ready = pyqtSignal(object)   # SoundingSet
-    fetch_error    = pyqtSignal(str)
+    EVENTS = ("sounding_ready", "fetch_error",)
 
     def fetch(
         self,
@@ -66,8 +65,9 @@ class ObsSoundingFetcher(QObject):
             log.exception(msg)
             self.fetch_error.emit(msg)
 
-
-
+    def __init__(self):
+        self.sounding_ready = Event()
+        self.fetch_error = Event()
 def _timestamps_for_local_day(lon: float) -> list[str]:
     """Return hourly UTC timestamps spanning the station's current local calendar day.
 

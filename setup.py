@@ -168,46 +168,17 @@ def _apt_has(pkg):
 
 
 def install_linux_deps():
-    """Install Qt6 WebEngine and multimedia system dependencies on Linux."""
-    print("Installing Qt6 WebEngine system dependencies...")
+    """Install Linux desktop shortcut utilities."""
+    print("Installing Linux system dependencies...")
     if shutil.which("apt-get"):
-        # fresh installs (WSL especially) ship with empty package lists
         subprocess.check_call(["sudo", "apt-get", "update"])
-        # Ubuntu 24.04+ / Debian 13 renamed libasound2 to libasound2t64
-        alsa = "libasound2t64" if _apt_has("libasound2t64") else "libasound2"
-        subprocess.check_call([
-            "sudo", "apt-get", "install", "-y",
-            "libnss3", "libxss1", alsa, "libatk-bridge2.0-0",
-            "libgtk-3-0", "libx11-xcb1", "libxcomposite1", "libxdamage1",
-            "libxrandr2", "libxkbcommon0", "libxkbcommon-x11-0",
-            "libxcb-cursor0", "libxcb-icccm4", "libxcb-image0",
-            "libxcb-keysyms1", "libxcb-randr0", "libxcb-render-util0",
-            "libxcb-shape0", "libxcb-xinerama0", "libxcb-xkb1",
-            "libgl1", "libegl1", "libpulse0", "desktop-file-utils",
-        ])
+        subprocess.check_call(["sudo", "apt-get", "install", "-y", "desktop-file-utils"])
     elif shutil.which("dnf"):
-        subprocess.check_call([
-            "sudo", "dnf", "install", "-y",
-            "nss", "libXScrnSaver", "alsa-lib", "at-spi2-atk", "gtk3",
-            "libX11", "libXcomposite", "libXdamage", "libXrandr",
-            "libxkbcommon", "libxkbcommon-x11",
-            "xcb-util", "xcb-util-cursor", "xcb-util-image",
-            "xcb-util-keysyms", "xcb-util-renderutil", "xcb-util-wm", "libxcb",
-            "pulseaudio-libs", "desktop-file-utils",
-        ])
+        subprocess.check_call(["sudo", "dnf", "install", "-y", "desktop-file-utils"])
     elif shutil.which("yum"):
-        subprocess.check_call([
-            "sudo", "yum", "install", "-y",
-            "nss", "libXScrnSaver", "alsa-lib", "at-spi2-atk", "gtk3",
-            "libX11", "libXcomposite", "libXdamage", "libXrandr",
-            "libxkbcommon", "libxkbcommon-x11",
-            "xcb-util", "xcb-util-cursor", "xcb-util-image",
-            "xcb-util-keysyms", "xcb-util-renderutil", "xcb-util-wm", "libxcb",
-            "pulseaudio-libs", "desktop-file-utils",
-        ])
+        subprocess.check_call(["sudo", "yum", "install", "-y", "desktop-file-utils"])
     else:
-        print("WARNING: Could not detect package manager (apt/dnf/yum).")
-        print("You may need to manually install Qt6 WebEngine system libraries.")
+        print("NOTE: Could not detect package manager (apt/dnf/yum) for desktop-file-utils.")
 
 
 
@@ -358,9 +329,8 @@ def main():
     if SYSTEM == "Linux":
         install_linux_deps()
         if is_wsl() and not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
-            print("WARNING: WSL detected but no display is available.")
-            print("STORM's window needs WSLg (Windows 11, or Windows 10 with a")
-            print("current WSL). From Windows, run:  wsl --update  then  wsl --shutdown")
+            print("NOTE: WSL detected without a Linux display server; you can still")
+            print("open STORM's local URL in your Windows browser (--no-browser).")
             print()
 
     # 1. find or install conda

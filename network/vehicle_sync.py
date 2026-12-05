@@ -25,10 +25,11 @@ class VehicleSync:
     Used by both Track A (obs file watcher) and Track B (GPS reader).
     """
 
-    def __init__(self, mqtt_client):
+    def __init__(self, mqtt_client, default_icon: str | None = None):
         self.vehicle_received = Event()   # Observation
         self._mqtt = mqtt_client
         self._root = mqtt_client.topic_root
+        self._default_icon = default_icon
         self._mqtt.connected.connect(self._on_mqtt_connected)
         self._mqtt.message_received.connect(self._on_message)
 
@@ -40,7 +41,7 @@ class VehicleSync:
     def publish_obs(self, obs: Observation):
         topic = vehicle_topic(obs.vehicle_id, self._root)
         try:
-            payload = build_payload(obs, default_icon=config.VEHICLE_ICON)
+            payload = build_payload(obs, default_icon=self._default_icon or config.VEHICLE_ICON)
             self._mqtt.publish(topic, json.dumps(payload), qos=PUBLISH_QOS, expiry=PUBLISH_EXPIRY_S)
             log.debug("VehicleSync: published %s", topic)
         except Exception as e:

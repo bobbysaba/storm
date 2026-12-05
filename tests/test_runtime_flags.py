@@ -10,8 +10,7 @@ class TestDebugProfiles:
     def test_default_flags(self):
         assert rf.FLAGS.debug_run == 0
         assert rf.FLAGS.admin_mode is False
-        assert rf.FLAGS.runtime_safe is False
-        assert rf.FLAGS.safe_map_mode is False
+        assert rf.FLAGS.no_webgl is False
         assert rf.FLAGS.disable_radar is False
         assert rf.FLAGS.disable_mqtt is False
 
@@ -19,17 +18,15 @@ class TestDebugProfiles:
         rf.apply_debug_run_profile(None)
         assert rf.FLAGS.debug_run == 0
 
-    def test_level_1_safe_map(self):
+    def test_level_1_no_webgl(self):
         rf.apply_debug_run_profile(1)
         assert rf.FLAGS.debug_run == 1
-        assert rf.FLAGS.safe_map_mode is True
-        assert rf.FLAGS.runtime_safe is False
+        assert rf.FLAGS.no_webgl is True
 
-    def test_level_2_runtime_safe(self):
+    def test_level_2_no_webgl(self):
         rf.apply_debug_run_profile(2)
         assert rf.FLAGS.debug_run == 2
-        assert rf.FLAGS.runtime_safe is True
-        assert rf.FLAGS.safe_map_mode is True
+        assert rf.FLAGS.no_webgl is True
 
     def test_level_3_disable_radar(self):
         rf.apply_debug_run_profile(3)
@@ -44,8 +41,7 @@ class TestDebugProfiles:
 
     def test_level_5_minimal(self):
         rf.apply_debug_run_profile(5)
-        assert rf.FLAGS.runtime_safe is True
-        assert rf.FLAGS.safe_map_mode is True
+        assert rf.FLAGS.no_webgl is True
         assert rf.FLAGS.disable_radar is True
         assert rf.FLAGS.disable_mqtt is True
         assert rf.FLAGS.disable_annotations is True

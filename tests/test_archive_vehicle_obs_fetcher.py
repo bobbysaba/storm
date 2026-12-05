@@ -7,7 +7,7 @@ import pytest
 
 from data import auth
 from providers.nssl.archive import vehicle_obs_archive_fetcher as vof
-from archive.fetchers.vehicle_obs_archive_fetcher import ArchiveVehicleObsFetcher
+from archive.fetchers.vehicle_obs_archive_fetcher import ArchiveVehicleObsFeed as ArchiveVehicleObsFetcher
 from archive.vehicle_obs import drop_excursions as _drop_excursions, drop_stale_fixes as _drop_stale_fixes
 from providers.nssl.archive.vehicle_obs_archive_fetcher import (
     _daily_url,

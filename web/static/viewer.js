@@ -694,7 +694,7 @@
 
   // --- satellite: CONUS tiles from nowCOAST, MESO images from the server ------
   var SECTORS = [["conus", "CONUS"], ["meso1", "MESO-1"], ["meso2", "MESO-2"]];
-  // how far behind the loop time a frame may be (ui/loop_sync.py), and how
+  // how far behind the loop time a frame may be (session/loop.py), and how
   // faint the last one goes when there is none (ui/app/main_window_loop.py)
   var TOLERANCE_S = { conus: 600, meso1: 180, meso2: 180 };
   var NO_FRAME_DIM = 0.3;

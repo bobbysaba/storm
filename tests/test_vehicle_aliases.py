@@ -28,7 +28,7 @@ def test_recorded_traffic_renames_pre_3_0_ids(tmp_path):
     rows = [{"vehicle_id": "LID1", "lat": 35.0, "lon": -97.0, "timestamp": "2024-04-27T21:00:00Z"},
             {"vehicle_id": "wx9", "lat": 35.0, "lon": -97.0, "timestamp": "2024-04-27T21:00:00Z"}]
     (tmp_path / "storm.vehicles.20240427").write_text("\n".join(json.dumps(r) for r in rows) + "\n")
-    reader = mr.ArchiveMQTTReader(datetime(2024, 4, 27, 20, tzinfo=timezone.utc),
+    reader = mr.ArchiveMQTTFeed(datetime(2024, 4, 27, 20, tzinfo=timezone.utc),
                                   sources=[history.FolderSource(tmp_path, "storm")], renames=LEGACY_IDS)
     reader._fetch_all()
     assert [obj["vehicle_id"] for _, obj in reader._data["vehicles"]] == ["dltruck", "wx9"]

@@ -179,7 +179,7 @@ def build_hazards(out: Path, cache: Path, start: datetime, end: datetime) -> Non
     from archive.fetchers import spc_shapefiles
 
     first = start - HISTORY
-    fetcher = archive.ArchiveHazardFetcher(first)
+    fetcher = archive.ArchiveHazardFeed(first)
     outlooks: dict[datetime, list] = {}
 
     def outlook(when: datetime) -> list:

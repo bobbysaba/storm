@@ -6,7 +6,8 @@ import numpy as np
 import pytest
 
 from core.level2_radar_scan import Level2RadarScan
-from ui.app.main_window_archive import MainWindowArchiveMixin
+from session.archive_radar import ArchiveRadarSession, Playback
+from ui.app.archive_radar_renderer import ArchiveRadarRenderer
 from ui.app.radar_superres_cache import RadarSuperresCache
 from ui.map import radar_overlay as ro
 
@@ -202,39 +203,7 @@ def test_cache_keys_separate_stations_and_processing():
     assert cache.get(_key(processing="dealiased")) is None
 
 
-# --- the archive window's sharp render ------------------------------------------------
-
-
-class _Signal:
-    def __init__(self):
-        self.emitted = []
-
-    def emit(self, value):
-        self.emitted.append(value)
-
-
-class _Timer:
-    def __init__(self):
-        self.started = 0
-        self.stopped = 0
-
-    def start(self):
-        self.started += 1
-
-    def stop(self):
-        self.stopped += 1
-
-
-class _Overlay:
-    def __init__(self):
-        self.injected = []
-        self.injected_gl = []
-
-    def inject(self, png, bounds):
-        self.injected.append((png, bounds))
-
-    def inject_gl(self, payload):
-        self.injected_gl.append(payload)
+# --- the sharp render (session/archive_radar.py) ---------------------------------------
 
 
 class _Executor:
@@ -244,12 +213,18 @@ class _Executor:
     def submit(self, fn, *args):
         self.submitted.append((fn, args))
 
+    def shutdown(self, **_kw):
+        pass
+
 
 class _Clock:
     def __init__(self, playing=False, speed=60, now=T0):
-        self.is_playing = playing
+        self.playing = playing
         self.speed = speed
-        self.current_time = now
+        self.now = now
+
+    def __call__(self):
+        return Playback(self.now, self.playing, self.speed)
 
 
 class _Radar:
@@ -262,20 +237,27 @@ class _Radar:
         return next((s for s in self._times if s > t), None)
 
 
-class _Window(MainWindowArchiveMixin):
-    def __init__(self, scan, playing=False, scan_times=()):
-        self._archive_render_generation = 3
-        self._archive_radar = _Radar(scan_times)
-        self._time_ctrl = _Clock(playing)
-        self._radar_overlay = _Overlay()
-        self._archive_superres_cache = RadarSuperresCache(capacity=12)
-        self._archive_superres_executor = _Executor()
-        self._archive_superres_timer = _Timer()
-        self._archive_superres_ready = _Signal()
-        self._archive_superres_size = ro.ARCHIVE_SUPERRES_GRID_SIZE
-        self._archive_superres_busy = False
-        self._archive_superres_wall_s = None
-        self._archive_superres_pending = (3, "KTLX", scan)
+class _Session:
+    """An ArchiveRadarSession with recording pools, and what it said."""
+
+    def __init__(self, scan, playing=False, scan_times=(), renderer=None):
+        self.clock = _Clock(playing)
+        self.radar = _Radar(scan_times)
+        self.cache = RadarSuperresCache(capacity=12)
+        self.pool, self.sharp_pool = _Executor(), _Executor()
+        self.session = ArchiveRadarSession(
+            renderer or ArchiveRadarRenderer(), self.cache, self.clock,
+            station=lambda: self.radar.station, next_scan_after=self.radar.next_scan_after,
+            render_grid=64, sharp_size=ro.ARCHIVE_SUPERRES_GRID_SIZE,
+            executor=self.pool, sharp_executor=self.sharp_pool)
+        self.session.generation = 3
+        self.session.sharp_pending = (3, "KTLX", scan)
+        self.got = []
+        for name in ArchiveRadarSession.EVENTS:
+            getattr(self.session, name).connect(lambda *a, _n=name: self.got.append((_n, *a)))
+
+    def names(self):
+        return [g[0] for g in self.got]
 
     def key_for(self, scan):
         return RadarSuperresCache.make_key("KTLX", scan.pyart_field, scan.tilt_deg, scan.scan_time)
@@ -288,112 +270,119 @@ def memory_ok(monkeypatch):
 
 def test_a_settled_frame_is_rendered_sharp_in_the_background(memory_ok):
     scan = _scan()
-    win = _Window(scan)
-    win._on_archive_superres_timer_fired()
-    (fn, args), = win._archive_superres_executor.submitted
-    assert fn == win._bg_render_archive_superres
+    s = _Session(scan)
+    s.session.sharp_due()
+    (fn, args), = s.sharp_pool.submitted
+    assert fn == s.session._render_sharp
     assert args[4] == 4096 and args[5] == ro.superres_crop_radius_m(scan)
-    assert win._archive_superres_busy
+    assert s.session.sharp_busy
 
 
 def test_a_cached_sharp_frame_is_shown_without_rendering(memory_ok):
     scan = _scan()
-    win = _Window(scan)
-    win._archive_superres_cache.put(win.key_for(scan), b"sharp", [1, 2, 3, 4])
-    win._on_archive_superres_timer_fired()
-    assert win._radar_overlay.injected == [(b"sharp", [1, 2, 3, 4])]
-    assert not win._archive_superres_executor.submitted
+    s = _Session(scan)
+    s.cache.put(s.key_for(scan), b"sharp", [1, 2, 3, 4])
+    s.session.sharp_due()
+    assert s.got == [("sharp", b"sharp", [1, 2, 3, 4]), ("settled", scan)]
+    assert not s.sharp_pool.submitted
 
 
 def test_low_memory_skips_the_render(monkeypatch):
     monkeypatch.setattr(ro, "sharp_render_memory_ok", lambda: False)
-    win = _Window(_scan())
-    win._on_archive_superres_timer_fired()
-    assert not win._archive_superres_executor.submitted
-    assert not win._archive_superres_busy
+    scan = _scan()
+    s = _Session(scan)
+    s.session.sharp_due()
+    assert not s.sharp_pool.submitted and not s.session.sharp_busy
+    assert s.session.settled_scan is scan
 
 
 def test_a_frame_from_an_old_station_is_not_rendered(memory_ok):
-    win = _Window(_scan())
-    win._archive_render_generation = 4
-    win._on_archive_superres_timer_fired()
-    assert not win._archive_superres_executor.submitted
+    s = _Session(_scan())
+    s.session.generation = 4
+    s.session.sharp_due()
+    assert not s.sharp_pool.submitted
 
 
 def test_while_playing_a_render_the_next_scan_would_beat_is_skipped(memory_ok):
     scan = _scan()
     # next scan 4 minutes on, at 60x: 4 s of wall time left
-    win = _Window(scan, playing=True, scan_times=[T0, T0 + timedelta(minutes=4)])
-    win._archive_superres_wall_s = 5.0
-    assert win._sharp_render_would_be_stale(scan)
-    win._on_archive_superres_timer_fired()
-    assert not win._archive_superres_executor.submitted
+    s = _Session(scan, playing=True, scan_times=[T0, T0 + timedelta(minutes=4)])
+    s.session.sharp_wall_s = 5.0
+    assert s.session.sharp_would_be_stale(scan)
+    s.session.sharp_due()
+    assert not s.sharp_pool.submitted
 
-    win._archive_superres_wall_s = 2.0
-    assert not win._sharp_render_would_be_stale(scan)
-    win._archive_superres_busy = True               # never queued behind a running one
-    assert win._sharp_render_would_be_stale(scan)
-    win._time_ctrl.is_playing = False               # paused: always
-    assert not win._sharp_render_would_be_stale(scan)
+    s.session.sharp_wall_s = 2.0
+    assert not s.session.sharp_would_be_stale(scan)
+    s.session.sharp_busy = True                     # never queued behind a running one
+    assert s.session.sharp_would_be_stale(scan)
+    s.clock.playing = False                         # paused: always
+    assert not s.session.sharp_would_be_stale(scan)
 
 
 def test_pausing_restarts_the_wait_for_the_frame_on_screen():
-    win = _Window(_scan())
-    win._on_archive_playing_changed(True)
-    assert win._archive_superres_timer.started == 0
-    win._on_archive_playing_changed(False)
-    assert win._archive_superres_timer.started == 1
-    win._archive_superres_pending = None
-    win._on_archive_playing_changed(False)
-    assert win._archive_superres_timer.started == 1
+    s = _Session(_scan())
+    s.session.playing_changed(True)
+    assert s.got == []
+    s.session.playing_changed(False)
+    assert s.names() == ["wait_sharp"]
+    s.session.sharp_pending = None
+    s.session.playing_changed(False)
+    assert s.names() == ["wait_sharp"]
 
 
 def test_the_finished_render_is_cached_and_shown():
     scan = _scan()
-    win = _Window(scan)
-    win._archive_superres_busy = True
-    win._bg_render_archive_superres(3, "KTLX", scan, win.key_for(scan), 64, 60_000.0)
-    assert not win._archive_superres_busy and win._archive_superres_wall_s is not None
-    result, = win._archive_superres_ready.emitted
-    win._on_archive_superres_ready(result)
-    assert win._radar_overlay.injected == [(result["png"], result["bounds"])]
-    assert win._archive_superres_cache.get(win.key_for(scan)) is not None
+    s = _Session(scan)
+    s.session.sharp_busy = True
+    s.session._render_sharp(3, "KTLX", scan, s.key_for(scan), 64, 60_000.0)
+    assert not s.session.sharp_busy and s.session.sharp_wall_s is not None
+    (name, png, bounds), settled = s.got
+    assert name == "sharp" and settled == ("settled", scan)
+    assert s.cache.get(s.key_for(scan)) is not None
 
 
 def test_a_render_for_a_frame_no_longer_on_screen_is_cached_not_shown():
     scan, later = _scan(), _scan(minutes=5)
-    win = _Window(later)
-    win._on_archive_superres_ready({"gen": 3, "station": "KTLX", "scan": scan, "key": win.key_for(scan),
-                                    "png": b"old", "bounds": []})
-    assert not win._radar_overlay.injected
-    assert win._archive_superres_cache.get(win.key_for(scan)) == (b"old", [])
+    s = _Session(later)
+    s.session.sharp_ready({"gen": 3, "station": "KTLX", "scan": scan, "key": s.key_for(scan),
+                           "png": b"old", "bounds": []})
+    assert s.got == []
+    assert s.cache.get(s.key_for(scan)) == (b"old", [])
 
 
 def test_a_render_for_an_old_station_is_dropped():
     scan = _scan()
-    win = _Window(scan)
-    win._archive_render_generation = 4
-    win._on_archive_superres_ready({"gen": 3, "station": "KTLX", "scan": scan, "key": win.key_for(scan),
-                                    "png": b"x", "bounds": []})
-    assert not win._radar_overlay.injected and len(win._archive_superres_cache) == 0
+    s = _Session(scan)
+    s.session.generation = 4
+    s.session.sharp_ready({"gen": 3, "station": "KTLX", "scan": scan, "key": s.key_for(scan),
+                           "png": b"x", "bounds": []})
+    assert s.got == [] and len(s.cache) == 0
+
+
+def test_a_failed_sharp_render_still_settles_so_export_goes_on():
+    scan = _scan()
+    s = _Session(scan)
+    s.session.sharp_ready({"gen": 3, "station": "KTLX", "scan": scan, "error": "boom"})
+    assert s.got == [("settled", scan)]
 
 
 def test_a_slow_render_steps_the_size_down(monkeypatch):
     import time
     scan = _scan()
-    win = _Window(scan)
+    s = _Session(scan)
     ticks = iter([0.0, ro.ARCHIVE_SUPERRES_SLOW_S + 1])
     monkeypatch.setattr(time, "thread_time", lambda: next(ticks))
     monkeypatch.setattr(ro, "render_scan_to_png", lambda *a, **k: (b"png", [], 1.0))
     monkeypatch.setattr(ro, "ensure_pixel_index", lambda *a: None)
-    win._bg_render_archive_superres(3, "KTLX", scan, win.key_for(scan), 4096, 60_000.0)
-    assert win._archive_superres_size == 3072
+    s.session._render_sharp(3, "KTLX", scan, s.key_for(scan), 4096, 60_000.0)
+    assert s.session.sharp_size == 3072
 
 
 def test_building_the_index_does_not_count_as_a_slow_render(monkeypatch):
     import time
     scan = _scan()
-    win = _Window(scan)
+    s = _Session(scan)
     clock = {"cpu": 0.0}
     monkeypatch.setattr(time, "thread_time", lambda: clock["cpu"])
 
@@ -405,19 +394,11 @@ def test_building_the_index_does_not_count_as_a_slow_render(monkeypatch):
         return b"png", [], 800.0
     monkeypatch.setattr(ro, "ensure_pixel_index", slow_index)
     monkeypatch.setattr(ro, "render_scan_to_png", quick_render)
-    win._bg_render_archive_superres(3, "KTLX", scan, win.key_for(scan), 4096, 60_000.0)
-    assert win._archive_superres_size == 4096
+    s.session._render_sharp(3, "KTLX", scan, s.key_for(scan), 4096, 60_000.0)
+    assert s.session.sharp_size == 4096
 
 
-# --- frames drawn with WebGL (ui/map/radar_gl.py) ------------------------------------
-
-
-class _LayerStatus:
-    def mark_success(self, _t):
-        pass
-
-    def mark_error(self, _msg):
-        pass
+# --- the normal render ----------------------------------------------------------------
 
 
 @pytest.fixture
@@ -431,50 +412,100 @@ def gl_flags():
     radar_gl._unavailable = False
 
 
-def _gl_window(scan):
-    win = _Window(scan)
-    win._archive_superres_pending = None
-    win._archive_render_ready = _Signal()
-    win._archive_render_in_flight = True
-    win._archive_pending_render_scan = None
-    win._layer_status = {"radar": _LayerStatus()}
-    return win
+def _rendering(scan):
+    """A session that has taken ``scan`` and has its render waiting in the pool."""
+    s = _Session(scan)
+    s.session.sharp_pending = None
+    s.session.scan_received(scan)
+    (fn, args), = s.pool.submitted
+    return s, fn, args
 
 
 def test_archive_frames_go_up_as_webgl_textures(gl_flags):
     scan = _scan()
-    win = _gl_window(scan)
-    win._bg_render_archive(3, scan, 64)
-    result, = win._archive_render_ready.emitted
-    assert "gl" in result and "png" not in result
-    assert result["gl"]["meta"]["wide"] is True
+    s, fn, args = _rendering(scan)
+    fn(*args)
+    (name, got_scan, gl, png, bounds), = [g for g in s.got if g[0] == "frame"]
+    assert gl["meta"]["wide"] is True and png is None
 
 
 def test_with_webgl_off_archive_frames_are_pngs(gl_flags):
     gl_flags.FLAGS.gpu_archive_radar = False
     scan = _scan()
-    win = _gl_window(scan)
-    win._bg_render_archive(3, scan, 64)
-    result, = win._archive_render_ready.emitted
-    assert "png" in result and "gl" not in result
+    s, fn, args = _rendering(scan)
+    fn(*args)
+    (name, got_scan, gl, png, bounds), = [g for g in s.got if g[0] == "frame"]
+    assert gl is None and png
 
 
 def test_a_webgl_frame_is_settled_with_no_sharp_render(gl_flags):
     scan = _scan()
-    win = _gl_window(scan)
-    win._archive_superres_pending = (3, "KTLX", _scan(minutes=-5))   # left from a PNG frame
-    win._on_archive_render_ready({"gen": 3, "scan": scan, "gl": {"meta": {}}})
-    assert win._radar_overlay.injected_gl == [{"meta": {}}] and not win._radar_overlay.injected
-    assert win._archive_superres_pending is None and win._archive_superres_timer.started == 0
-    assert win._radar_settled_scan is scan
-    win._on_archive_superres_timer_fired()
-    assert not win._archive_superres_executor.submitted
+    s = _Session(scan)
+    s.session.in_flight = True
+    s.session.sharp_pending = (3, "KTLX", _scan(minutes=-5))   # left from a PNG frame
+    s.session.render_ready({"gen": 3, "scan": scan, "gl": {"meta": {}}})
+    assert s.got == [("frame", scan, {"meta": {}}, None, None), ("cancel_sharp",), ("settled", scan)]
+    assert s.session.sharp_pending is None and not s.session.in_flight
+    s.session.sharp_due()
+    assert not s.sharp_pool.submitted
 
 
 def test_a_png_frame_still_waits_for_its_sharp_render(gl_flags):
     scan = _scan()
-    win = _gl_window(scan)
-    win._on_archive_render_ready({"gen": 3, "scan": scan, "png": b"p", "bounds": []})
-    assert win._radar_overlay.injected == [(b"p", [])]
-    assert win._archive_superres_pending == (3, "KTLX", scan)
-    assert win._archive_superres_timer.started == 1
+    s = _Session(scan)
+    s.session.render_ready({"gen": 3, "scan": scan, "png": b"p", "bounds": []})
+    assert s.got == [("frame", scan, None, b"p", []), ("wait_sharp",)]
+    assert s.session.sharp_pending == (3, "KTLX", scan)
+
+
+def test_a_render_that_failed_is_reported_not_drawn():
+    scan = _scan()
+    s = _Session(scan)
+    s.session.render_ready({"gen": 3, "scan": scan, "error": "boom"})
+    assert s.got == [("render_error", "boom")]
+
+
+def test_a_render_for_an_old_station_is_not_drawn():
+    scan = _scan()
+    s = _Session(scan)
+    s.session.in_flight = True
+    s.session.generation = 4
+    s.session.render_ready({"gen": 3, "scan": scan, "png": b"p", "bounds": []})
+    assert s.got == [] and not s.session.in_flight
+
+
+def test_scans_arriving_during_a_render_are_rendered_newest_first_afterwards():
+    first, second, third = _scan(), _scan(minutes=5), _scan(minutes=10)
+    s = _Session(first)
+    s.session.sharp_pending = None
+    s.session.scan_received(first)
+    s.session.scan_received(second)
+    s.session.scan_received(third)
+    assert len(s.pool.submitted) == 1 and s.session.busy
+    s.session.render_ready({"gen": 3, "scan": first, "png": b"p", "bounds": []})
+    assert [a[1] for _, a in s.pool.submitted] == [first, third]
+
+
+def test_a_new_station_drops_the_render_and_the_wait():
+    scan = _scan()
+    s = _Session(scan)
+    s.session.scan_received(scan)
+    s.session.new_station()
+    assert s.session.generation == 4 and not s.session.busy
+    assert s.session.sharp_pending is None and s.names() == ["cancel_sharp"]
+
+
+def test_turning_the_data_off_forgets_the_settled_frame():
+    scan = _scan()
+    s = _Session(scan)
+    s.session.settled_scan = scan
+    s.session.data_toggled(False)
+    assert s.session.settled_scan is None and s.session.generation == 4
+
+
+def test_a_stale_gl_render_is_dropped_before_it_is_built(gl_flags):
+    scan = _scan()
+    s, fn, args = _rendering(scan)
+    s.session.generation = 9
+    fn(*args)
+    assert [g for g in s.got if g[0] == "frame"] == []

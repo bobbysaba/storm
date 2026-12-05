@@ -24,13 +24,12 @@ import time
 from datetime import datetime, timezone
 from urllib.request import Request
 
-from PyQt6.QtCore import QObject, pyqtSignal
+from core.events import Event
 
 from archive.session import session_bounds
 from core import package_sources
 from core.observation import Observation
 from core.obs_cleanup import float_or_none
-from core.qt_signals import emit_alive
 from data import auth, endpoints
 from data.fetchers.surface_fetcher import MAX_ASOS_STATIONS, load_asos_station_roster
 
@@ -146,20 +145,18 @@ def fetch_asos_history(
     return merged
 
 
-class ArchiveAsosFetcher(QObject):
+class ArchiveAsosFeed:
     """Loads the ASOS history for a drawn box and replays it on the clock."""
 
-    station_updated = pyqtSignal(str, str, object)  # station id, name, Observation
-    station_removed = pyqtSignal(str)               # no report yet at the clock
-    stations_cleared = pyqtSignal()
-    load_started = pyqtSignal(int)                  # stations being fetched
-    load_finished = pyqtSignal(int)                 # stations with reports
-    error = pyqtSignal(str)
-    # worker -> UI thread: (generation, observations by station, names)
-    _results = pyqtSignal(int, object, object)
+    EVENTS = ("station_updated", "station_removed", "stations_cleared", "load_started", "load_finished", "error",)
 
-    def __init__(self, session_date: datetime, parent=None):
-        super().__init__(parent)
+    def __init__(self, session_date: datetime):
+        self.station_updated = Event()
+        self.station_removed = Event()
+        self.stations_cleared = Event()
+        self.load_started = Event()
+        self.load_finished = Event()
+        self.error = Event()
         self._session_date = session_date
         self._observations: dict[str, list[Observation]] = {}
         self._timestamps: dict[str, list[datetime]] = {}
@@ -169,7 +166,8 @@ class ArchiveAsosFetcher(QObject):
         self._generation = 0
         self._cancel: threading.Event | None = None
         self._loading = False
-        self._results.connect(self._on_results)
+        # the load's worker and the clock's thread both change what's shown
+        self._lock = threading.RLock()
 
     # ── state ────────────────────────────────────────────────
     def has_stations(self) -> bool:
@@ -193,6 +191,10 @@ class ArchiveAsosFetcher(QObject):
         ).start()
 
     def clear(self) -> None:
+        with self._lock:
+            self._clear()
+
+    def _clear(self) -> None:
         if self._cancel is not None:
             self._cancel.set()
         self._cancel = threading.Event()
@@ -210,7 +212,7 @@ class ArchiveAsosFetcher(QObject):
         except Exception as exc:  # noqa: BLE001
             log.warning("Archive ASOS: station roster unavailable: %s", exc)
             if generation == self._generation:
-                emit_alive(self, "error", f"ASOS station list unavailable: {exc}")
+                self.error.emit(f"ASOS station list unavailable: {exc}")
             return
 
         station_ids = stations_in_bbox(roster, west, south, east, north)
@@ -219,7 +221,7 @@ class ArchiveAsosFetcher(QObject):
                         len(station_ids), MAX_ASOS_STATIONS)
             station_ids = station_ids[:MAX_ASOS_STATIONS]
         if station_ids and generation == self._generation:
-            emit_alive(self, "load_started", len(station_ids))
+            self.load_started.emit(len(station_ids))
 
         by_station: dict[str, list[Observation]] = {}
         if station_ids:
@@ -228,27 +230,32 @@ class ArchiveAsosFetcher(QObject):
             except Exception as exc:  # noqa: BLE001
                 log.warning("Archive ASOS: history fetch failed: %s", exc)
                 if generation == self._generation:
-                    emit_alive(self, "error", f"ASOS history unavailable: {exc}")
+                    self.error.emit(f"ASOS history unavailable: {exc}")
                 return
         if cancel.is_set():
             return
         names = {stid: roster.get(stid, {}).get("name", stid) for stid in by_station}
-        emit_alive(self, "_results", generation, by_station, names)
+        self._on_results(generation, by_station, names)
 
     def _on_results(self, generation: int, by_station: dict, names: dict) -> None:
-        if generation != self._generation:
-            return                      # a newer box was drawn meanwhile
-        self._loading = False
-        self._observations = by_station
-        self._timestamps = {stid: [o.timestamp for o in obs] for stid, obs in by_station.items()}
-        self._names = names
-        self._shown = {}
-        self.load_finished.emit(len(by_station))
-        if self._time is not None:
-            self.on_time_changed(self._time)
+        with self._lock:
+            if generation != self._generation:
+                return                  # a newer box was drawn meanwhile
+            self._loading = False
+            self._observations = by_station
+            self._timestamps = {stid: [o.timestamp for o in obs] for stid, obs in by_station.items()}
+            self._names = names
+            self._shown = {}
+            self.load_finished.emit(len(by_station))
+            if self._time is not None:
+                self.on_time_changed(self._time)
 
     # ── replay ───────────────────────────────────────────────
     def on_time_changed(self, archive_time: datetime) -> None:
+        with self._lock:
+            self._on_time_changed(archive_time)
+
+    def _on_time_changed(self, archive_time: datetime) -> None:
         self._time = archive_time
         for station_id, timestamps in self._timestamps.items():
             index = bisect.bisect_right(timestamps, archive_time) - 1

@@ -11,7 +11,7 @@ from urllib.request import urlopen, Request
 from urllib.error import HTTPError, URLError
 
 import numpy as np
-from PyQt6.QtCore import QObject, pyqtSignal
+from core.events import Event
 
 from data import auth
 import providers.nssl as nssl
@@ -44,7 +44,7 @@ class _SondeEntry:
     raw_url: str = ""
 
 
-class ClampsSoundingFetcher(QObject):
+class ClampsSoundingFeed:
     """Fire-and-forget fetcher for NSSL CLAMPS DL Truck soundings.
 
     Signals:
@@ -52,11 +52,11 @@ class ClampsSoundingFetcher(QObject):
         fetch_error(str)             — emitted on recoverable errors
     """
 
-    sounding_ready = pyqtSignal(object)   # SoundingSet
-    fetch_error    = pyqtSignal(str)
+    EVENTS = ("sounding_ready", "fetch_error",)
 
-    def __init__(self, parent=None):
-        super().__init__(parent)
+    def __init__(self):
+        self.sounding_ready = Event()
+        self.fetch_error = Event()
         self._busy = False
         self._busy_lock = threading.Lock()
 

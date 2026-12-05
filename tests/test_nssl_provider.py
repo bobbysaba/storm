@@ -3,19 +3,11 @@ storm.toml turns it on, NSSL_API_KEY adds the API layers, and without it
 STORM runs on public data alone."""
 import os
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-
 import pytest
-from PyQt6.QtWidgets import QApplication
 
 import providers.nssl as nssl
 import settings
-from data.fetchers.surface_fetcher import SurfaceFetcher
-
-
-@pytest.fixture(scope="module")
-def app():
-    return QApplication.instance() or QApplication([])
+from data.fetchers.surface_fetcher import SurfaceFeed as SurfaceFetcher
 
 
 def _load(tmp_path, text):
@@ -70,37 +62,21 @@ def test_the_key_goes_to_the_api_only():
 
 # --- surface obs ---------------------------------------------------------------
 
-def test_generic_surface_obs_are_asos_only(app):
+def test_generic_surface_obs_are_asos_only():
     fetcher = SurfaceFetcher()          # conftest: no [[sources]]
     assert fetcher.sources == {}
     assert fetcher._diagnostics_snapshot() == {}
     assert not fetcher._source_enabled("ok")
 
 
-def test_the_nssl_mesonets_are_off_without_the_key(app, monkeypatch, tmp_path):
-    from ui.controls.surface_controls import SurfaceControls
+def test_the_nssl_mesonets_are_off_without_the_key(monkeypatch):
+    from session.surface import SurfaceSession
+
     monkeypatch.delenv("NSSL_API_KEY")
-    sources = settings.load(settings.PROJECT_DIR / "profiles" / "nssl.toml").sources_of("station_obs")
-    controls = SurfaceControls(sources=sources)
-    buttons = controls._source_buttons()
-    assert list(buttons) == ["ok", "wtm", "ks", "co", "ne", "sd"]
-    assert not any(b.isEnabled() for b in buttons.values())
-    assert "NSSL_API_KEY" in buttons["ok"].toolTip()
-    assert controls._btn_asos.isEnabled()
-    # a session saved with the key doesn't turn them on
-    controls.restore_state({"sources": ["ok", "ks"]})
-    assert controls.save_state()["sources"] == []
-
-
-# --- soundings -----------------------------------------------------------------
-
-def test_the_nssl_sounding_source_hides_without_the_provider(app):
-    from ui.sounding.controls import SoundingControls
-    controls = SoundingControls()
-    controls.set_provider_available(None)
-    assert controls._btn_provider.isHidden() and controls._provider_div.isHidden()
-    controls.set_provider_available("NSSL")
-    assert not controls._btn_provider.isHidden() and controls._btn_provider.text() == "NSSL"
+    fetcher = SurfaceFetcher(sources=settings.load(settings.PROJECT_DIR / "profiles" / "nssl.toml").sources_of("station_obs"))
+    SurfaceSession(fetcher)
+    assert list(fetcher.sources) == ["ok", "wtm", "ks", "co", "ne", "sd"]
+    assert all(not fetcher._source_enabled(s) for s in fetcher.sources)
 
 
 # --- built in: there without a table, out with enabled = false ----------------

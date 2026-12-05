@@ -8,7 +8,7 @@ from urllib.request import urlopen, Request
 from urllib.error import HTTPError, URLError
 
 import config
-from PyQt6.QtCore import QObject, pyqtSignal
+from core.events import Event
 
 from data import endpoints
 
@@ -55,7 +55,7 @@ class RouteResult:
     dest_latlon: tuple[float, float]
 
 
-class RoutingFetcher(QObject):
+class RoutingFeed:
     """Fire-and-forget fetcher for OSRM routes and Nominatim geocoding.
 
     All network I/O runs on daemon threads. Signals are emitted on the
@@ -68,9 +68,7 @@ class RoutingFetcher(QObject):
         fetch_error(str)           — any failure
     """
 
-    route_ready   = pyqtSignal(object)            # RouteResult
-    geocode_ready = pyqtSignal(str, float, float, bool)  # name, lat, lon, is_origin
-    fetch_error   = pyqtSignal(str)
+    EVENTS = ("route_ready", "geocode_ready", "fetch_error",)
 
     def fetch_route(
         self,
@@ -119,8 +117,10 @@ class RoutingFetcher(QObject):
             log.exception(msg)
             self.fetch_error.emit(msg)
 
-
-
+    def __init__(self):
+        self.route_ready = Event()
+        self.geocode_ready = Event()
+        self.fetch_error = Event()
 def _get_json(url: str, headers: dict | None = None) -> dict | list:
     log.debug("fetch → %s", url)
     req_headers = {"User-Agent": _USER_AGENT}

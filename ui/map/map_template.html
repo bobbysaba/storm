@@ -971,11 +971,13 @@
       minZoom: 3,
       maxZoom: 18,
       attributionControl: false,
+      preserveDrawingBuffer: true,
       scrollZoom: true,
       touchZoomRotate: true,
       doubleClickZoom: true,
       keyboard: true
     });
+    window._stormMap = map;
 
     // Base map tiles from the network (no tiles/storm.mbtiles, ui/map/html.py)
     // that can't be reached: say so on the map instead of leaving it blank,
@@ -4912,6 +4914,9 @@
           _radarGL.meta = meta;
           _radarGL.visible = true;
           _radarGL.done = req;
+          if (map.getLayer('radar-overlay')) {
+            map.setLayoutProperty('radar-overlay', 'visibility', 'none');
+          }
           map.triggerRepaint();
         };
         img.onerror = function() {

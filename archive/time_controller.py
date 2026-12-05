@@ -1,8 +1,11 @@
 
+import functools
 import logging
+import threading
 from datetime import datetime, timezone, timedelta
 
-from PyQt6.QtCore import QObject, QTimer, pyqtSignal
+from core.events import Event
+from core.timers import RepeatingTimer
 
 from archive.session import session_bounds
 
@@ -18,7 +21,17 @@ SPEED_OPTIONS = [1, 5, 10, 30, 60, 120, 300]
 STEP_SECONDS = 30
 
 
-class TimeController(QObject):
+def _locked(method):
+    """Run under the controller's lock: the clock is ticked from a timer
+    thread and driven from callers' threads."""
+    @functools.wraps(method)
+    def wrapper(self, *args, **kwargs):
+        with self._lock:
+            return method(self, *args, **kwargs)
+    return wrapper
+
+
+class TimeControllerFeed:
     """
     Central archive clock.
 
@@ -33,12 +46,15 @@ class TimeController(QObject):
         Emitted when the playable span (start, end) changes.
     """
 
-    time_changed    = pyqtSignal(object)   # datetime (UTC-aware)
-    playing_changed = pyqtSignal(bool)
-    window_changed  = pyqtSignal(object, object)   # (start, end) datetimes
+    EVENTS = ("time_changed", "playing_changed", "window_changed",)
 
-    def __init__(self, start_time: datetime, parent=None):
-        super().__init__(parent)
+    def __init__(self, start_time: datetime, timer_factory=RepeatingTimer):
+        """timer_factory(callback, interval_ms) -> an object with start(), stop()
+        and a settable interval_ms; the desktop passes one on the GUI thread."""
+        self._lock = threading.RLock()
+        self.time_changed = Event()
+        self.playing_changed = Event()
+        self.window_changed = Event()
 
         # normalise to UTC.
         if start_time.tzinfo is None:
@@ -57,9 +73,7 @@ class TimeController(QObject):
         # accumulator: wall-clock ms that have elapsed toward the next archive
         self._accum_ms: float = 0.0
 
-        self._timer = QTimer(self)
-        self._timer.setInterval(_TICK_MS)
-        self._timer.timeout.connect(self._on_tick)
+        self._timer = timer_factory(self._on_tick, _TICK_MS)
 
 
     @property
@@ -79,6 +93,7 @@ class TimeController(QObject):
     def window(self) -> tuple[datetime, datetime]:
         return self._window_start, self._window_end
 
+    @_locked
     def set_window_end(self, end: datetime) -> None:
         """Move the end of the playable span (e.g. once the day's activity is
         known); pulls the current time back inside if needed."""
@@ -96,6 +111,7 @@ class TimeController(QObject):
     def _clamp(self, dt: datetime) -> datetime:
         return max(self._window_start, min(self._window_end - timedelta(seconds=1), dt))
 
+    @_locked
     def set_time(self, dt: datetime) -> None:
         """Jump to an arbitrary archive time."""
         if dt.tzinfo is None:
@@ -115,6 +131,7 @@ class TimeController(QObject):
         self.pause()
         self._advance(seconds)
 
+    @_locked
     def play(self) -> None:
         if self._playing:
             return
@@ -124,6 +141,7 @@ class TimeController(QObject):
         self.playing_changed.emit(True)
         log.debug("Archive play started at speed=%dx", self.speed)
 
+    @_locked
     def pause(self) -> None:
         if not self._playing:
             return
@@ -152,10 +170,11 @@ class TimeController(QObject):
     def set_speed_by_index(self, idx: int) -> None:
         self._speed_idx = max(0, min(len(SPEED_OPTIONS) - 1, idx))
 
+    @_locked
     def set_precision_playback(self, enabled: bool) -> None:
         """Configure exact one-second ticks for dense observation playback."""
         self.pause()
-        self._timer.setInterval(1000 if enabled else _TICK_MS)
+        self._timer.interval_ms = 1000 if enabled else _TICK_MS
         if enabled:
             self.set_speed(1)
             self._current_time = self._current_time.replace(microsecond=0)
@@ -174,12 +193,14 @@ class TimeController(QObject):
         self.set_time(self._window_start + timedelta(seconds=secs))
 
 
+    @_locked
     def _on_tick(self) -> None:
         """Called every _TICK_MS wall-clock ms while playing."""
         # each wall-clock tick represents `speed` archive-seconds worth of time.
-        archive_seconds = self._timer.interval() / 1000.0 * self.speed
+        archive_seconds = self._timer.interval_ms / 1000.0 * self.speed
         self._advance(archive_seconds)
 
+    @_locked
     def _advance(self, archive_seconds: float) -> None:
         new_time = self._clamp(self._current_time + timedelta(seconds=archive_seconds))
         if new_time != self._current_time:

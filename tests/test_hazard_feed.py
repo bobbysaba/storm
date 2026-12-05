@@ -105,30 +105,6 @@ def test_hazards_import_without_qt():
     subprocess.run([sys.executable, "-c", code], cwd=ROOT, check=True)
 
 
-def test_fetcher_repeats_every_event_as_a_signal():
-    pytest.importorskip("PyQt6")
-    from data.fetchers.hazard_fetcher import HazardFetcher
-    fetcher = HazardFetcher()
-    args = {"spc_received": tuple("abcdef"), "nws_raw_phenoms_received": ({"TO"},),
-            "connectivity_changed": (False,), "up_to_date": ()}
-    for name in hf.HazardFeed.EVENTS:
-        got = []
-        getattr(fetcher, name).connect(lambda *a, got=got: got.append(a))
-        sent = args.get(name, ("x",))
-        getattr(fetcher.feed, name).emit(*sent)
-        assert got == [sent], name
-
-
-def test_a_deleted_fetcher_is_ignored():
-    pytest.importorskip("PyQt6")
-    from PyQt6 import sip
-    from data.fetchers.hazard_fetcher import HazardFetcher
-    fetcher = HazardFetcher()
-    feed = fetcher.feed
-    sip.delete(fetcher)
-    feed.fetch_error.emit("late")
-
-
 def _serve(pages):
     """urlopen answering with the features of the query's layer, by layer id."""
     def opened(req, timeout):

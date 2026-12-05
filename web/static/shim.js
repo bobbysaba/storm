@@ -13,7 +13,6 @@
     "on_storm_cone_place_drag_end",
     "on_storm_cone_click",
     "on_private_pin_route",
-    "on_context_menu",
     "on_track_point_add",
     "on_track_point_select",
     "on_track_point_move",
@@ -109,6 +108,10 @@
     window._stormMapReady = true;
     if (window.StormViewer) window.StormViewer.start();
   };
+  // a right-click on the map: the app's shell opens the menu (the hosted viewer has none)
+  bridge.on_context_menu = function (lat, lon, feature) {
+    if (window.StormViewer && window.StormViewer.contextMenu) window.StormViewer.contextMenu(lat, lon, feature);
+  };
   // the pointer's position, for the status pill
   bridge.on_map_move = function (lat, lon) {
     if (window.StormViewer) window.StormViewer.pointer(lat, lon);
@@ -116,6 +119,44 @@
   bridge.on_private_pin_copy = function (text) {
     if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text);
   };
+
+  // the app's server: each slot is a "bridge" command (webapp/commands.py)
+  var token = window.STORM_WEB && window.STORM_WEB.token;
+  if (token) {
+    var failed = false;
+    var send = function (cmd, args) {
+      return fetch("/cmd", {
+        method: "POST", keepalive: true,
+        headers: { "Content-Type": "application/json", "X-Storm-Token": token },
+        body: JSON.stringify({ cmd: cmd, args: args })
+      }).then(function (reply) {
+        if (!reply.ok && !failed) {
+          failed = true;
+          console.warn("STORM: the server refused " + cmd + " (" + reply.status + ")");
+        }
+        return reply.json();
+      });
+    };
+    window.stormCommand = function (cmd, args) { return send(cmd, args || {}); };
+    var moveTimer = 0, moveArgs = null;
+    Object.keys(bridge).forEach(function (name) {
+      var local = bridge[name];
+      bridge[name] = function () {
+        local.apply(null, arguments);
+        var args = Array.prototype.slice.call(arguments);
+        if (name === "on_map_move") {
+          // the pointer moves constantly: the server hears where it settled
+          moveArgs = args;
+          if (!moveTimer) moveTimer = setTimeout(function () {
+            moveTimer = 0;
+            send("bridge", { slot: name, args: moveArgs }).catch(function () {});
+          }, 500);
+          return;
+        }
+        send("bridge", { slot: name, args: args }).catch(function () {});
+      };
+    });
+  }
 
   window.qt = { webChannelTransport: {} };
   window.QWebChannel = function (transport, ready) { ready({ objects: { bridge: bridge } }); };

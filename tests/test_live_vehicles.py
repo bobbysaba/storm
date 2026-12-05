@@ -66,39 +66,3 @@ def test_broker_and_vehicles_import_without_qt():
             "from core.live_vehicles import LiveVehicles\n"
             "client = BrokerClient(); VehicleSync(client); ScanSectorSync(client)")
     subprocess.run([sys.executable, "-c", code], cwd=ROOT, check=True)
-
-
-def test_through_the_qt_client_vehicles_arrive_on_the_main_thread():
-    pytest.importorskip("PyQt6")
-    from PyQt6.QtCore import QCoreApplication
-    from PyQt6.QtWidgets import QApplication
-    from network.mqtt_client import MQTTClient
-    from network.vehicle_sync import VehicleSync
-    app = QCoreApplication.instance() or QApplication([])
-    client = MQTTClient()
-    sync = VehicleSync(client)
-    got = []
-    sync.vehicle_received.connect(lambda obs: got.append((obs.vehicle_id, threading.current_thread())))
-    raw = json.dumps({"vehicle_id": "p1", "lat": 35, "lon": -97, "timestamp": NOW.isoformat()}).encode()
-    paho = threading.Thread(target=client.broker.message_received.emit, args=("storm/vehicles/p1", raw))
-    paho.start()
-    paho.join()
-    assert got == []                                      # queued, not run on the paho thread
-    app.processEvents()
-    assert got == [("p1", threading.main_thread())]
-
-
-def test_the_qt_client_repeats_every_broker_event():
-    pytest.importorskip("PyQt6")
-    from network.broker import BrokerClient
-    from network.mqtt_client import MQTTClient
-    client = MQTTClient(client_id="x", topic_root="lab", daily_reset_utc=3)
-    assert (client.topic_root, client.daily_reset_utc) == ("lab", 3)
-    args = {"connected": (), "disconnected": (7,), "connect_failed": ("why",),
-            "subscribe_refused": ("t", "why"), "message_received": ("t", b"x")}
-    assert set(args) == set(BrokerClient.EVENTS)
-    for name, sent in args.items():
-        got = []
-        getattr(client, name).connect(lambda *a, got=got: got.append(a))
-        getattr(client.broker, name).emit(*sent)
-        assert got == [sent], name

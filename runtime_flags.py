@@ -1,5 +1,4 @@
 
-import sys
 from dataclasses import dataclass
 
 # lite mode caps
@@ -14,8 +13,6 @@ LITE_MIN_LOOP_MS = 1000
 class RuntimeFlags:
     debug_run: int = 0
     admin_mode: bool = False
-    runtime_safe: bool = False
-    safe_map_mode: bool = False
     enable_startup_toggles: bool = False
     disable_radar: bool = False
     disable_mqtt: bool = False
@@ -24,9 +21,9 @@ class RuntimeFlags:
     disable_data_inputs: bool = False
     mqtt_no_tls: bool = False
     lite_mode: bool = False
+    no_webgl: bool = False
     gpu_radar: bool = False         # live radar drawn with WebGL (opt-in)
     gpu_archive_radar: bool = True  # archive radar drawn with WebGL
-    webengine_flags: str = ""
 
 # global flags
 FLAGS = RuntimeFlags()
@@ -50,11 +47,8 @@ def apply_debug_run_profile(level: int | None) -> None:
     FLAGS.debug_run = level
 
     # set appropriate flags based on chart above
-    if level == 1:
-        FLAGS.safe_map_mode = True
-    elif level == 2:
-        FLAGS.runtime_safe = True
-        FLAGS.safe_map_mode = True
+    if level in (1, 2):
+        FLAGS.no_webgl = True
     elif level == 3:
         FLAGS.enable_startup_toggles = True
         FLAGS.disable_radar = True
@@ -63,8 +57,7 @@ def apply_debug_run_profile(level: int | None) -> None:
         FLAGS.disable_mqtt = True
     elif level == 5:
         FLAGS.enable_startup_toggles = True
-        FLAGS.runtime_safe = True
-        FLAGS.safe_map_mode = True
+        FLAGS.no_webgl = True
         FLAGS.disable_radar = True
         FLAGS.disable_mqtt = True
         FLAGS.disable_annotations = True
@@ -104,24 +97,3 @@ def finalize_flags() -> None:
     if FLAGS.disable_mqtt:
         FLAGS.disable_annotations = True
         FLAGS.disable_data_inputs = True
-
-# function to build QTWEBENGINE_CHROMIUM_FLAGS for this platform and the current flags
-def chromium_flags(platform: str = sys.platform) -> str:
-    if platform == "win32":
-        if FLAGS.runtime_safe:
-            flags = ["--no-sandbox", "--disable-gpu", "--disable-gpu-compositing"]
-        else:
-            flags = ["--no-sandbox", "--in-process-gpu", "--ignore-gpu-blocklist"]
-    else:
-        flags = ["--no-sandbox", "--in-process-gpu"]
-
-    # one renderer process is enough for STORM's single page and saves memory
-    if FLAGS.lite_mode:
-        flags.append("--renderer-process-limit=1")
-
-    # user-supplied flags go last so they can be measured one at a time on target hardware
-    for flag in FLAGS.webengine_flags.split():
-        if flag not in flags:
-            flags.append(flag)
-
-    return " ".join(flags)

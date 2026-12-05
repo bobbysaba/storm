@@ -18,6 +18,11 @@ archive_drawer(), a provider's own ARCHIVE button and drawer
 Keys, CAs, shared items, deployment locations and contour layers are
 settings ([[auth]], [mqtt] shared_items_url, [map] deployment_locations,
 kind = "contours" [[sources]]), not hooks.
+The instruments and drawers a hook returns are plain objects with no Qt:
+each fires core.events.Event attributes named in its EVENTS tuple, from
+whatever thread it works in, and ui/feeds/instruments.py wraps it for the
+window (an object that is already a QObject is used as it is, and a hook's
+``parent`` argument is no longer passed).
 https://bobbysaba.com/docs/storm/extend/providers/ has the details and an example. A provider that fails to
 load or returns bad sources is logged and left out; the app still starts.
 """

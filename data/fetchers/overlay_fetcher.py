@@ -12,7 +12,8 @@ from datetime import datetime, timezone
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
-from PyQt6.QtCore import QObject, QTimer, pyqtSignal
+from core.events import Event
+from core.timers import RepeatingTimer
 
 import settings
 from data.sources import Source
@@ -64,14 +65,14 @@ def fetch_overlay(source: Source) -> dict:
     return feature_collection(data)
 
 
-class OverlayFetcher(QObject):
+class OverlayFeed:
     """Fetches the overlay sources that are on, each every refresh_min."""
 
-    overlay_ready = pyqtSignal(str, object)   # source id, FeatureCollection
-    error = pyqtSignal(str, str)              # source id, message
+    EVENTS = ("overlay_ready", "error",)
 
-    def __init__(self, parent=None, sources: tuple[Source, ...] | None = None):
-        super().__init__(parent)
+    def __init__(self, sources: tuple[Source, ...] | None = None):
+        self.overlay_ready = Event()
+        self.error = Event()
         if sources is None:
             sources = settings.SETTINGS.sources_of("overlay")
         self.sources: dict[str, Source] = {s.id: s for s in sources}
@@ -79,9 +80,7 @@ class OverlayFetcher(QObject):
         self._last: dict[str, datetime] = {}
         self._busy: set[str] = set()
         self._lock = threading.Lock()
-        self._timer = QTimer(self)
-        self._timer.setInterval(60_000)
-        self._timer.timeout.connect(self._fetch_due)
+        self._timer = RepeatingTimer(self._fetch_due, 60_000)
 
     def set_enabled(self, key: str, on: bool) -> None:
         if key not in self.sources:

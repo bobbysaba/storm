@@ -4,10 +4,9 @@ import threading
 from datetime import datetime, timezone, timedelta
 from typing import Optional
 
-from PyQt6.QtCore import QObject, pyqtSignal
+from core.events import Event
 
 from core.sounding import Sounding, SoundingSet
-from core.qt_signals import emit_alive
 from data.fetchers.obs_sounding_fetcher import (
     _fetch_profiles_for_timestamp,
     _format_label,
@@ -17,7 +16,7 @@ from data.fetchers.obs_sounding_fetcher import (
 log = logging.getLogger(__name__)
 
 
-class ArchiveSoundingFetcher(QObject):
+class ArchiveSoundingFeed:
     """
     On-demand sounding fetcher for archive mode: observed radiosondes (IEM
     RAOB) at the archive clock rather than "now". There is no archive model
@@ -31,11 +30,11 @@ class ArchiveSoundingFetcher(QObject):
     fetch_error(str)
     """
 
-    sounding_ready = pyqtSignal(object)   # SoundingSet
-    fetch_error    = pyqtSignal(str)
+    EVENTS = ("sounding_ready", "fetch_error",)
 
-    def __init__(self, parent=None):
-        super().__init__(parent)
+    def __init__(self):
+        self.sounding_ready = Event()
+        self.fetch_error = Event()
         self._current_archive_time: Optional[datetime] = None
 
 
@@ -65,12 +64,12 @@ class ArchiveSoundingFetcher(QObject):
                     raw_profiles.extend(_fetch_profiles_for_timestamp(station_id, ts))
                 except Exception as exc:
                     log.warning(
-                        "ArchiveSoundingFetcher: failed RAOB fetch for %s at %s: %s",
+                        "ArchiveSoundingFeed: failed RAOB fetch for %s at %s: %s",
                         station_id, ts, exc,
                     )
 
             if not raw_profiles:
-                emit_alive(self, "fetch_error", f"No observed sounding data returned for {station_id}")
+                self.fetch_error.emit(f"No observed sounding data returned for {station_id}")
                 return
 
             soundings = []
@@ -80,7 +79,7 @@ class ArchiveSoundingFetcher(QObject):
                     valid_time = datetime.fromisoformat(valid_str.replace("Z", "+00:00"))
                 except (ValueError, AttributeError):
                     log.warning(
-                        "ArchiveSoundingFetcher: unparseable valid time %r for %s",
+                        "ArchiveSoundingFeed: unparseable valid time %r for %s",
                         valid_str, station_id,
                     )
                     continue
@@ -93,7 +92,7 @@ class ArchiveSoundingFetcher(QObject):
                     soundings.append(sounding)
 
             if not soundings:
-                emit_alive(self, "fetch_error", f"No valid sounding time slots found for {station_id}")
+                self.fetch_error.emit(f"No valid sounding time slots found for {station_id}")
                 return
 
             deduped: dict[datetime, Sounding] = {}
@@ -114,10 +113,10 @@ class ArchiveSoundingFetcher(QObject):
                 station_name=station_id,
                 source="obs",
             )
-            emit_alive(self, "sounding_ready", sset)
+            self.sounding_ready.emit(sset)
         except Exception as exc:
-            log.error("ArchiveSoundingFetcher: obs sounding failed: %s", exc)
-            emit_alive(self, "fetch_error", f"Observed sounding error: {exc}")
+            log.error("ArchiveSoundingFeed: obs sounding failed: %s", exc)
+            self.fetch_error.emit(f"Observed sounding error: {exc}")
 
 
 def _archive_timestamps_to_query(t: datetime) -> list[str]:

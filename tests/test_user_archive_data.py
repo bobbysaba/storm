@@ -15,7 +15,7 @@ import pytest
 import settings
 from archive import catalog as cat
 from archive import vehicle_obs as vo
-from archive.fetchers.vehicle_obs_archive_fetcher import ArchiveVehicleObsFetcher
+from archive.fetchers.vehicle_obs_archive_fetcher import ArchiveVehicleObsFeed as ArchiveVehicleObsFetcher
 from headless.storm_headless.obs_columns import (FieldMap, ObsColumnsError, parse_obs_columns,
                                                  parse_obs_layouts, row_time)
 
