@@ -9,6 +9,7 @@ from functools import lru_cache
 from io import BytesIO
 from uuid import uuid4
 
+from ui import palette as P
 from ui.sounding.params import _key_params
 
 log = logging.getLogger(__name__)
@@ -22,13 +23,27 @@ def _plot(primary, comparisons):
     from matplotlib.figure import Figure
 
     from ui.sounding.plots import SoundingPlotsMixin
-    from ui.sounding.theme import _FIG_BG
+    from ui.sounding.theme import _DEWP_CLR, _HODO_LAYERS, _TEMP_CLR
 
     renderer = SoundingPlotsMixin()
-    renderer._fig = Figure(figsize=(8, 6.5), dpi=150, facecolor=_FIG_BG)
+    renderer._plot_background = P.BG_HOVER_3
+    renderer._plot_border = P.BORDER_SOFT
+    renderer._plot_label = P.TEXT_SECONDARY
+    renderer._figure_background = P.BG_PANEL
+    renderer._fig = Figure(figsize=(10, 6), dpi=150, facecolor=P.BG_PANEL)
     renderer._eil_base_p = renderer._eil_top_p = renderer._observed_motion = None
     renderer._draw_skewt(primary.sounding, [(slot.sounding, slot.source) for slot in comparisons],
-                         rect=(0.09, 0.085, 0.80, 0.87), barb_x=1.08)
+                         rect=(0.07, 0.10, 0.53, 0.80), barb_x=1.10,
+                         hodograph_rect=(0.68, 0.37, 0.30, 0.50))
+    fig = renderer._fig
+    fig.text(0.07, 0.94, "Skew-T / log-p", color=P.TEXT_BRIGHT, fontsize=10, weight="bold")
+    fig.text(0.52, 0.94, "Temperature", color=_TEMP_CLR, fontsize=8, ha="right")
+    fig.text(0.60, 0.94, "Dewpoint", color=_DEWP_CLR, fontsize=8, ha="right")
+    fig.text(0.68, 0.94, "Hodograph", color=P.TEXT_BRIGHT, fontsize=10, weight="bold")
+    fig.text(0.98, 0.94, "kt", color=P.TEXT_SECONDARY, fontsize=8, ha="right")
+    for i, (label, (color, _, _)) in enumerate(zip(("0–3", "3–6", "6–9", "9+"), _HODO_LAYERS)):
+        fig.text(0.68 + 0.08 * i, 0.31, label, color=color, fontsize=8)
+    fig.text(0.68, 0.27, "Height above ground (km)", color=P.TEXT_SECONDARY, fontsize=8)
     image = BytesIO()
     FigureCanvasAgg(renderer._fig).print_png(image)
     bbox = renderer._skewt_ax.get_position()

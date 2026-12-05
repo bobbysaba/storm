@@ -143,7 +143,7 @@
       });
       slots.append(slider, labels);
     }
-    var controls = make("div", "st-row");
+    var controls = make("div", "st-row st-profile-controls");
     controls.setAttribute("aria-label", "Comparison soundings");
     var sourceChip = make("span", "st-sounding-primary", label(primary.source));
     controls.appendChild(sourceChip);
@@ -179,7 +179,7 @@
     feedback.setAttribute("role", "status");
     var plot = make("img", "st-sounding-plot");
     plot.alt = "Skew-T/log-p and hodograph for " + primary.title;
-    var pending = make("p", "", "Rendering sounding…");
+    var pending = make("p", "st-profile-status", "Rendering sounding…");
     pending.setAttribute("role", "status");
     plot.addEventListener("load", function () { pending.hidden = true; });
     plot.addEventListener("error", function () {
@@ -213,7 +213,7 @@
     actions.append(save, copy, close);
     var heading = make("div");
     heading.append(title, meta);
-    var header = make("header", "st-sounding-header");
+    var header = make("header", "st-profile-header");
     header.append(heading, actions);
     dialog.replaceChildren(header, slots, controls, feedback, pending, frame, readout, parameterTable(slot));
     if (focusKey) {
@@ -238,7 +238,7 @@
     compares = new Map();
     waiting = new Set();
     if (!dialog) {
-      var box = dialog = make("dialog", "st-dialog wide st-sounding");
+      var box = dialog = make("dialog", "st-dialog st-profile st-sounding");
       box.setAttribute("aria-labelledby", "st-sounding-title");
       box.addEventListener("close", function () {
         if (cursorRequest) cursorRequest.abort();

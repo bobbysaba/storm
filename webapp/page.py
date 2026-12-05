@@ -71,6 +71,7 @@ def shell_head(base: str, token: str, shell_config: dict,
             f'  <script src="{base}/web/timeseries.js"></script>\n'
             f'  <script src="{base}{PREFIX}hazard_panel.js"></script>\n'
             f'  <script src="{base}{PREFIX}soundings.js"></script>\n'
+            f'  <script src="{base}{PREFIX}vad.js"></script>\n'
             f'  <script src="{base}{PREFIX}capture.js"></script>'
             f"{extra}")
 

@@ -24,19 +24,24 @@ class SoundingPlotsMixin:
     """Drawing for SoundingDialog; uses its figure, its EIL bounds and the
     observed storm motion."""
 
+    _plot_background = _AX_BG
+    _plot_border = _BORDER
+    _plot_label = _MUTED
+    _figure_background = _FIG_BG
+
     def _draw_skewt(self, snd: Sounding, secondary_snds: list | None = None,
-                    *, rect=(0.07, 0.04, 0.91, 0.93), barb_x=1.0):
+                    *, rect=(0.07, 0.04, 0.91, 0.93), barb_x=1.0, hodograph_rect=None):
         skewt = SkewT(self._fig, rotation=45, rect=rect)
         ax = skewt.ax
         self._skewt_ax = ax
 
-        ax.set_facecolor(_AX_BG)
+        ax.set_facecolor(self._plot_background)
         for sp in ax.spines.values():
-            sp.set_edgecolor(_BORDER)
-        ax.tick_params(colors=_MUTED, labelsize=8)
-        ax.set_xlabel("Temperature (°C)", color=_MUTED, fontsize=8)
-        ax.set_ylabel("Pressure (hPa)",   color=_MUTED, fontsize=8)
-        ax.grid(True, color=_BORDER, alpha=0.45, linewidth=0.5)
+            sp.set_edgecolor(self._plot_border)
+        ax.tick_params(colors=self._plot_label, labelsize=8)
+        ax.set_xlabel("Temperature (°C)", color=self._plot_label, fontsize=8)
+        ax.set_ylabel("Pressure (hPa)",   color=self._plot_label, fontsize=8)
+        ax.grid(True, color=self._plot_border, alpha=0.45, linewidth=0.5)
 
         pres = snd.pressure    * units.hPa
         temp = snd.temperature * units.degC
@@ -214,23 +219,26 @@ class SoundingPlotsMixin:
                 except Exception as e:
                     log.debug("secondary skewt overlay failed for %s: %s", src_key, e)
 
-        ax_hodo = ax.inset_axes([0.675, 0.625, 0.30, 0.36])
+        if hodograph_rect is None:
+            ax_hodo = ax.inset_axes([0.675, 0.625, 0.30, 0.36])
+        else:
+            ax_hodo = self._fig.add_axes(hodograph_rect)
         self._draw_hodograph_inset(snd, ax_hodo, secondary_snds)
 
 
     def _draw_hodograph_inset(self, snd: Sounding, ax, secondary_snds: list | None = None):
-        ax.set_facecolor(_AX_BG + "dd")
+        ax.set_facecolor(self._plot_background + "dd")
         for sp in ax.spines.values():
-            sp.set_edgecolor(_BORDER)
+            sp.set_edgecolor(self._plot_border)
         ax.tick_params(left=False, bottom=False,
                        labelleft=False, labelbottom=False)
 
         h = Hodograph(ax, component_range=60)
-        h.add_grid(increment=20, color=_BORDER, alpha=0.7, linewidth=0.6)
+        h.add_grid(increment=20, color=self._plot_border, alpha=0.7, linewidth=0.6)
 
         for spd in (20, 40, 60):
             ax.text(spd * -0.72, spd * -0.72, f"{spd}", fontsize=5,
-                    color=_MUTED, ha="center", va="center", alpha=0.7)
+                    color=self._plot_label, ha="center", va="center", alpha=0.7)
 
         # use only levels that have actual wind observations — skipping T/Td-only
         if len(snd.pressure) > 200:
@@ -245,7 +253,7 @@ class SoundingPlotsMixin:
         hgt_thin   = snd.height[thin]
         if not hgt_thin.size:
             # no wind at all (a retrieval): an empty hodograph
-            ax.text(0, 0, "no wind", fontsize=7, color=_MUTED, ha="center", va="center")
+            ax.text(0, 0, "no wind", fontsize=7, color=self._plot_label, ha="center", va="center")
             return
         hgt_agl_km = (hgt_thin - hgt_thin[0]) / 1000.0
 
@@ -317,9 +325,9 @@ class SoundingPlotsMixin:
             lm_dir = float((np.degrees(np.arctan2(lm[0].to("m/s").m, lm[1].to("m/s").m)) + 180) % 360)
 
             ax.plot(rm_u_kt, rm_v_kt, "o", color=_RM_CLR, markersize=5,
-                    markeredgecolor=_FIG_BG, markeredgewidth=0.8, zorder=7)
+                    markeredgecolor=self._figure_background, markeredgewidth=0.8, zorder=7)
             ax.plot(lm_u_kt, lm_v_kt, "o", color=_LM_CLR, markersize=5,
-                    markeredgecolor=_FIG_BG, markeredgewidth=0.8, zorder=7)
+                    markeredgecolor=self._figure_background, markeredgewidth=0.8, zorder=7)
 
             # dir/spd text in top-left corner of hodograph
             ax.text(0.03, 0.97, f"RM  {rm_dir:.0f}°/{rm_spd:.0f}kt",
@@ -337,7 +345,7 @@ class SoundingPlotsMixin:
             obs_u_kt, obs_v_kt = obs_u * 1.94384, obs_v * 1.94384
             obs_dir = float((np.degrees(np.arctan2(obs_u, obs_v)) + 180) % 360)
             ax.plot(obs_u_kt, obs_v_kt, "D", color=_OBS_MOTION_CLR, markersize=5,
-                    markeredgecolor=_FIG_BG, markeredgewidth=0.8, zorder=7)
+                    markeredgecolor=self._figure_background, markeredgewidth=0.8, zorder=7)
             ax.text(0.03, 0.83, f"OBS {obs_dir:.0f}°/{np.hypot(obs_u_kt, obs_v_kt):.0f}kt",
                     transform=ax.transAxes, color=_OBS_MOTION_CLR,
                     fontsize=5.5, fontweight="bold", va="top", ha="left", zorder=8)

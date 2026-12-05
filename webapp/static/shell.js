@@ -573,7 +573,28 @@
       );
       pill.append(scale, loop, renderRow, caseRow, actions, session);
     } else {
-      pill.append(scale, loop, renderRow, actions, session);
+      pill.append(scale, loop, renderRow);
+      if (cfg.mode === "monitor" && web.live) {
+        var recordingRow = el("div", "st-set-row st-wrap");
+        var recordBtn = button("", "st-chip", function () {
+          recordBtn.disabled = true;
+          command("recording").then(updateRecording).catch(function (e) {
+            Shell.dialog.error("Record Broker Traffic", e.message);
+          }).finally(function () { recordBtn.disabled = false; });
+        });
+        function updateRecording(state) {
+          recordBtn.textContent = state.enabled ? "Stop Recording Broker Traffic" : "Record Broker Traffic";
+          recordBtn.classList.toggle("on", !!state.enabled);
+        }
+        updateRecording({ enabled: web.live.recording });
+        recordBtn.title = "Save team MQTT data for replay in ARCHIVE";
+        Shell.on("event", function (msg) {
+          if (msg.recording_state) updateRecording(msg.recording_state);
+        });
+        recordingRow.appendChild(recordBtn);
+        pill.appendChild(recordingRow);
+      }
+      pill.append(actions, session);
     }
 
     gear.addEventListener("click", function (e) { e.stopPropagation(); setSettings(pill.hidden); });

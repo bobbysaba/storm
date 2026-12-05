@@ -161,7 +161,7 @@
       });
       showLbl.append(showChk, document.createTextNode("show data"));
 
-      var vadBtn = btn("VAD", "st-btn", function () { openVadModal(); });
+      var vadBtn = btn("VAD", "st-btn", Shell.openVad);
       vadBtn.style.width = "48px";
       vadBtn.style.height = "22px";
       vadBtn.title = "View VAD wind profile hodograph";
@@ -1259,20 +1259,6 @@
     }
   });
 
-  // --- MONITOR recording badge in status bar (when mode === "monitor") ---------------------------
-  if (Shell.config.mode === "monitor") {
-    var recBtn = btn(live.recording ? "● REC" : "REC", "st-badge" + (live.recording ? " warn" : " off"), function () {
-      cmd("recording", {});
-    });
-    recBtn.title = "Record broker traffic for ARCHIVE replay";
-    ui.recBtn = recBtn;
-  }
-  function attachMonitorBadge() {
-    if (!ui.recBtn || ui.recBtn.parentNode) return;
-    var stPill = document.getElementById("st-status");
-    if (stPill) stPill.insertBefore(ui.recBtn, document.getElementById("st-layers"));
-  }
-
   // --- Loop timeline & shortcuts -----------------------------------------------------------------
   Shell.setLoopAvailable(true);
   Shell.timeline.on("play", function () { cmd("timeline", { action: "play" }); });
@@ -1380,100 +1366,8 @@
   };
   Shell.contextActions.track_marker_remove = function () { cmd("track", { action: "marker_remove" }); };
 
-  // --- Live VAD Wind Profile modal ---------------------------------------------------------------
-  function openVadModal() {
-    cmd("vad", { action: "fetch" });
-    if (ui.vadDlg) return;
-    var dlg = ui.vadDlg = el("dialog", "st-dialog wide");
-    dlg.appendChild(el("h2", "", "NEXRAD VAD Wind Profile"));
-    var bar = el("div", "st-row");
-    var viewMode = "hodograph";
-    var viewH = btn("HODOGRAPH", "st-toggle active", function () { viewMode = "hodograph"; syncView(); draw(); });
-    var viewT = btn("TIME-HEIGHT", "st-toggle", function () { viewMode = "time_height"; syncView(); draw(); });
-    function syncView() { viewH.classList.toggle("active", viewMode === "hodograph"); viewT.classList.toggle("active", viewMode === "time_height"); }
-    var idxSl = el("input", "st-slider"); idxSl.type = "range"; idxSl.min = 0; idxSl.max = 0; idxSl.value = 0;
-    var timeLbl = el("span", "st-chip-row", "--:--Z");
-    bar.append(viewH, viewT, idxSl, timeLbl);
-    var wrap = el("div", "st-canvas-wrap");
-    var cv = el("canvas"); cv.width = 760; cv.height = 360; wrap.appendChild(cv);
-    var tbl = el("table", "st-vad-table");
-    var foot = el("div", "st-actions"); foot.appendChild(btn("Close", "primary", function () { dlg.close(); }));
-    dlg.append(bar, wrap, tbl, foot);
-    var curData = null;
-    function draw() {
-      var d = curData, ctx = cv.getContext("2d"), W = cv.width, H = cv.height;
-      ctx.fillStyle = "#0f0f1a"; ctx.fillRect(0, 0, W, H);
-      if (!d || d.empty || !d.profiles || !d.profiles.length) {
-        ctx.fillStyle = "#9a9ab8"; ctx.font = "12px sans-serif";
-        ctx.fillText(d && d.empty ? "No VAD profiles available" : "Fetching VAD wind profiles…", 20, 40);
-        tbl.textContent = "";
-        return;
-      }
-      var i = Math.max(0, Math.min(d.profiles.length - 1, parseInt(idxSl.value, 10) || 0));
-      var p = d.profiles[i];
-      timeLbl.textContent = p.label || "";
-      if (viewMode === "hodograph") {
-        var bnd = d.boundKt || 60, cx = W / 2, cy = H / 2, R = Math.min(W, H) * 0.42;
-        ctx.strokeStyle = "#2a2a40"; ctx.lineWidth = 1;
-        for (var r = 20; r <= bnd; r += 20) {
-          ctx.beginPath(); ctx.arc(cx, cy, (r / bnd) * R, 0, Math.PI * 2); ctx.stroke();
-          ctx.fillStyle = "#666688"; ctx.font = "10px sans-serif"; ctx.fillText(r + "kt", cx + (r / bnd) * R + 3, cy - 2);
-        }
-        ctx.beginPath(); ctx.moveTo(cx - R, cy); ctx.lineTo(cx + R, cy); ctx.moveTo(cx, cy - R); ctx.lineTo(cx, cy + R); ctx.stroke();
-        var bands = [["#ff6b6b", 0, 3000], ["#ffd700", 3000, 6000], ["#4fc3f7", 6000, 9000], ["#888899", 9000, 99999]];
-        for (var k = 1; k < p.heightsM.length; k++) {
-          var hm = p.heightsM[k];
-          var band = bands.find(function (b) { return hm >= b[1] && hm < b[2]; }) || bands[3];
-          ctx.strokeStyle = band[0]; ctx.lineWidth = 2.4;
-          ctx.beginPath();
-          ctx.moveTo(cx + (p.uKt[k - 1] / bnd) * R, cy - (p.vKt[k - 1] / bnd) * R);
-          ctx.lineTo(cx + (p.uKt[k] / bnd) * R, cy - (p.vKt[k] / bnd) * R);
-          ctx.stroke();
-        }
-      } else if (d.timeHeight) {
-        var th = d.timeHeight, edges = th.edges, cols = th.columns, hts = th.heightsM;
-        var t0 = edges[0], tSpan = Math.max(1, edges[edges.length - 1] - t0);
-        var h0 = hts[0] || 0, hSpan = Math.max(1, hts[hts.length - 1] - h0);
-        var padL = 44, padT = 14, padB = 22, pw = W - padL - 12, ph = H - padT - padB;
-        var rowH = ph / Math.max(1, hts.length);
-        for (var ci = 0; ci < cols.length; ci++) {
-          var gcol = cols[ci]; if (gcol < 0) continue;
-          var x0 = padL + ((edges[ci] - t0) / tSpan) * pw, x1 = padL + ((edges[ci + 1] - t0) / tSpan) * pw;
-          for (var hi = 0; hi < hts.length; hi++) {
-            var spd = th.spdKt[hi][gcol]; if (spd == null) continue;
-            var y = padT + ph * (1 - (hts[hi] - h0) / hSpan);
-            var t = Math.max(0, Math.min(1, spd / 70));
-            ctx.fillStyle = "rgb(" + Math.round(40 + 210 * t) + "," + Math.round(60 + 150 * (1 - Math.abs(t - 0.5) * 2)) + "," + Math.round(220 * (1 - t)) + ")";
-            ctx.fillRect(x0, y - rowH, Math.max(2, x1 - x0), rowH + 0.6);
-          }
-        }
-      }
-      var pr = p.params || {};
-      function fv(x) { return x == null ? "—" : Math.round(x); }
-      tbl.innerHTML =
-        "<tr><th>Layer</th><th>Shear (kt)</th><th>SRH (m²/s²)</th><th>GRW (kt)</th><th>SRW (kt)</th></tr>" +
-        "<tr><td>0–1 km</td><td>" + fv(pr.shear_0_1) + "</td><td>" + fv(pr.srh_0_1) + "</td><td>" + fv(pr.grw_0_1) + "</td><td>" + fv(pr.srw_0_1) + "</td></tr>" +
-        "<tr><td>0–3 km</td><td>" + fv(pr.shear_0_3) + "</td><td>" + fv(pr.srh_0_3) + "</td><td>" + fv(pr.grw_0_3) + "</td><td>" + fv(pr.srw_0_3) + "</td></tr>" +
-        "<tr><td>0–6 km</td><td>" + fv(pr.bwd_0_6) + "</td><td>—</td><td>" + fv(pr.grw_0_6) + "</td><td>" + fv(pr.srw_0_6) + "</td></tr>";
-    }
-    ui.updateVad = function (data) {
-      curData = data;
-      if (data.title) dlg.querySelector("h2").textContent = data.title;
-      if (data.profiles) {
-        idxSl.max = Math.max(0, data.profiles.length - 1);
-        idxSl.value = String(data.activeIndex || 0);
-      }
-      draw();
-    };
-    idxSl.addEventListener("input", draw);
-    dlg.addEventListener("close", function () { ui.vadDlg = null; ui.updateVad = null; dlg.remove(); });
-    document.body.appendChild(dlg);
-    dlg.showModal();
-  }
-
   // --- Server event stream -----------------------------------------------------------------------
   Shell.on("ready", function () {
-    attachMonitorBadge();
     syncActiveLayers();
     Shell.drawers.available("prev_locs", live.deployLocs);
   });
@@ -1516,7 +1410,6 @@
       syncActiveLayers();
     }
     if (msg.surface_status && ui.surface) ui.surface.statusLbl.textContent = msg.surface_status;
-    if (msg.vad_data) { if (!ui.vadDlg) openVadModal(); if (ui.updateVad) ui.updateVad(msg.vad_data); }
     if (msg.sounding_error) Shell.soundingError(msg.sounding_error);
     if (msg.sounding_data) Shell.showSounding(msg.sounding_data);
     if (msg.vehicles_list) { state.vehicles = msg.vehicles_list; renderVehicles(); }
@@ -1574,10 +1467,5 @@
       else Shell.nav.clear();
     }
     if (msg.track_state && ui.track) ui.track.update(msg.track_state);
-    if (msg.recording_state && ui.recBtn) {
-      var on = !!msg.recording_state.enabled;
-      ui.recBtn.textContent = on ? "● REC" : "REC";
-      ui.recBtn.className = "st-badge " + (on ? "warn" : "off");
-    }
   });
 })();

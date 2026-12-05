@@ -316,9 +316,6 @@ dialog.st-dialog button.primary { background: $accent; border-color: $accent; co
 .st-trail-labels { display: flex; justify-content: space-between; font: 9px ui-monospace, Menlo, monospace; color: $text_label; }
 .st-canvas-wrap { position: relative; background: $bg_panel; border: 1px solid $border; border-radius: 6px; overflow: hidden; margin-bottom: 8px; }
 .st-canvas-wrap canvas { display: block; width: 100%; height: auto; }
-.st-vad-table { width: 100%; border-collapse: collapse; font-size: 11px; color: $text; margin-top: 6px; }
-.st-vad-table th, .st-vad-table td { padding: 3px 6px; border: 1px solid $border_subtle; text-align: right; }
-.st-vad-table th:first-child, .st-vad-table td:first-child { text-align: left; color: $text_muted; }
 dialog.st-dialog.wide { max-width: 820px; width: calc(100% - 24px); }
 
 /* Video Studio panel */
@@ -361,43 +358,70 @@ dialog.st-dialog.wide { max-width: 820px; width: calc(100% - 24px); }
 #st-hazard-text .st-row { flex-wrap: wrap; }
 #st-hazard-text pre { flex: 1; min-height: 0; margin: 0; overflow: auto; white-space: pre-wrap;
   overflow-wrap: anywhere; font: inherit; font-family: "Courier New", monospace; line-height: 1.45; }
-#st-hazard-text [aria-pressed="true"], .st-sounding [aria-pressed="true"] {
+#st-hazard-text [aria-pressed="true"], dialog.st-profile [aria-pressed="true"] {
   color: $text_bright; border-color: $accent; background: $bg_hover; }
-dialog.st-sounding { max-height: calc(100dvh - 24px); overflow: auto; }
-.st-sounding .st-row { flex-wrap: wrap; }
-.st-sounding .st-row:empty, .st-sounding-params:empty, .st-sounding-feedback:empty { display: none; }
-.st-sounding-plot { display: block; width: auto; height: auto; max-width: 100%; max-height: min(66vh, 650px);
-  margin: 0 auto; }
-
-dialog.st-dialog.st-sounding { position: fixed; inset: var(--st-overlay-top, 48px) 8px auto auto;
-  z-index: 7; margin: 0; width: min(740px, calc(100% - 16px));
-  max-height: var(--st-overlay-height, 85dvh); padding: 10px 12px; }
+dialog.st-dialog.st-profile {
+  position: fixed; inset: 0; margin: auto; z-index: 7; width: min(940px, calc(100% - 24px));
+  max-width: none; max-height: calc(100dvh - 24px); overflow: auto; overscroll-behavior: contain;
+  padding: 0 16px 12px; border-color: $border_strong; border-radius: 14px;
+  box-shadow: 0 16px 64px $bg_deep@0.65; color-scheme: dark;
+}
+dialog.st-profile::backdrop { background: $bg_deep@0.32; }
+.st-profile-header {
+  position: sticky; top: 0; z-index: 2; display: flex; justify-content: space-between;
+  align-items: center; gap: 8px; flex-wrap: wrap; padding: 12px 0; background: $bg_panel;
+  border-bottom: 1px solid $border_2;
+}
+dialog.st-profile .st-profile-header h2 { margin: 0; font-size: 16px; letter-spacing: 0; }
+.st-profile-header .st-actions { margin: 0; gap: 6px; }
+.st-profile-controls { gap: 6px; padding: 8px 0; }
+.st-profile-controls select { max-width: 100%; }
+dialog.st-profile .st-profile-status { margin: 12px 0; text-align: center; }
+dialog.st-dialog.st-vad { width: min(810px, calc(100% - 24px)); }
+.st-vad-chart { --vad-grid: $border_soft; background: $bg_hover_3; color: $text_secondary;
+  border: 1px solid $border_2; border-radius: 8px; overflow: hidden; }
+.st-vad-chart canvas { display: block; width: 100%; height: auto; }
+.st-vad-legend, .st-vad-scrub { display: flex; align-items: center; gap: 10px;
+  padding: 8px 0; color: $text_secondary; font-size: 11px; font-variant-numeric: tabular-nums; }
+.st-vad-legend { justify-content: center; flex-wrap: wrap; }
+.st-vad-ramp { width: 110px; height: 6px; border-radius: 3px; }
+.st-vad-scrub input { flex: 1; min-width: 0; }
+.st-vad-scrub output { min-width: 4.5em; text-align: right; }
+.st-vad-legend[hidden], .st-vad-scrub[hidden], .st-vad .st-slider-wrap[hidden] { display: none; }
+.st-vad-table { width: 100%; border-collapse: collapse; font-size: 11px; text-align: right;
+  font-variant-numeric: tabular-nums; }
+.st-vad-table caption { text-align: left; font-weight: 600; padding: 4px 0; }
+.st-vad-table th, .st-vad-table td { padding: 5px 6px; border-bottom: 1px solid $border_subtle; }
+.st-vad-table th { color: $text_label; }
+.st-vad-table th:first-child { text-align: left; }
+.st-sounding-feedback:empty { display: none; }
+.st-sounding-plot { display: block; width: auto; height: auto; max-width: 100%;
+  max-height: clamp(260px, 62dvh, 620px); margin: 0 auto; }
 .st-sounding-frame { position: relative; width: fit-content; max-width: 100%; margin: auto; }
-.st-sounding-frame img { max-height: min(49vh, 480px); cursor: crosshair; }
+.st-sounding-frame img { cursor: crosshair; }
+.st-sounding-frame img[hidden] { display: none; }
 .st-pressure-line { position: absolute; border-top: 1px solid $accent; pointer-events: none; }
 dialog.st-sounding .st-sounding-readout { min-height: 1.5em; margin: 3px 0 5px; font-family: monospace; }
 dialog.st-sounding .st-sounding-meta { margin: 0; }
-.st-sounding-header { display: flex; justify-content: space-between; align-items: start; gap: 8px; flex-wrap: wrap; }
-.st-sounding-header .st-actions { margin: 0; gap: 4px; }
 .st-sounding-slots:empty { display: none; }
 .st-sounding-slots input { width: 100%; margin: 8px 0 0; }
 .st-sounding-ticks { display: flex; justify-content: space-between; gap: 6px; font-size: 10px; color: $text_muted; }
 .st-sounding-ticks b { color: $text_bright; text-align: center; }
 .st-sounding-primary { padding: 4px 8px; border: 1px solid $accent; border-radius: 6px; color: $accent; }
 .st-sounding-params { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 8px 12px;
-  border-top: 1px solid $border_soft; padding-top: 5px; font-variant-numeric: tabular-nums; }
+  border-top: 1px solid $border_2; padding-top: 10px; font-variant-numeric: tabular-nums; }
 .st-sounding-params table { width: 100%; border-collapse: collapse; font-size: 11px; text-align: center; }
 .st-sounding-params caption { text-align: left; color: $text_bright; font-weight: 600; margin-bottom: 3px; }
 .st-sounding-params th { color: $text_muted; font-weight: 600; }
-.st-sounding-params th, .st-sounding-params td { padding: 2px; }
+.st-sounding-params th, .st-sounding-params td { padding: 5px 3px; border-bottom: 1px solid $border_subtle; }
 .st-sounding-params tbody th { text-align: left; white-space: nowrap; }
 .st-sounding-params td { color: $text_bright; font-weight: 600; }
 .st-sounding-composites { grid-column: 1 / -1; display: flex; gap: 10px; justify-content: center;
   border-top: 1px solid $border_soft; padding-top: 4px; }
 @media (max-width: 560px) { .st-sounding-params { grid-template-columns: 1fr; } }
 .st-sounding .st-actions a { display: inline-flex; align-items: center; text-decoration: none; color: inherit; }
-@media (max-width: 760px) {
-  dialog.st-dialog.st-sounding { width: min(740px, calc(100% - 16px)); }
+@media (max-width: 560px) {
+  dialog.st-dialog.st-profile { width: calc(100% - 12px); max-height: calc(100dvh - 12px); padding-inline: 10px; }
 }
 
 #st-screenshot { position: absolute; top: 8px; left: 8px; z-index: 5;
