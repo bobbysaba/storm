@@ -62,7 +62,7 @@ from session.archive_clock import ArchiveClockSession
 from session.archive_radar import ArchiveRadarSession, Playback, SHARP_WAIT_MS
 from session.base_layers import BaseLayersSession
 from session.case import CaseSession, ExportJob, iso as case_iso
-from session.hazards import HazardSession
+from session.hazards import SPC_DAY_PRODUCTS
 from session.lidar import LidarSession
 from session.map_tools import MapToolsSession
 from session.provider_drawer import ProviderDrawerSession
@@ -77,7 +77,9 @@ from ui.app.lidar_renderer import render_sweep
 from ui.app.radar_superres_cache import RadarSuperresCache
 from ui.layers.surface_plot_layer import _surface_obs_fingerprint
 from ui.map import radar_overlay as ro
-from ui.sounding.params import _key_params
+from webapp.soundings import SoundingPlots
+from webapp.vehicle_history import series_payload
+from web.hazard_text import HazardText
 from web.hub import Hub
 from web.plots import RenderedPlots, drop_vehicle_plot, publish_vehicle_plot
 from webapp import files as file_browser
@@ -134,20 +136,6 @@ def _timezone_labels(settings) -> list[dict]:
         local = datetime.now().astimezone().tzname() or "LOCAL"
         out.append({"id": "LOCAL", "label": local})
     return out
-
-
-class _HazardFilterStore:
-    _KEY = "hazards/nws_phenoms"
-
-    def __init__(self, store):
-        self._store = store
-
-    def get(self):
-        v = self._store.get(self._KEY)
-        return v if isinstance(v, list) else None
-
-    def set(self, codes: list[str]) -> None:
-        self._store.set(self._KEY, list(codes))
 
 
 class ArchiveMenuInputs:
@@ -282,7 +270,7 @@ class ArchiveRuntime:
         self._sat_frames: OrderedDict[str, bytes] = OrderedDict()
 
         # Hazards + damage paths
-        self.hazards_session = HazardSession(store=_HazardFilterStore(store), archive=True)
+        self.hazard_text = HazardText()
         self.hazard_feed = ArchiveHazardFeed(session_date=self.archive_time)
         self._hazard_spc_day = 1
         self._hazard_spc_mode = "outlook"
@@ -314,6 +302,7 @@ class ArchiveRuntime:
                 getattr(prov_sound, "label", "") or code_providers.label(prov_found[0])
             )
         self.archive_sounding = prov_sound if prov_sound is not None else ArchiveSoundingFeed()
+        self.sounding_plots = SoundingPlots()
         self.sounding = SoundingSession(
             archive=True,
             provider_label=lambda: self.provider_sounding_label or "Provider",
@@ -590,11 +579,6 @@ class ArchiveRuntime:
             (self.hazard_feed.spc_mds_received, self._on_hazard_mds),
         ):
             sig.connect(fn)
-        self.hazards_session.text_loading.connect(
-            lambda titles: self.hub.status("status_message", f"Fetching {' · '.join(titles)}…")
-        )
-        self.hazards_session.text_ready.connect(self._on_hazard_text_ready)
-        self.hazards_session.error.connect(lambda m: self._layer_status("hazards", "error", m))
         self.damage_paths_feed.paths_ready.connect(self._on_damage_paths_ready)
         self.damage_paths_feed.error.connect(self._on_damage_paths_error)
 
@@ -807,6 +791,8 @@ class ArchiveRuntime:
                     geojson = path.read_text(encoding="utf-8")
                     style = json.dumps({"color": src.color or "#9B8FFF"})
                     self.hub.publish("stormSetSourceOverlay", [src.id, geojson, style], key=f"overlay:{src.id}")
+                    self.hub.status("source_toggle", {"id": src.id, "enabled": True},
+                                    key=f"source_toggle:{src.id}")
                 except OSError:
                     pass
 
@@ -1296,7 +1282,8 @@ class ArchiveRuntime:
 
     def _on_hazard_spc(self, *geojson) -> None:
         self._layer_status("hazards", "ok", "SPC")
-        self.hub.publish("stormSetSpcGeoJSON", list(geojson), key="haz:spc")
+        tagged = self.hazard_text.tag("spc", list(geojson), self._hazard_spc_day)
+        self.hub.publish("stormSetSpcGeoJSON", tagged, key="haz:spc")
 
     def _on_hazard_nws(self, geojson: str) -> None:
         self._layer_status("hazards", "ok", "NWS")
@@ -1309,20 +1296,16 @@ class ArchiveRuntime:
             }
         except Exception:
             pass
-        self.hub.publish("stormSetNwsWarningsGeoJSON", [geojson], key="haz:nws")
+        self.hub.publish("stormSetNwsWarningsGeoJSON", self.hazard_text.tag("nws", [geojson]), key="haz:nws")
         self._push_hazards_state()
 
     def _on_hazard_watches(self, geojson: str) -> None:
         self._layer_status("hazards", "ok", "Watches")
-        self.hub.publish("stormSetSpcWatchesGeoJSON", [geojson], key="haz:watches")
+        self.hub.publish("stormSetSpcWatchesGeoJSON", self.hazard_text.tag("watches", [geojson]), key="haz:watches")
 
     def _on_hazard_mds(self, geojson: str) -> None:
         self._layer_status("hazards", "ok", "MDs")
-        self.hub.publish("stormSetSpcMdsGeoJSON", [geojson], key="haz:mds")
-
-    def _on_hazard_text_ready(self, title: str, text: str) -> None:
-        self._notice("")
-        self.hub.status("hazard_text", {"title": title, "text": text})
+        self.hub.publish("stormSetSpcMdsGeoJSON", self.hazard_text.tag("mds", [geojson]), key="haz:mds")
 
     def _on_damage_paths_ready(self, fc: dict) -> None:
         if self._damage_state != "loading":
@@ -1526,33 +1509,8 @@ class ArchiveRuntime:
         ])
 
     def _push_sounding(self, sset, compare: bool, available=None) -> None:
-        slots = []
-        for snd in sset.soundings:
-            try:
-                params = _key_params(snd)
-            except Exception:
-                params = {}
-            slots.append({
-                "label": snd.label,
-                "time": snd.valid_time.isoformat() if snd.valid_time else "",
-                "lat": snd.lat, "lon": snd.lon,
-                "p_hpa": snd.pressure.tolist(),
-                "temp_c": snd.temperature.tolist(),
-                "dwpt_c": snd.dewpoint.tolist(),
-                "wdir_deg": snd.wind_direction.tolist(),
-                "wspd_kt": (snd.wind_speed * 1.94384).tolist(),
-                "height_m": snd.height.tolist(),
-                "params": params,
-            })
-        self.hub.status("sounding_data", {
-            "compare": compare,
-            "title": sset.label or sset.station_name or sset.station_id or sset.source.upper(),
-            "source": sset.source,
-            "station": sset.station_id,
-            "lat": sset.lat, "lon": sset.lon,
-            "available": available or {},
-            "soundings": slots,
-        })
+        payload = self.sounding_plots.add(sset, compare=compare)
+        self.hub.status("sounding_data", payload)
 
     # -- Doppler lidar (scans & stares) --------------------------------------
 
@@ -2166,8 +2124,6 @@ class ArchiveRuntime:
 
     def attach_slots(self, app) -> None:
         app.on_slot("on_map_click", self._on_map_click)
-        app.on_slot("on_feature_click", lambda payload: self.hazards_session.click(
-            payload, spc_day=self._hazard_spc_day, archive_time=self.clock.current_time))
         app.on_slot("on_radar_station_click", self._on_radar_station_clicked)
         app.on_slot("on_lidar_location_click", lambda key: self.lidar_session.location_clicked(key) if self.lidar_session else None)
         app.on_slot("on_sounding_click", lambda lat, lon=None: None)
@@ -2353,6 +2309,17 @@ class ArchiveRuntime:
             self.hub.status("lidar_state", self._lidar_state_payload())
 
     def get(self, path: str, query):
+        if path in ("/sounding/plot.png", "/sounding/plot.json"):
+            return self.sounding_plots.get(query, metadata=path.endswith(".json"))
+        if path == "/hazard/text":
+            try:
+                stamp = datetime.fromtimestamp(int(query("t")) / 1000, tz=timezone.utc)
+            except (TypeError, ValueError, OSError, OverflowError):
+                return 400, b"invalid archive time", "text/plain", "no-store"
+            found = self.hazard_text.get(query("k"), stamp.strftime("%Y-%m-%dT%H:%M:%SZ"))
+            if found is None:
+                return 404, b"not found", "text/plain", "no-store"
+            return 200, json.dumps(found).encode("utf-8"), "application/json", "no-store"
         if path in ("/radar/gl/data.png", "/radar/gl/az.png", "/radar/gl/lut.png"):
             token = query("t")
             part = path.rsplit("/", 1)[1][:-4] + "_png"
@@ -2392,6 +2359,9 @@ class ArchiveRuntime:
         if path == "/vehicle/history":
             vid = query("id")
             kept = self.get_vehicle_history(vid) if vid else []
+            if query("format") == "series":
+                payload = series_payload(kept, query, through=self.clock.current_time)
+                return 200, json.dumps(payload).encode(), "application/json", "no-store"
             body = json.dumps([
                 {
                     "t": o.timestamp.isoformat(),
@@ -2445,7 +2415,7 @@ class ArchiveRuntime:
             "providers": [self._provider_drawer_payload(e) for e in self.provider_drawers],
             "trailGroups": trail_groups,
             "trailWindows": [5, 10, 15, 30, 60],
-            "overlays": [{"id": s.id, "label": s.short or s.name} for s in overlays],
+            "overlays": [{"id": s.id, "label": s.short or s.name} for s in overlays if s.where != "toolbar" or not s.archive],
             "nlcd": (self.tiles.dir / "storm_nlcd.mbtiles").is_file() if hasattr(self.tiles, "dir") else False,
             "satBasemap": (self.tiles.dir / "satellite.mbtiles").is_file() if hasattr(self.tiles, "dir") else False,
             "units": {"temp": temp_unit, "distance": dist_unit},
@@ -2602,11 +2572,16 @@ class ArchiveRuntime:
 
     def cmd_hazards(self, action: str, value=None) -> bool:
         if action == "spc_day":
-            self._hazard_spc_day = int(value)
+            day = int(value)
+            if day not in SPC_DAY_PRODUCTS:
+                return False
+            self._hazard_spc_day = day
             self.hazard_feed.set_spc_day(self._hazard_spc_day)
             empty = '{"type":"FeatureCollection","features":[]}'
             self.hub.publish("stormSetSpcGeoJSON", [empty, empty, empty, empty, empty, empty], key="haz:spc")
-            self.cmd_hazards("spc_mode", self._hazard_spc_mode)
+            allowed = SPC_DAY_PRODUCTS[day]
+            self.cmd_hazards("spc_mode", self._hazard_spc_mode if self._hazard_spc_mode in allowed else "")
+            self.hazard_feed.refresh_now()
             return True
         elif action == "spc_mode":
             self._hazard_spc_mode = str(value or "")
@@ -2617,13 +2592,13 @@ class ArchiveRuntime:
                 self.hub.publish("stormSetSpcProductVisible", [k, self._hazard_spc_mode == k], key=f"haz:prod:{k}")
         elif action == "watches":
             self._hazard_watches = bool(value)
-            self.hub.publish("stormSetSpcWatchesVisible", [self._hazard_watches], key="haz:watches")
+            self.hub.publish("stormSetSpcWatchesVisible", [self._hazard_watches], key="haz:vis:watches")
         elif action == "mds":
             self._hazard_mds = bool(value)
-            self.hub.publish("stormSetSpcMdsVisible", [self._hazard_mds], key="haz:mds")
+            self.hub.publish("stormSetSpcMdsVisible", [self._hazard_mds], key="haz:vis:mds")
         elif action == "nws":
             self._hazard_nws = bool(value)
-            self.hub.publish("stormSetNwsWarningsVisible", [self._hazard_nws], key="haz:nws")
+            self.hub.publish("stormSetNwsWarningsVisible", [self._hazard_nws], key="haz:vis:nws")
         elif action == "cwa":
             self._hazard_cwa = bool(value)
             self.hub.publish("stormSetCwaVisible", [self._hazard_cwa], key="haz:cwa")
@@ -2647,12 +2622,6 @@ class ArchiveRuntime:
                 self._layer_active("damage_paths", False)
         elif action == "fetch":
             self.hazard_feed.refresh_now()
-        elif action == "click":
-            self.hazards_session.click(
-                value if isinstance(value, str) else json.dumps(value),
-                spc_day=self._hazard_spc_day,
-                archive_time=self.clock.current_time,
-            )
         self._push_hazards_state()
         return True
 
@@ -2853,6 +2822,7 @@ class ArchiveRuntime:
             self.base_layers.basemap_toggled(bool(value))
         elif action == "overlay":
             self.hub.publish("stormSetSourceOverlayVisible", [id, bool(value)], key=f"overlay_vis:{id}")
+            self.hub.status("source_toggle", {"id": id, "enabled": bool(value)}, key=f"source_toggle:{id}")
         return True
 
     def cmd_lidar(self, action: str, **kw):

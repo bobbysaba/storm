@@ -748,64 +748,7 @@
     return { slow: slow, dataLine: st.dataLine || "", timeLabel: st.timeLabel || "" };
   }
 
-  function compositeFrame(W, H, timeLabel, dataLine, overlays) {
-    var out = document.createElement("canvas");
-    out.width = W; out.height = H;
-    var ctx = out.getContext("2d");
-    ctx.fillStyle = "#0D0D14";
-    ctx.fillRect(0, 0, W, H);
-    var m = window._stormMap;
-    if (m && m.getCanvas) ctx.drawImage(m.getCanvas(), 0, 0, W, H);
-    ["surface-canvas", "front-canvas"].forEach(function (cid) {
-      var sc = document.getElementById(cid);
-      if (sc && sc.width && sc.height) ctx.drawImage(sc, 0, 0, W, H);
-    });
-    if (overlays && overlays.legend) drawLegendCard(ctx, W, H);
-    var lines = [];
-    if (overlays && overlays.time_stamp && timeLabel) lines.push(timeLabel);
-    if (overlays && overlays.status_line && dataLine) lines.push(dataLine);
-    if (lines.length) {
-      var px = Math.max(12, Math.round(H / 48));
-      ctx.font = "600 " + px + "px 'Segoe UI', 'Helvetica Neue', sans-serif";
-      var pad = Math.round(px * 0.6), lineH = Math.round(px * 1.3), margin = Math.round(px * 0.8);
-      var maxW = Math.max.apply(null, lines.map(function (l) { return ctx.measureText(l).width; }));
-      var bw = maxW + 2 * pad, bh = lineH * lines.length + 2 * pad;
-      ctx.fillStyle = "rgba(15, 15, 26, 0.86)";
-      ctx.strokeStyle = "rgba(73, 83, 111, 0.9)";
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      if (ctx.roundRect) ctx.roundRect(margin, margin, bw, bh, pad * 0.8);
-      else ctx.rect(margin, margin, bw, bh);
-      ctx.fill(); ctx.stroke();
-      ctx.textBaseline = "top";
-      lines.forEach(function (l, i) {
-        ctx.fillStyle = i === 0 ? TEXT : "#C1C9D8";
-        ctx.fillText(l, margin + pad, margin + pad + i * lineH);
-      });
-    }
-    return out;
-  }
-
-  function drawLegendCard(ctx, W, H) {
-    var items = Array.prototype.slice.call(document.querySelectorAll("#legend-body .legend-item")).slice(0, 10);
-    if (!items.length) return;
-    var px = Math.max(10, Math.round(H / 72)), pad = Math.round(px * 0.8), rowH = Math.round(px * 1.4);
-    var bw = Math.round(px * 13), bh = items.length * rowH + pad * 2;
-    var x = W - bw - pad * 2, y = H - bh - pad * 2;
-    ctx.fillStyle = "rgba(15, 15, 26, 0.86)";
-    ctx.strokeStyle = "rgba(73, 83, 111, 0.85)";
-    ctx.fillRect(x, y, bw, bh); ctx.strokeRect(x, y, bw, bh);
-    ctx.font = px + "px 'Segoe UI', sans-serif";
-    ctx.fillStyle = TEXT; ctx.textBaseline = "middle";
-    items.forEach(function (it, idx) {
-      var lbl = it.textContent.trim();
-      var ln = it.querySelector("line"), col = ln ? ln.getAttribute("stroke") : "#8A94A6";
-      var ry = y + pad + idx * rowH + rowH / 2;
-      ctx.strokeStyle = col || "#8A94A6"; ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.moveTo(x + pad, ry); ctx.lineTo(x + pad + 20, ry); ctx.stroke();
-      ctx.fillText(lbl, x + pad + 26, ry);
-    });
-  }
+  var compositeFrame = window.StormCapture.compositeFrame;
 
   async function saveSingleFrame() {
     if (!ui.state) return;

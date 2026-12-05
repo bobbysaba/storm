@@ -48,6 +48,23 @@ def test_each_kind_is_tagged_and_fetched_with_the_servers_own_identifier():
     assert found[0]["text"] == "some text"
 
 
+def test_archive_text_keeps_day_and_playback_time_with_the_request():
+    calls = []
+
+    def fetch(kind, identifier, *, archive=False):
+        calls.append((kind, identifier, archive))
+        return identifier
+
+    texts = HazardText(fetch)
+    tagged = texts.tag("spc", [fc({})], spc_day=6)[0]
+    key = keys(tagged)[0]
+    first, second = "2025-05-20T20:00:00Z", "2025-05-21T20:00:00Z"
+    assert texts.get(key, first) == {"title": "DAY 4-8 CONVECTIVE OUTLOOK", "text": f"6|{first}"}
+    texts.get(key, first)
+    assert texts.get(key, second)["text"] == f"6|{second}"
+    assert calls == [("swo", f"6|{first}", True), ("swo", f"6|{second}", True)]
+
+
 def test_a_key_the_server_does_not_hold_is_never_fetched():
     fetch = Fetch()
     texts = HazardText(fetch)

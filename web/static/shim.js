@@ -143,6 +143,7 @@
       var local = bridge[name];
       bridge[name] = function () {
         local.apply(null, arguments);
+        if (name === "on_feature_click") return; // hazard text belongs to this tab
         var args = Array.prototype.slice.call(arguments);
         if (name === "on_map_move") {
           // the pointer moves constantly: the server hears where it settled

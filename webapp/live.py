@@ -55,7 +55,7 @@ from network.storm_cone_sync import StormConeSync
 from network.vehicle_sync import VehicleSync
 from session.base_layers import BaseLayersSession
 from session.contour import ContourSession
-from session.hazards import HazardSession
+from session.hazards import SPC_DAY_PRODUCTS, HazardSession
 from session.loop import LoopSession, Playback
 from session.map_tools import (
     MapToolsSession,
@@ -73,13 +73,15 @@ from session.surface import SurfaceSession
 from session.track import TrackSession
 from session.trails import TrailSession
 from session.vehicles import VehicleSession
+from settings import code_providers
 from ui.layers.surface_plot_layer import _surface_obs_fingerprint
-from ui.sounding.params import _key_params
 from web.hazard_text import HazardText
 from web.hub import Hub
 from web.plots import RenderedPlots, drop_vehicle_plot, publish_vehicle_plot
 from web.relay import AGE_COLORS
+from webapp.soundings import SoundingPlots
 from webapp.store import SettingsStore
+from webapp.vehicle_history import series_payload
 from webapp.tiles import Tiles
 
 log = logging.getLogger(__name__)
@@ -282,12 +284,34 @@ class LiveRuntime:
 
         # Sounding
         src_soundings = settings.sources_of("sounding") if hasattr(settings, "sources_of") else ()
-        provider_snd = SourceSoundingFeed(tuple(src_soundings)) if src_soundings else None
+        provider = code_providers.first_hook(settings, "live_sounding_fetcher") if hasattr(settings, "code_providers") else None
+        provider_snd = provider[1] if provider else None
+        self.sounding_provider_label = code_providers.label(provider[0]) if provider else ""
+        comp_provider = code_providers.first_hook(settings, "live_sounding_fetcher") if provider else None
+        self._sounding_id = None
+        self._sounding_available = {}
+        self._sounding_request = None
+        self._sounding_lock = threading.Lock()
+        self.sounding_plots = SoundingPlots()
+        comp_hrrr, comp_obs = SoundingFeed(), ObsSoundingFeed()
         self.sounding = SoundingSession(
             hrrr=SoundingFeed(),
             obs=ObsSoundingFeed(),
             provider=provider_snd,
+            comp_hrrr=comp_hrrr,
+            comp_obs=comp_obs,
+            comp_provider=comp_provider[1] if comp_provider else None,
+            provider_label=lambda: self.sounding_provider_label or "Provider",
         )
+        comparison_feeds = [comp_hrrr, comp_obs]
+        if comp_provider:
+            comparison_feeds.append(comp_provider[1])
+        if src_soundings:
+            comp_sources = SourceSoundingFeed(tuple(src_soundings))
+            self.sounding.attach_sources(SourceSoundingFeed(tuple(src_soundings)), comp_sources)
+            comparison_feeds.append(comp_sources)
+        for feed in comparison_feeds:
+            feed.fetch_error.connect(self._on_comparison_error)
 
         # Vehicles & Trails & Shared Items
         icon_for = (
@@ -483,6 +507,8 @@ class LiveRuntime:
                     style = json.dumps({"color": src.color or "#9B8FFF"})
                     self.hub.publish("stormSetSourceOverlay", [src.id, geojson, style],
                                      key=f"overlay:{src.id}")
+                    self.hub.status("source_toggle", {"id": src.id, "enabled": True},
+                                    key=f"source_toggle:{src.id}")
                 except OSError:
                     pass
 
@@ -685,7 +711,7 @@ class LiveRuntime:
         h = self.hazards
         # each feature with text gets a text_key the page asks /hazard/text for
         tag = self.hazard_text.tag
-        h.spc.connect(lambda *args: self.hub.publish("stormSetSpcGeoJSON", tag("spc", list(args)), key="hazards:spc"))
+        h.spc.connect(lambda *args: self.hub.publish("stormSetSpcGeoJSON", tag("spc", list(args), h.spc_day), key="hazards:spc"))
         h.nws.connect(lambda gj: self.hub.publish("stormSetNwsWarningsGeoJSON", tag("nws", [gj]), key="hazards:nws"))
         h.watches.connect(lambda gj: self.hub.publish("stormSetSpcWatchesGeoJSON", tag("watches", [gj]), key="hazards:watches"))
         h.mds.connect(lambda gj: self.hub.publish("stormSetSpcMdsGeoJSON", tag("mds", [gj]), key="hazards:mds"))
@@ -693,8 +719,6 @@ class LiveRuntime:
         h.legend.connect(self._on_hazard_legend)
         h.error.connect(lambda msg: self._layer_status("hazards", "error", msg))
         h.data_received.connect(lambda: self._layer_status("hazards", "ok", "Live"))
-        h.text_loading.connect(lambda titles: self.hub.status("hazard_text", {"loading": titles}))
-        h.text_ready.connect(lambda title, text: self.hub.status("hazard_text", {"title": title, "text": text}))
 
     def _on_hazard_legend(self, active, phenoms) -> None:
         self.hub.status("hazards_legend", {
@@ -798,35 +822,26 @@ class LiveRuntime:
         snd.loaded.connect(lambda sset, available: self._push_sounding(sset, compare=False, available=available))
         snd.compared.connect(lambda sset: self._push_sounding(sset, compare=True))
 
+    def _on_comparison_error(self, message: str) -> None:
+        with self._sounding_lock:
+            request, self._sounding_request = self._sounding_request, None
+        if request:
+            self.hub.notify("sounding_error", {"primary": request[0], "message": message})
+
     def _push_sounding(self, sset, compare: bool, available=None) -> None:
-        """A ``SoundingSet``: every time slot's profile, with the comparison strip's params."""
-        slots = []
-        for snd in sset.soundings:
-            try:
-                params = _key_params(snd)
-            except Exception:
-                params = {}
-            slots.append({
-                "label": snd.label,
-                "time": snd.valid_time.isoformat() if snd.valid_time else "",
-                "lat": snd.lat, "lon": snd.lon,
-                "p_hpa": snd.pressure.tolist(),
-                "temp_c": snd.temperature.tolist(),
-                "dwpt_c": snd.dewpoint.tolist(),
-                "wdir_deg": snd.wind_direction.tolist(),
-                "wspd_kt": (snd.wind_speed * 1.94384).tolist(),
-                "height_m": snd.height.tolist(),
-                "params": params,
-            })
-        self.hub.status("sounding_data", {
-            "compare": compare,
-            "title": sset.label or sset.station_name or sset.station_id or sset.source.upper(),
-            "source": sset.source,
-            "station": sset.station_id,
-            "lat": sset.lat, "lon": sset.lon,
-            "available": available or {},
-            "soundings": slots,
-        })
+        if compare:
+            with self._sounding_lock:
+                request, self._sounding_request = self._sounding_request, None
+                if request != (self._sounding_id, sset.source):
+                    return
+            payload = self.sounding_plots.add(sset, compare=True, primary=request[0])
+            self.hub.notify("sounding_data", payload)
+        else:
+            payload = self.sounding_plots.add(sset, available=available)
+            with self._sounding_lock:
+                self._sounding_available = available or {}
+                self._sounding_id = payload["id"]
+                self.hub.status("sounding_data", payload)
 
     def _wire_vehicles(self) -> None:
         self._vehicle_sync.vehicle_received.connect(self._on_remote_vehicle_obs)
@@ -1314,6 +1329,8 @@ class LiveRuntime:
     # -- HTTP GET endpoints ---------------------------------------------------
 
     def get(self, path: str, query):
+        if path in ("/sounding/plot.png", "/sounding/plot.json"):
+            return self.sounding_plots.get(query, metadata=path.endswith(".json"))
         if path in ("/radar/gl/data.png", "/radar/gl/az.png", "/radar/gl/lut.png"):
             token = query("t")
             part = path.rsplit("/", 1)[1][:-4]
@@ -1349,6 +1366,9 @@ class LiveRuntime:
         if path == "/vehicle/history":
             vid = query("id")
             kept = self.live_vehicles.history.get(vid) if vid else None
+            if query("format") == "series":
+                payload = series_payload(kept or (), query)
+                return 200, json.dumps(payload).encode(), "application/json", "no-store"
             body = json.dumps([{"t": o.timestamp.isoformat(), "lat": o.lat, "lon": o.lon,
                                 "temp_c": _num(o.temperature_c),
                                 "dewpoint_c": _num(o.dewpoint_c),
@@ -1384,7 +1404,6 @@ class LiveRuntime:
         app.on_slot("on_asos_bbox", self.surface.box_drawn)
         app.on_slot("on_asos_box_cancelled", self.surface.box_cancelled)
         app.on_slot("on_radar_gl_failed", self._on_radar_gl_failed)
-        app.on_slot("on_feature_click", lambda payload: self.hazards.click(payload))
         app.on_slot("on_map_loaded", lambda: self._on_map_loaded())
 
     def _on_map_click(self, lat: float, lon: float) -> None:
@@ -1591,16 +1610,19 @@ class LiveRuntime:
         overlays = self.settings.sources_of("overlay") if hasattr(self.settings, "sources_of") else ()
         stations = self.settings.sources_of("station_obs") if hasattr(self.settings, "sources_of") else ()
         tiles_dir = getattr(self.tiles, "dir", None)
+        sounding_sources = self.settings.sources_of("sounding") if hasattr(self.settings, "sources_of") else ()
         return {
             "radar": {"site": self.radar.site, "product": self.radar.product,
                       "sites": self.radar_sites, "enabled": self.radar.enabled},
-            "surfaceSources": [{"id": s.id, "label": s.short or s.name} for s in stations],
+            "soundingProvider": self.sounding_provider_label,
+            "soundingSources": [{"id": src.id, "label": src.short} for src in sounding_sources],
+            "surfaceSources": [{"id": s.id, "label": s.short or s.name} for s in stations if s.where != "toolbar"],
             "launchObs": sorted(self._launch_obs),
             "launchHazards": {"spc": "outlook" if "spc" in self._launch_layers else "",
                               "nws": "nws" in self._launch_layers},
             "launchSatellite": self.satellite.mode,
             "contours": {"label": self.contour_source.short} if self.contour_source else None,
-            "overlays": [{"id": s.id, "label": s.short or s.name} for s in overlays],
+            "overlays": [{"id": s.id, "label": s.short or s.name} for s in overlays if s.where != "toolbar"],
             "deployLocs": bool(self._deploy_locs_geojson),
             "nlcd": (tiles_dir / "storm_nlcd.mbtiles").is_file() if tiles_dir else False,
             "satBasemap": (tiles_dir / "satellite.mbtiles").is_file() if tiles_dir else False,
@@ -1707,9 +1729,14 @@ class LiveRuntime:
 
     def cmd_hazards(self, action: str, value=None) -> bool:
         if action == "spc_day":
-            self.hazards.set_spc_day(int(value))
-            if self.hazards.spc_mode:
+            day = int(value)
+            if day not in SPC_DAY_PRODUCTS:
+                return False
+            self.hazards.set_spc_day(day)
+            if self.hazards.spc_mode in SPC_DAY_PRODUCTS[day]:
                 self.hazards.fetch()
+            elif self.hazards.spc_mode:
+                self.hazards.set_spc_mode("")
         elif action == "spc_mode":
             self.hazards.set_spc_mode(str(value or ""))
         elif action == "watches":
@@ -1724,8 +1751,6 @@ class LiveRuntime:
             self.hazards.set_cwa(bool(value))
         elif action == "fetch":
             self.hazards.fetch()
-        elif action == "click":
-            self.hazards.click(value if isinstance(value, str) else json.dumps(value))
         self._push_hazards_state()
         return True
 
@@ -1798,6 +1823,8 @@ class LiveRuntime:
     def cmd_surface(self, action: str, value=None, source: str = "") -> bool:
         if action == "source":
             self.surface.source_toggled(source, bool(value))
+            self.hub.status("source_toggle", {"id": source, "enabled": self.surface.source_enabled(source)},
+                            key=f"source_toggle:{source}")
         elif action == "asos":
             self.surface.asos_toggled(bool(value))
         elif action == "asos_box":
@@ -1832,6 +1859,22 @@ class LiveRuntime:
             self.sounding.set_mode(str(value))
         elif action == "provider":
             self.sounding.fetch_provider()
+        elif action == "compare" and isinstance(value, dict):
+            source = value.get("source")
+            primary = value.get("primary")
+            with self._sounding_lock:
+                if (self._sounding_request is not None or primary != self._sounding_id
+                        or not isinstance(source, str) or source not in self._sounding_available):
+                    return False
+                self._sounding_request = (primary, source)
+                meta = self._sounding_available[source]
+            try:
+                self.sounding.request_comparison(source, meta)
+            except Exception:
+                with self._sounding_lock:
+                    if self._sounding_request == (primary, source):
+                        self._sounding_request = None
+                raise
         elif action == "hrrr" and isinstance(value, dict):
             self.sounding.set_mode("hrrr")
             self.sounding.click_map(float(value["lat"]), float(value["lon"]))
@@ -1910,6 +1953,7 @@ class LiveRuntime:
             self.base_layers.basemap_toggled(bool(value))
         elif action == "overlay":
             self.hub.publish("stormSetSourceOverlayVisible", [id, bool(value)], key=f"overlay_vis:{id}")
+            self.hub.status("source_toggle", {"id": id, "enabled": bool(value)}, key=f"source_toggle:{id}")
         return True
 
     def cmd_deploy_locs(self, action: str, value=None, metric: str = "rank_abi") -> bool:

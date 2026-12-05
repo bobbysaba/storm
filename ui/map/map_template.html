@@ -2450,7 +2450,8 @@
         var src = hit.source;
         var props = hit.properties || {};
         var key;
-        if (src === 'spc-cat')           key = 'spc-cat';
+        if (props.text_key)             key = props.text_key;
+        else if (src === 'spc-cat')      key = 'spc-cat';
         else if (src === 'spc-tor')      key = 'spc-tor';
         else if (src === 'spc-wind')     key = 'spc-wind';
         else if (src === 'spc-hail')     key = 'spc-hail';

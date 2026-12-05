@@ -27,6 +27,7 @@ from ui import palette as P
 from ui.command_registry import Command, CommandRegistry
 from ui.hazard_legend import NWS_PHENOM_LEGEND, PRODUCT_LEGENDS
 from ui.layer_order import DEFAULT_LAYERS, LAYER_LABELS, merge_saved
+from session.hazards import SPC_DAY_PRODUCTS
 from ui.toolbar_icons import TOOLBAR_SVGS
 from web.server import page_layers
 
@@ -73,6 +74,26 @@ def toolbar(mode: str, settings, *, lidar_button: bool = False,
         source = contours[0]
         data.append(button("contours", source.short, f"Show/hide {source.name}",
                            source.icon if source.icon in TOOLBAR_SVGS else "contours", True))
+    if hasattr(settings, "sources_of"):
+        sources = [("map_tool", source) for source in settings.sources_of("overlay")
+                   if not archive or source.archive]
+        if not archive:
+            sources += [("surface", source) for source in settings.sources_of("station_obs")]
+        for command, source in sources:
+            if source.where != "toolbar":
+                continue
+            spec = button(f"source:{source.id}", source.short or source.name, source.name,
+                          source.icon if source.icon in TOOLBAR_SVGS else "instruments", True)
+            missing = source.missing_key()
+            spec["toggle"] = {
+                "command": command,
+                "args": ({"action": "overlay", "id": source.id} if command == "map_tool"
+                         else {"action": "source", "source": source.id}),
+                "disabled": bool(missing),
+            }
+            if missing:
+                spec["tip"] += f" (requires {missing})"
+            data.append(spec)
     analysis = [button("sounding", "SOUNDING",
                        "Click a station for observed radiosonde data" if archive
                        else "Click map for HRRR point sounding or observed radiosonde data")]
@@ -205,6 +226,7 @@ class Shell:
             "viewer": self.mode == VIEWER,
             "archive": self.mode == ARCHIVE,
             "toolbar": self.groups,
+            "spcDayProducts": SPC_DAY_PRODUCTS,
             "icons": {key: svg for key, svg in TOOLBAR_SVGS.items()},
             "keyGroups": list(shortcut_table.GROUPS),
             "keys": self.keys(),
@@ -244,12 +266,12 @@ class Shell:
 
     def pins(self) -> list[str]:
         saved = self.store.get(PINS_KEY, [])
-        return sorted(k for k in saved if isinstance(k, str)) if isinstance(saved, list) else []
+        return sorted(k for k in saved if isinstance(k, str) and not k.startswith("source:")) if isinstance(saved, list) else []
 
     def set_pins(self, keys) -> list[str]:
         if not isinstance(keys, list) or not all(isinstance(k, str) and 0 < len(k) <= 40 for k in keys):
             raise ValueError("pins are a list of drawer names")
-        known = {b["key"] for group in self.groups for b in group} | {"route", "landcover"}
+        known = {b["key"] for group in self.groups for b in group if not b.get("toggle")} | {"route", "landcover"}
         kept = sorted(set(keys) & known)
         self.store.set(PINS_KEY, kept)
         return kept

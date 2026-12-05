@@ -84,6 +84,7 @@
   }
 
   // --- state pushed from server ------------------------------------------------------------------
+  Shell.sourceDefaults = new Set((live.launchObs || []).map(function (id) { return "source:" + id; }));
   var state = {
     radar: live.radar || {},
     radarFrames: { frame: 0, looping: false, times: [], labels: [] },
@@ -264,21 +265,16 @@
   }
 
   // --- HAZARDS drawer & inline legend (matches ui/controls/hazard_controls.py) -------------------
-  var DAY_PRODUCTS = {
-    1: ["outlook", "tor", "wind", "hail"],
-    2: ["outlook", "tor", "wind", "hail"],
-    3: ["outlook", "prob"],
-    4: ["prob"], 5: ["prob"], 6: ["prob"], 7: ["prob"], 8: ["prob"]
-  };
+  var DAY_PRODUCTS = Shell.config.spcDayProducts;
   var SPC_BUTTONS = [["outlook", "OUTLOOK"], ["tor", "TOR"], ["wind", "WIND"], ["hail", "HAIL"], ["prob", "PROB"]];
 
   Shell.drawers.register("hazards", {
     build: function (panel) {
       var row = el("div", "st-row");
       var daySel = el("select", "st-select");
-      for (var d = 1; d <= 8; d++) {
-        var o = el("option", "", "Day " + d); o.value = String(d); daySel.appendChild(o);
-      }
+      Object.keys(DAY_PRODUCTS).forEach(function (d) {
+        var o = el("option", "", "Day " + d); o.value = d; daySel.appendChild(o);
+      });
       daySel.value = String(state.hazards.day || 1);
 
       var spcBtns = {};
@@ -293,7 +289,6 @@
         if (state.hazards.mode && allowed.indexOf(state.hazards.mode) < 0) {
           state.hazards.mode = "";
           Object.keys(spcBtns).forEach(function (k) { spcBtns[k].classList.remove("active"); });
-          cmd("hazards", { action: "spc_mode", value: "" });
         }
       }
 
@@ -495,6 +490,10 @@
         vdiv(),
         makeBtn("obs", "OBS", "Click a radiosonde station on the map")
       );
+      if (live.soundingProvider) row.appendChild(makeBtn("provider", live.soundingProvider, "Fetch provider soundings"));
+      (live.soundingSources || []).forEach(function (source) {
+        row.appendChild(makeBtn("source:" + source.id, source.label, "Fetch " + source.label + " soundings"));
+      });
       panel.appendChild(row);
       ui.sounding = { modes: modes };
     },
@@ -506,77 +505,7 @@
     }
   });
 
-  function showSoundingModal(data) {
-    var dlg = el("dialog", "st-dialog");
-    dlg.style.maxWidth = "720px";
-    var slots = (data.soundings && data.soundings.length) ? data.soundings : [data];
-    var h = el("h2", "", data.title || "Sounding");
-    var sub = el("p", "st-muted", "");
-    var tabs = el("div", "st-row");
-    var cv = el("canvas"); cv.width = 660; cv.height = 360;
-    cv.style.width = "100%"; cv.style.background = "#0b0f17"; cv.style.borderRadius = "6px";
-    var ctx = cv.getContext("2d");
-    var params = el("p", "st-muted", "");
-    function yOf(pres) {
-      var lp = Math.log(Math.max(100, Math.min(1050, pres)));
-      return 20 + ((Math.log(1050) - lp) / (Math.log(1050) - Math.log(100))) * 320;
-    }
-    function xOf(temp, pres) {
-      var skew = (Math.log(1000) - Math.log(Math.max(100, pres))) * 55;
-      return 330 + temp * 5.5 + skew;
-    }
-    function drawSlot(idx) {
-      var s = slots[idx] || {};
-      var lat = s.lat != null ? s.lat : data.lat, lon = s.lon != null ? s.lon : data.lon;
-      sub.textContent = (s.time || data.time || "") + (lat != null && lon != null ? " · " + Number(lat).toFixed(2) + ", " + Number(lon).toFixed(2) : "");
-      ctx.fillStyle = "#0b0f17"; ctx.fillRect(0, 0, cv.width, cv.height);
-      var p = s.p_hpa || [], t = s.temp_c || [], td = s.dwpt_c || [];
-      ctx.strokeStyle = "#233044"; ctx.lineWidth = 1;
-      [1000, 850, 700, 500, 300, 200, 100].forEach(function (lvl) {
-        var y = yOf(lvl);
-        ctx.beginPath(); ctx.moveTo(30, y); ctx.lineTo(630, y); ctx.stroke();
-        ctx.fillStyle = "#7a8aa0"; ctx.font = "11px sans-serif"; ctx.fillText(lvl + " hPa", 4, y + 4);
-      });
-      function trace(arr, color) {
-        ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.beginPath();
-        var started = false;
-        for (var i = 0; i < p.length; i++) {
-          if (arr[i] == null || p[i] == null) continue;
-          var x = xOf(arr[i], p[i]), y = yOf(p[i]);
-          if (!started) { ctx.moveTo(x, y); started = true; } else ctx.lineTo(x, y);
-        }
-        ctx.stroke();
-      }
-      trace(t, "#ff5c5c");
-      trace(td, "#4ade80");
-      var pr = s.params || {};
-      var fmt = function (v) { return v == null ? "—" : Math.round(v); };
-      params.textContent = [
-        "SB " + fmt(pr.sbcape), "ML " + fmt(pr.mlcape), "MU " + fmt(pr.mucape) + " J/kg",
-        "SRH01 " + fmt(pr.srh01), "SRH03 " + fmt(pr.srh03),
-        "0-6kt " + fmt(pr.shear06),
-        "STP " + (pr.stp != null ? pr.stp.toFixed(1) : "—"),
-        "SCP " + (pr.scp != null ? pr.scp.toFixed(1) : "—")
-      ].join(" · ");
-    }
-    if (slots.length > 1) {
-      slots.forEach(function (s, i) {
-        tabs.appendChild(btn(s.label || ("Slot " + (i + 1)), "st-toggle" + (i === 0 ? " active" : ""), function () {
-          Array.prototype.forEach.call(tabs.children, function (c, ci) { c.classList.toggle("active", ci === i); });
-          drawSlot(i);
-        }));
-      });
-    } else {
-      tabs.hidden = true;
-    }
-    var close = btn("Close", "primary", function () { dlg.close(); });
-    var act = el("div", "st-actions"); act.appendChild(close);
-    dlg.append(h, sub, tabs, cv, params, act);
-    dlg.addEventListener("close", function () { dlg.remove(); });
-    document.body.appendChild(dlg);
-    drawSlot(0);
-    dlg.showModal();
-  }
+
 
   // --- VEHICLES drawer & timeseries modal --------------------------------------------------------
   Shell.drawers.register("vehicles", {
@@ -638,33 +567,7 @@
   }
 
   function openTimeseries(vid) {
-    fetch("/vehicle/history?id=" + encodeURIComponent(vid)).then(function (r) { return r.json(); }).then(function (pts) {
-      var dlg = el("dialog", "st-dialog");
-      dlg.style.maxWidth = "680px";
-      var h = el("h2", "", vid + " · Timeseries (" + pts.length + " pts)");
-      var cv = el("canvas"); cv.width = 620; cv.height = 240;
-      cv.style.width = "100%"; cv.style.background = "#0b0f17"; cv.style.borderRadius = "6px";
-      var ctx = cv.getContext("2d");
-      if (pts.length > 1) {
-        var temps = pts.map(function (p) { return p.temp_c; }).filter(function (v) { return v != null; });
-        var minT = Math.min.apply(null, temps.length ? temps : [0]) - 2;
-        var maxT = Math.max.apply(null, temps.length ? temps : [30]) + 2;
-        ctx.strokeStyle = "#ff5c5c"; ctx.lineWidth = 2; ctx.beginPath();
-        pts.forEach(function (p, i) {
-          if (p.temp_c == null) return;
-          var x = 20 + (i / (pts.length - 1)) * 580;
-          var y = 220 - ((p.temp_c - minT) / Math.max(1, maxT - minT)) * 200;
-          if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-        });
-        ctx.stroke();
-      }
-      var act = el("div", "st-actions");
-      act.appendChild(btn("Close", "primary", function () { dlg.close(); }));
-      dlg.append(h, cv, act);
-      dlg.addEventListener("close", function () { dlg.remove(); });
-      document.body.appendChild(dlg);
-      dlg.showModal();
-    });
+    window.StormTimeseries.open(vid, state.vehicles.map(function (vehicle) { return vehicle.id; }));
   }
 
   // --- PREV LOCS drawer --------------------------------------------------------------------------
@@ -1347,20 +1250,14 @@
   Shell.actions.register("track_delete", function () { cmd("track", { action: "delete" }); });
   Shell.actions.register("track_undo", function () { cmd("track", { action: "undo" }); });
   Shell.actions.register("track_redo", function () { cmd("track", { action: "redo" }); });
-  Shell.actions.register("screenshot", function () {
-    var m = window._stormMap;
-    if (!m || !m.getCanvas) return;
-    var a = document.createElement("a");
-    a.href = m.getCanvas().toDataURL("image/png");
-    a.download = "storm-" + new Date().toISOString().replace(/[:.]/g, "-") + ".png";
-    a.click();
-  });
+
 
   // --- Context menu actions (matches session/context_menu.py) ------------------------------------
   Shell.contextActions.sounding_hrrr = function (lat, lon) { cmd("sounding", { action: "hrrr", value: { lat: lat, lon: lon } }); };
   Shell.contextActions.sounding_raob = function (id) { cmd("sounding", { action: "obs", value: { id: id } }); };
   Shell.contextActions.sounding_provider = function () { cmd("sounding", { action: "provider" }); };
-  Shell.contextActions.hazard_text = function (features) { cmd("hazards", { action: "click", value: features }); };
+  Shell.on("hazards", function (features) { Shell.hazardText(features); });
+  Shell.contextActions.hazard_text = function (features) { Shell.hazardText(features); };
   Shell.contextActions.radar_site = function (site) { cmd("radar", { action: "site", value: site }); };
   Shell.contextActions.vehicle_follow = function (id) { cmd("vehicles", { action: "follow", id: id, value: true }); };
   Shell.contextActions.vehicle_center = function (id) { cmd("vehicles", { action: "focus", id: id }); };
@@ -1557,10 +1454,8 @@
     }
     if (msg.surface_status && ui.surface) ui.surface.statusLbl.textContent = msg.surface_status;
     if (msg.vad_data) { if (!ui.vadDlg) openVadModal(); if (ui.updateVad) ui.updateVad(msg.vad_data); }
-    if (msg.hazard_text && msg.hazard_text.title) {
-      Shell.dialog.message(msg.hazard_text.title, msg.hazard_text.text || "");
-    }
-    if (msg.sounding_data) showSoundingModal(msg.sounding_data);
+    if (msg.sounding_error) Shell.soundingError(msg.sounding_error);
+    if (msg.sounding_data) Shell.showSounding(msg.sounding_data);
     if (msg.vehicles_list) { state.vehicles = msg.vehicles_list; renderVehicles(); }
     if ("local_scan" in msg) {
       state.localScan = msg.local_scan;

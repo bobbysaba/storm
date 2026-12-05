@@ -24,8 +24,9 @@ class SoundingPlotsMixin:
     """Drawing for SoundingDialog; uses its figure, its EIL bounds and the
     observed storm motion."""
 
-    def _draw_skewt(self, snd: Sounding, secondary_snds: list | None = None):
-        skewt = SkewT(self._fig, rotation=45, rect=(0.07, 0.04, 0.91, 0.93))
+    def _draw_skewt(self, snd: Sounding, secondary_snds: list | None = None,
+                    *, rect=(0.07, 0.04, 0.91, 0.93), barb_x=1.0):
+        skewt = SkewT(self._fig, rotation=45, rect=rect)
         ax = skewt.ax
         self._skewt_ax = ax
 
@@ -83,7 +84,7 @@ class SoundingPlotsMixin:
         # wind barbs at mandatory pressure levels only
         thin = _thin_to_mandatory(snd.pressure)
         skewt.plot_barbs(pres[thin], u_kt[thin], v_kt[thin], color=_BARB_CLR,
-                         linewidth=0.8, length=6)
+                         linewidth=0.8, length=6, xloc=barb_x)
 
         # parcel profile (white dashed) + virtual-temperature parcel (red dashed).
         sb_parcel = None
@@ -201,7 +202,9 @@ class SoundingPlotsMixin:
                         if len(sec_snd.pressure) > 200
                         else np.arange(len(sec_snd.pressure))
                     )
-                    ls = _SOURCE_LS[src_key]
+                    ls = _SOURCE_LS.get(src_key, "--")
+                    if ls == "-":
+                        ls = "-."
                     skewt.plot(sec_pres[_sec_pt], sec_temp[_sec_pt],
                                color=_TEMP_CLR, linewidth=1.7,
                                linestyle=ls, alpha=0.80, zorder=4)
@@ -370,7 +373,7 @@ class SoundingPlotsMixin:
                     ax.add_collection(LineCollection(
                         sec_segs, colors=sec_colors,
                         linewidth=2.0,
-                        linestyle=_SOURCE_LS[src_key],
+                        linestyle=_SOURCE_LS.get(src_key, "--"),
                         alpha=0.75, zorder=3,
                     ))
                 except Exception as e:

@@ -174,24 +174,41 @@ def _key_params(snd: Sounding) -> dict:
         # SB CAPE
         try:
             sb_p = mpcalc.parcel_profile(pres, temp[0], dewp[0])
-            sb_cape, _ = _vt_cape_cin(pres, temp, dewp, sb_p,
+            sb_cape, sb_cin = _vt_cape_cin(pres, temp, dewp, sb_p,
                                       pres[0:1], temp[0:1], dewp[0:1])
             out["sbcape"] = sb_cape
+            out["sbcin"] = sb_cin
         except Exception:
             out["sbcape"] = None
+
+        # Heights of the surface-based parcel's characteristic levels.
+        try:
+            hgt = snd.height[::-1]
+            prof = snd.pressure[::-1]
+            lcl_p, _ = mpcalc.lcl(pres[0], temp[0], dewp[0])
+            out["sblcl"] = float(np.interp(lcl_p.to("hPa").m, prof, hgt) - hgt[-1])
+            lfc_p, _ = mpcalc.lfc(pres, temp, dewp, parcel_temperature_profile=sb_p)
+            el_p, _ = mpcalc.el(pres, temp, dewp, parcel_temperature_profile=sb_p)
+            for key, pressure in (("sblfc", lfc_p), ("sbel", el_p)):
+                level = pressure.to("hPa").m
+                if prof[0] <= level <= prof[-1]:
+                    out[key] = float(np.interp(level, prof, hgt) - hgt[-1])
+        except Exception:
+            pass
 
         # ML CAPE
         try:
             ml_p2, ml_t2, ml_td2 = mpcalc.mixed_parcel(pres, temp, dewp,
                                                          depth=100 * units.hPa)
             ml_par = mpcalc.parcel_profile(pres, ml_t2, ml_td2)
-            ml_cape, _ = _vt_cape_cin(
+            ml_cape, ml_cin = _vt_cape_cin(
                 pres, temp, dewp, ml_par,
                 ml_p2.reshape(1) if hasattr(ml_p2, "reshape") else ml_p2,
                 ml_t2.reshape(1) if hasattr(ml_t2, "reshape") else ml_t2,
                 ml_td2.reshape(1) if hasattr(ml_td2, "reshape") else ml_td2,
             )
             out["mlcape"] = ml_cape
+            out["mlcin"] = ml_cin
         except Exception:
             out["mlcape"] = None
 
@@ -199,13 +216,14 @@ def _key_params(snd: Sounding) -> dict:
         try:
             mu_res = mpcalc.most_unstable_parcel(pres, temp, dewp, depth=300 * units.hPa)
             mu_par = mpcalc.parcel_profile(pres, mu_res[1], mu_res[2])
-            mu_cape, _ = _vt_cape_cin(
+            mu_cape, mu_cin = _vt_cape_cin(
                 pres, temp, dewp, mu_par,
                 mu_res[0].reshape(1) if hasattr(mu_res[0], "reshape") else mu_res[0],
                 mu_res[1].reshape(1) if hasattr(mu_res[1], "reshape") else mu_res[1],
                 mu_res[2].reshape(1) if hasattr(mu_res[2], "reshape") else mu_res[2],
             )
             out["mucape"] = mu_cape
+            out["mucin"] = mu_cin
         except Exception:
             out["mucape"] = None
 

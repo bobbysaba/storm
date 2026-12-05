@@ -22,6 +22,7 @@
   var data = {};            // id -> rows [epoch, temp, dew, kt, direction, mb]
   var asked = {};           // id -> a request is out
   var tempUnit = "°F";
+  var localClock = null;
   var generation = 0;       // a reply for the data before a reset is dropped
   var timer = null;
   var view = null;          // [from, to] epoch seconds when zoomed, else null
@@ -76,12 +77,15 @@
     canvas.addEventListener("pointercancel", function () { drag = null; draw(); });
     canvas.addEventListener("dblclick", function () { view = null; draw(); });
     canvas.addEventListener("wheel", wheel, { passive: false });
-    document.addEventListener("keydown", function (e) { if (e.key === "Escape") close(); });
+    if (window.StormShell) window.StormShell.escapers.push(close);
+    else document.addEventListener("keydown", function (e) { if (e.key === "Escape") close(); });
   }
 
   // vehicle: the one asked for, selected alone. met: every vehicle with data.
   function open(vehicle, met) {
     if (!box) build();
+    reset();
+    met = Array.from(new Set([vehicle].concat(met)));
     ids = ids.filter(function (id) { return met.indexOf(id) >= 0; });
     met.forEach(function (id) { if (ids.indexOf(id) < 0) ids.push(id); });
     primary = vehicle;
@@ -89,6 +93,7 @@
     enabled[vehicle] = 0;
     view = cursor = drag = null;
     box.hidden = false;
+    shutFocus();
     buildPills();
     clearInterval(timer);
     timer = setInterval(poll, POLL_MS);
@@ -96,13 +101,16 @@
     draw();
   }
 
+  function shutFocus() { box.querySelector(".sv-series-close").focus({ preventScroll: true }); }
+
   function close() {
-    if (!box || box.hidden) return;
+    if (!box || box.hidden) return false;
     box.hidden = true;
     clearInterval(timer);
     data = {};
     asked = {};
     generation++;
+    return true;
   }
 
   // the server is starting its picture over: what was fetched is out of date
@@ -120,10 +128,12 @@
       asked[id] = true;
       var from = generation, have = data[id] || [];
       var since = have.length ? have[have.length - 1][0] : 0;
-      // ARCHIVE: nothing later than the visitor's clock
-      var until = window.StormArchive && window.StormArchive.time()
-        ? "&until=" + Math.floor(window.StormArchive.time() / 1000) : "";
-      fetch(cfg.base + "/vehicle/history?id=" + encodeURIComponent(id) + "&since=" + since + until)
+      // ARCHIVE: nothing later than the visitor's clock.
+      var when = window.StormArchive ? window.StormArchive.time() : localClock;
+      var query = new URLSearchParams({ id: id, since: since });
+      if (when != null) query.set("until", when / 1000);
+      if (window.StormShell) query.set("format", "series");
+      fetch(cfg.base + "/vehicle/history?" + query)
         .then(function (r) { return r.ok ? r.json() : null; })
         .then(function (found) {
           if (from !== generation) return;
@@ -464,5 +474,14 @@
     draw();
   }
 
-  window.StormTimeseries = { open: open, close: close, reset: reset };
+  function setClock(when) {
+    var rewind = localClock != null && when < localClock;
+    localClock = when;
+    if (rewind && box && !box.hidden) {
+      reset();
+      poll();
+    }
+  }
+
+  window.StormTimeseries = { open: open, close: close, reset: reset, setClock: setClock };
 })();

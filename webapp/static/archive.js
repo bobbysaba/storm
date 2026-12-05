@@ -203,6 +203,7 @@
 
   function renderClock(c) {
     state.clock = c;
+    window.StormTimeseries.setClock(c.time);
     if (!ui.bar) return;
     ui.playBtn.textContent = c.playing ? "❚❚" : "▶";
     ui.playBtn.classList.toggle("on", !!c.playing);
@@ -874,14 +875,14 @@
     syncActiveLayers();
   }
 
-  var DAY_PRODUCTS = { 1: ["outlook", "tor", "wind", "hail"], 2: ["outlook", "tor", "wind", "hail"], 3: ["outlook", "prob"] };
+  var DAY_PRODUCTS = Shell.config.spcDayProducts;
   var SPC_BUTTONS = [["outlook", "OUTLOOK"], ["tor", "TOR"], ["wind", "WIND"], ["hail", "HAIL"], ["prob", "PROB"]];
 
   Shell.drawers.register("hazards", {
     build: function (panel) {
       var r1 = el("div", "st-row");
       var daySel = el("select", "st-select");
-      [1, 2, 3].forEach(function (d) {
+      Object.keys(DAY_PRODUCTS).forEach(function (d) {
         var o = el("option", "", "Day " + d); o.value = String(d); daySel.appendChild(o);
       });
       daySel.value = String(state.hazards.day || 1);
@@ -898,7 +899,6 @@
         if (state.hazards.mode && allowed.indexOf(state.hazards.mode) < 0) {
           state.hazards.mode = "";
           Object.keys(spcBtns).forEach(function (k) { spcBtns[k].classList.remove("active"); });
-          cmd("hazards", { action: "spc_mode", value: "" });
         }
       }
 
@@ -1061,52 +1061,7 @@
     close: function () { cmd("sounding", { action: "deactivate" }); }
   });
 
-  function showSoundingModal(data) {
-    var dlg = el("dialog", "st-dialog"); dlg.style.maxWidth = "700px";
-    dlg.append(el("h2", "", data.title || "Sounding"), el("p", "st-muted", (data.time || "") + (data.lat != null ? " · " + data.lat.toFixed(2) + ", " + data.lon.toFixed(2) : "")));
-    var slots = data.soundings || [], curIdx = 0;
-    var tabs = el("div", "st-row");
-    var cv = el("canvas"); cv.width = 650; cv.height = 350; cv.style.width = "100%"; cv.style.background = "#0b0f17"; cv.style.borderRadius = "6px";
-    var paramLine = el("p", "st-muted", "");
-    function drawSlot(idx) {
-      curIdx = idx;
-      var s = slots[idx] || { p_hpa: [], temp_c: [], dwpt_c: [] };
-      var ctx = cv.getContext("2d");
-      ctx.fillStyle = "#0b0f17"; ctx.fillRect(0, 0, cv.width, cv.height);
-      function yOf(p) { return 20 + ((Math.log(1050) - Math.log(Math.max(100, Math.min(1050, p)))) / (Math.log(1050) - Math.log(100))) * 310; }
-      function xOf(t, p) { return 320 + t * 5.2 + (Math.log(1000) - Math.log(Math.max(100, p))) * 52; }
-      ctx.strokeStyle = "#233044"; ctx.lineWidth = 1;
-      [1000, 850, 700, 500, 300, 200, 100].forEach(function (l) {
-        var y = yOf(l); ctx.beginPath(); ctx.moveTo(36, y); ctx.lineTo(620, y); ctx.stroke();
-        ctx.fillStyle = "#7a8aa0"; ctx.font = "10px monospace"; ctx.fillText(String(l), 4, y + 3);
-      });
-      function curve(arr, col) {
-        ctx.strokeStyle = col; ctx.lineWidth = 2; ctx.beginPath(); var started = false;
-        for (var i = 0; i < s.p_hpa.length; i++) {
-          if (arr[i] == null || s.p_hpa[i] == null) continue;
-          var x = xOf(arr[i], s.p_hpa[i]), y = yOf(s.p_hpa[i]);
-          if (!started) { ctx.moveTo(x, y); started = true; } else ctx.lineTo(x, y);
-        }
-        ctx.stroke();
-      }
-      curve(s.temp_c || [], "#ff5c5c");
-      curve(s.dwpt_c || [], "#39d98a");
-      var par = s.params || {};
-      paramLine.textContent = "CAPE " + (par.sbcape != null ? Math.round(par.sbcape) : "—") + " J/kg · SRH 0–1 " + (par.srh01 != null ? Math.round(par.srh01) : "—");
-    }
-    slots.forEach(function (s, i) {
-      tabs.appendChild(btn(s.label || ("Slot " + (i + 1)), "st-toggle" + (i === 0 ? " active" : ""), function () {
-        Array.prototype.forEach.call(tabs.children, function (c, ci) { c.classList.toggle("active", ci === i); });
-        drawSlot(i);
-      }));
-    });
-    var foot = el("div", "st-actions"); foot.appendChild(btn("Close", "primary", function () { dlg.close(); }));
-    dlg.append(tabs, cv, paramLine, foot);
-    dlg.addEventListener("close", function () { dlg.remove(); });
-    document.body.appendChild(dlg);
-    dlg.showModal();
-    drawSlot(0);
-  }
+
 
   // --- TRACK drawer ----------------------------------------------------------------------------
   Shell.drawers.register("track", {
@@ -1296,28 +1251,7 @@
   }
 
   function openTimeseriesModal(vid) {
-    fetch(web.base + "/vehicle/history?id=" + encodeURIComponent(vid)).then(function (r) { return r.json(); }).then(function (rows) {
-      var dlg = el("dialog", "st-dialog wide");
-      dlg.appendChild(el("h2", "", vid + " Timeseries (" + rows.length + " pts)"));
-      var cv = el("canvas"); cv.width = 740; cv.height = 240; cv.style.width = "100%"; cv.style.background = "#0b0f17";
-      var ctx = cv.getContext("2d");
-      var vals = rows.map(function (r) { return r.temp_c; }).filter(function (v) { return v != null; });
-      if (vals.length > 1) {
-        var mn = Math.min.apply(null, vals), mx = Math.max.apply(null, vals) + 0.01;
-        ctx.strokeStyle = "#FF6B6B"; ctx.lineWidth = 2; ctx.beginPath();
-        rows.forEach(function (r, idx) {
-          if (r.temp_c == null) return;
-          var x = 20 + (idx / Math.max(1, rows.length - 1)) * 700;
-          var y = 210 - ((r.temp_c - mn) / (mx - mn)) * 180;
-          if (idx === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-        });
-        ctx.stroke();
-        ctx.fillStyle = "#e8eaf0"; ctx.font = "11px monospace"; ctx.fillText("T (°C): " + mn.toFixed(1) + " .. " + mx.toFixed(1), 20, 18);
-      }
-      var foot = el("div", "st-actions"); foot.appendChild(btn("Close", "primary", function () { dlg.close(); }));
-      dlg.append(cv, foot); dlg.addEventListener("close", function () { dlg.remove(); });
-      document.body.appendChild(dlg); dlg.showModal();
-    });
+    window.StormTimeseries.open(vid, state.vehicles.map(function (vehicle) { return vehicle.id; }));
   }
 
   // --- MAP drawer ------------------------------------------------------------------------------
@@ -1465,19 +1399,13 @@
   Shell.actions.register("measure", function () {
     var on = !(ui.measureOn); ui.measureOn = on; cmd("map_tool", { action: "measure", value: on });
   });
-  Shell.actions.register("screenshot", function () {
-    var m = window._stormMap;
-    if (!m || !m.getCanvas) return;
-    var a = document.createElement("a");
-    a.href = m.getCanvas().toDataURL("image/png");
-    a.download = "storm-" + new Date().toISOString().replace(/[:.]/g, "-") + ".png";
-    a.click();
-  });
+  Shell.captureTime = function () { return state.clock && state.clock.time; };
 
   Shell.contextActions.radar_site = function (site) { cmd("radar", { action: "site", value: site }); };
   Shell.contextActions.sounding_raob = function (id) { cmd("sounding", { action: "obs", value: { id: id } }); };
   Shell.contextActions.sounding_provider = function () { cmd("sounding", { action: "provider" }); };
-  Shell.contextActions.hazard_text = function (features) { cmd("hazards", { action: "click", value: features }); };
+  Shell.on("hazards", function (features) { Shell.hazardText(features, state.clock && state.clock.time); });
+  Shell.contextActions.hazard_text = function (features) { Shell.hazardText(features, state.clock && state.clock.time); };
   Shell.contextActions.measure_from = function (lat, lon) { cmd("map_tool", { action: "measure_from", value: [lat, lon] }); };
   Shell.contextActions.vehicle_follow = function (id) { cmd("vehicles", { action: "follow", id: id, value: true }); };
   Shell.contextActions.vehicle_center = function (id) { cmd("vehicles", { action: "focus", id: id }); };
@@ -1514,7 +1442,7 @@
     if (msg.radar_state) updateRadarUI(msg.radar_state);
     if (msg.sat_state) updateSatUI(msg.sat_state);
     if (msg.hazards_state) updateHazardsUI(msg.hazards_state);
-    if (msg.sounding_data) showSoundingModal(msg.sounding_data);
+    if (msg.sounding_data) Shell.showSounding(msg.sounding_data);
     if (msg.vehicles_list) { state.vehicles = msg.vehicles_list; renderVehicles(); }
     if (msg.track_state) updateTrackUI(msg.track_state);
     if (msg.trails_state) updateTrailsUI(msg.trails_state);
@@ -1531,7 +1459,6 @@
     if (msg.vad_data) { if (!ui.vadDlg) openVadModal(); if (ui.updateVad) ui.updateVad(msg.vad_data); }
     if (msg.studio_state && window.StormStudio) window.StormStudio.onState(msg.studio_state);
     if (msg.provider_drawer_state) updateProviderDrawerUI(msg.provider_drawer_state);
-    if (msg.hazard_text && msg.hazard_text.title) Shell.dialog.message(msg.hazard_text.title, msg.hazard_text.text || "");
     if (msg.archive_asos) {
       state.surfaceAsos = !!msg.archive_asos.on;
       if (ui.surface) {

@@ -139,7 +139,7 @@
 
   function setOpen(key, open) {
     var e = entries[key];
-    if (!e || e.open === open) return;
+    if (!e || !e.panel || e.open === open || (open && (!e.available || e.button.disabled))) return;
     e.open = open;
     e.button.classList.toggle("on", open);
     e.button.setAttribute("aria-expanded", open ? "true" : "false");
@@ -155,13 +155,28 @@
       if (c && c.close) c.close();
     }
     fire("drawer", [key, open]);
+    fitDrawers();
   }
+  function fitDrawers() {
+    if (!els.drawerStack) return;
+    var bottom = window.innerHeight - 8;
+    ["st-status", "st-timeline", "ar-controls"].forEach(function (id) {
+      var control = document.getElementById(id);
+      if (control && control.getClientRects().length) bottom = Math.min(bottom, control.getBoundingClientRect().top - 4);
+    });
+    var top = els.bar.getBoundingClientRect().bottom + 4;
+    var available = Math.max(0, Math.floor(bottom - top));
+    els.drawerStack.style.maxHeight = available + "px";
+    document.documentElement.style.setProperty("--st-overlay-top", Math.ceil(top) + "px");
+    document.documentElement.style.setProperty("--st-overlay-height", available + "px");
+  }
+  Shell.fitDrawers = fitDrawers;
   Shell.drawers.isOpen = function (key) { return !!(entries[key] && entries[key].open); };
-  Shell.drawers.open = function (key) { var e = entries[key]; if (e && !e.open) { fill(e); setOpen(key, true); } };
+  Shell.drawers.open = function (key) { var e = entries[key]; if (e && e.panel && !e.open) { fill(e); setOpen(key, true); } };
   Shell.drawers.close = function (key) { if (entries[key]) setOpen(key, false); };
   Shell.drawers.toggle = function (key) {
     var e = entries[key];
-    if (!e) return;
+    if (!e || !e.panel) return;
     if (!e.open) fill(e);
     setOpen(key, !e.open);
   };
@@ -201,36 +216,55 @@
     bar.setAttribute("role", "toolbar");
     bar.setAttribute("aria-label", "Layers and tools");
     els.buttons = [];
-    cfg.toolbar.forEach(function (group, index) {
-      if (index) bar.appendChild(el("span", "st-group"));
-      group.forEach(function (spec) {
+    els.groups = cfg.toolbar.map(function (group, index) {
+      var divider = index ? el("span", "st-group") : null;
+      if (divider) {
+        divider.setAttribute("aria-hidden", "true");
+        bar.appendChild(divider);
+      }
+      return { divider: divider, entries: group.map(function (spec) {
         var b = el("button", "st-tool");
         b.type = "button";
         b.innerHTML = svg(spec.icon);
         b.appendChild(el("span", "", spec.label));
         b.title = spec.tip + keyTip(spec.key);
-        b.setAttribute("aria-expanded", "false");
+        b.setAttribute("aria-label", spec.label);
         b.dataset.key = spec.key;
-        var panel = el("div", "st-pill st-drawer");
-        panel.id = "st-drawer-" + spec.key;
-        panel.setAttribute("aria-label", spec.label);
-        var entry = entries[spec.key] = { key: spec.key, label: spec.label, button: b, panel: panel, open: false,
-                                          filled: false, overflow: spec.overflow, available: true, moved: false };
-        b.addEventListener("click", function () {
-          fill(entry);
-          setOpen(spec.key, !entry.open);
-        });
-        // right-click pins a drawer open beside the next one
-        b.addEventListener("contextmenu", function (e) {
-          e.preventDefault();
-          if (pins.has(spec.key)) pins.delete(spec.key); else pins.add(spec.key);
+        var entry = entries[spec.key] = { key: spec.key, spec: spec, label: spec.label, button: b,
+          open: false, filled: false, overflow: spec.overflow, available: true, moved: false };
+        if (spec.toggle) {
+          var active = Shell.sourceDefaults && Shell.sourceDefaults.has(spec.key);
+          b.setAttribute("aria-pressed", String(!!active));
+          b.classList.toggle("on", !!active);
+          b.disabled = spec.toggle.disabled;
+          b.addEventListener("click", function () {
+            var next = b.getAttribute("aria-pressed") !== "true";
+            var args = Object.assign({}, spec.toggle.args, { value: next });
+            b.disabled = true;
+            command(spec.toggle.command, args).catch(function (e) {
+              Shell.dialog.error(spec.label, e.message);
+            }).finally(function () { b.disabled = false; });
+          });
+        } else {
+          var panel = entry.panel = el("div", "st-pill st-drawer");
+          panel.id = "st-drawer-" + spec.key;
+          panel.setAttribute("aria-label", spec.label);
+          b.setAttribute("aria-controls", panel.id);
+          b.setAttribute("aria-expanded", "false");
+          b.addEventListener("click", function () {
+            fill(entry);
+            setOpen(spec.key, !entry.open);
+          });
+          b.addEventListener("contextmenu", function (e) {
+            e.preventDefault();
+            setPin(entry, !pins.has(spec.key));
+          });
           b.classList.toggle("pinned", pins.has(spec.key));
-          savePins();
-        });
-        b.classList.toggle("pinned", pins.has(spec.key));
+        }
         els.buttons.push(entry);
         bar.appendChild(b);
-      });
+        return entry;
+      }) };
     });
     els.more = el("span");
     els.more.id = "st-more";
@@ -238,65 +272,124 @@
     els.moreButton.type = "button";
     els.moreButton.innerHTML = svg("more");
     els.moreButton.title = "More layers";
-    els.moreButton.setAttribute("aria-haspopup", "menu");
+    els.moreButton.setAttribute("aria-label", "More layers");
+    els.moreButton.setAttribute("aria-expanded", "false");
+    els.moreButton.setAttribute("aria-controls", "st-more-menu");
     els.moreMenu = el("div", "st-pill");
     els.moreMenu.id = "st-more-menu";
-    els.moreMenu.setAttribute("role", "menu");
+    els.moreMenu.setAttribute("role", "group");
+    els.moreMenu.setAttribute("aria-label", "More layers");
     els.moreMenu.hidden = true;
-    els.moreButton.addEventListener("click", function (e) {
-      e.stopPropagation();
-      if (els.moreMenu.hidden) fillMore();
-      els.moreMenu.hidden = !els.moreMenu.hidden;
+    els.moreButton.addEventListener("click", function () {
+      if (!els.moreMenu.hidden) { closeMore(); return; }
+      fillMore();
+      els.moreMenu.hidden = false;
+      els.moreButton.setAttribute("aria-expanded", "true");
     });
-    document.addEventListener("click", function () { els.moreMenu.hidden = true; });
+    document.addEventListener("click", function (event) {
+      if (!els.more.contains(event.target)) closeMore();
+    });
     els.more.append(els.moreButton, els.moreMenu);
     els.more.hidden = true;
     bar.appendChild(els.more);
     top.appendChild(bar);
-    els.buttons.forEach(function (e) { top.appendChild(e.panel); });
+    els.drawerStack = el("div");
+    els.drawerStack.id = "st-drawer-stack";
+    els.buttons.forEach(function (e) { if (e.panel) els.drawerStack.appendChild(e.panel); });
+    top.appendChild(els.drawerStack);
     document.body.appendChild(top);
   }
 
-  function fillMore() {
-    els.moreMenu.textContent = "";
-    els.buttons.forEach(function (e) {
-      if (!e.moved) return;
-      var item = el("button", e.open ? "on" : "");
-      item.type = "button";
-      item.setAttribute("role", "menuitem");
-      item.innerHTML = svg(cfgIcon(e.key));
-      item.appendChild(document.createTextNode(e.label));
-      // the real button runs, so its drawer bookkeeping still does
-      item.addEventListener("click", function () { els.moreMenu.hidden = true; e.button.click(); });
-      els.moreMenu.appendChild(item);
-    });
-  }
-  function cfgIcon(key) {
-    var spec = null;
-    cfg.toolbar.forEach(function (g) { g.forEach(function (s) { if (s.key === key) spec = s; }); });
-    return spec ? spec.icon : key;
+  function setPin(entry, on) {
+    if (on) pins.add(entry.key); else pins.delete(entry.key);
+    entry.button.classList.toggle("pinned", on);
+    savePins();
   }
 
-  // the widest tier that fits: labels, then icons only, then the low-use buttons in ⋯
+  function closeMore(restoreFocus) {
+    if (!els.moreMenu || els.moreMenu.hidden) return false;
+    els.moreMenu.hidden = true;
+    els.moreButton.setAttribute("aria-expanded", "false");
+    if (restoreFocus) els.moreButton.focus();
+    return true;
+  }
+
+  function fillMore() {
+    els.moreMenu.replaceChildren();
+    var moved = els.buttons.filter(function (entry) { return entry.moved; });
+    moved.forEach(function (entry) {
+      var item = button("", "", function () { entry.button.click(); closeMore(true); });
+      item.innerHTML = svg(entry.spec.icon);
+      item.appendChild(document.createTextNode(entry.label));
+      item.disabled = entry.button.disabled;
+      item.title = entry.button.title;
+      var attr = entry.panel ? "aria-expanded" : "aria-pressed";
+      var active = entry.button.getAttribute(attr) === "true";
+      item.setAttribute(attr, String(active));
+      item.classList.toggle("on", active);
+      if (entry.panel) item.setAttribute("aria-controls", entry.panel.id);
+      var error = entry.button.classList.contains("dot-error");
+      var stale = entry.button.classList.contains("dot-stale");
+      if (error || stale) {
+        var health = el("span", "st-overflow-health " + (error ? "error" : ""), "●");
+        health.setAttribute("aria-label", error ? "Error" : "Stale");
+        item.appendChild(health);
+      }
+      els.moreMenu.appendChild(item);
+    });
+    var pinnable = moved.filter(function (entry) { return entry.panel && !entry.button.disabled; });
+    if (pinnable.length) {
+      var group = el("div", "st-overflow-pins");
+      group.setAttribute("role", "group");
+      group.setAttribute("aria-label", "Keep drawers open");
+      pinnable.forEach(function (entry) {
+        var pin = button("Pin " + entry.label, "", function () {
+          var next = !pins.has(entry.key);
+          setPin(entry, next);
+          pin.setAttribute("aria-pressed", String(next));
+        });
+        pin.setAttribute("aria-pressed", String(pins.has(entry.key)));
+        group.appendChild(pin);
+      });
+      els.moreMenu.appendChild(group);
+    }
+  }
+
+  function showToolbarGroups() {
+    var shown = false;
+    els.groups.forEach(function (group) {
+      var visible = group.entries.some(function (entry) { return !entry.button.hidden; });
+      if (group.divider) group.divider.hidden = !(shown && visible);
+      shown = shown || visible;
+    });
+  }
+
   function fit() {
     if (!els.bar) return;
-    // keep the centred toolbar clear of the top-right gear button (44px each side)
-    var bar = els.bar, room = Math.max(200, els.top.clientWidth - 88);
+    var bar = els.bar;
+    var gearBeside = els.gear && els.gear.getBoundingClientRect().bottom > els.top.getBoundingClientRect().top;
+    var room = els.top.clientWidth - (gearBeside ? 80 : 0);
     els.buttons.forEach(function (e) { e.moved = false; e.button.hidden = !e.available; });
     els.more.hidden = true;
-    var tier = "", tiers = ["", "icons", "overflow"];
-    for (var i = 0; i < tiers.length; i++) {
-      tier = tiers[i];
-      bar.className = "st-pill" + (tier ? " " + tier : "");
-      if (tier === "overflow") {
+    showToolbarGroups();
+    bar.className = "st-pill";
+    if (bar.getBoundingClientRect().width > room) bar.classList.add("icons");
+    if (bar.getBoundingClientRect().width > room) {
+      var candidates = els.buttons.filter(function (entry) { return entry.available; });
+      var overflow = candidates.filter(function (entry) { return entry.overflow; });
+      var remaining = candidates.filter(function (entry) { return !entry.overflow; }).reverse();
+      function move(entry) { entry.moved = entry.button.hidden = true; }
+      overflow.forEach(move);
+      els.more.hidden = !overflow.length;
+      showToolbarGroups();
+      while (remaining.length && bar.getBoundingClientRect().width > room) {
         els.more.hidden = false;
-        els.buttons.forEach(function (e) {
-          if (e.overflow && e.available) { e.moved = true; e.button.hidden = true; }
-        });
-        if (!els.buttons.some(function (e) { return e.moved; })) els.more.hidden = true;
+        move(remaining.shift());
+        showToolbarGroups();
       }
-      if (bar.getBoundingClientRect().width <= room) break;
     }
+    if (els.more.hidden) closeMore();
+    fitDrawers();
   }
 
   function keyTip(key) {
@@ -932,7 +1025,7 @@
     if (action === "debug") { toggleDebug(); return true; }
     if (action === "error_log") { toggleErrors(); return true; }
     var b = entries[action];
-    if (b && b.available) { b.button.click(); return true; }
+    if (b && b.available && !b.button.disabled) { b.button.click(); return true; }
     var fn = Shell.actions[action];
     if (typeof fn === "function" && action !== "register") { fn(); return true; }
     return false;
@@ -940,6 +1033,7 @@
   Shell.run = run;
 
   function escape() {
+    if (closeMore(true)) return true;
     if (els.menu) { closeMenu(); return true; }
     if (!els.palette.hidden) { showPalette(false); return true; }
     if (!els.keys.hidden) { showKeys(false); return true; }
@@ -999,6 +1093,13 @@
       }
       if (msg.status_message != null) Shell.status.message(msg.status_message);
       if (msg.status_layer) Shell.layerStatus.set(msg.status_layer.name, msg.status_layer);
+      if (msg.source_toggle) {
+        var tool = entries["source:" + msg.source_toggle.id];
+        if (tool && tool.spec.toggle) {
+          tool.button.setAttribute("aria-pressed", String(msg.source_toggle.enabled));
+          tool.button.classList.toggle("on", msg.source_toggle.enabled);
+        }
+      }
       if (msg.status_dialog) show(msg.status_dialog);
       // Wait for MapLibre's sources and stormSet* functions before running map calls,
       // otherwise Hub's initial state replay hits _stormNoop and nothing displays.
@@ -1198,6 +1299,40 @@
     } catch (_err) {}
   }
 
+  function buildScreenshot() {
+    var camera = el("button", "st-pill");
+    camera.id = "st-screenshot";
+    camera.type = "button";
+    camera.title = "Save map screenshot" + keyTip("screenshot");
+    camera.setAttribute("aria-label", "Save map screenshot");
+    camera.innerHTML = svg("camera");
+    function saveScreenshot() {
+      if (camera.disabled) return;
+      var stamp = Shell.captureTime ? Shell.captureTime() : tl.state && tl.state.frameTime;
+      var when = stamp ? new Date(stamp) : new Date();
+      if (!Number.isFinite(when.getTime())) when = new Date();
+      var iso = when.toISOString();
+      var layers = Array.from(els.layers.querySelectorAll(".st-layer:not([hidden])"))
+        .map(function (node) { return node.textContent.trim(); });
+      camera.disabled = true;
+      window.StormCapture.screenshot({
+        time: iso.slice(0, 19).replace("T", " ") + " UTC",
+        status: [els.mode.textContent].concat(layers).join(" · ")
+      }).then(function (blob) {
+        var href = URL.createObjectURL(blob), link = el("a");
+        link.href = href;
+        link.download = "storm-" + iso.replace(/[:.]/g, "-") + ".png";
+        link.click();
+        setTimeout(function () { URL.revokeObjectURL(href); }, 1000);
+      }).catch(function (error) {
+        Shell.dialog.error("Map screenshot", error.message);
+      }).finally(function () { camera.disabled = false; });
+    }
+    camera.addEventListener("click", saveScreenshot);
+    Shell.actions.register("screenshot", saveScreenshot);
+    document.body.appendChild(camera);
+  }
+
   function start() {
     document.documentElement.style.setProperty("--mode", cfg.modeColor);
     window._stormNoWebgl = !!cfg.noWebgl;
@@ -1205,6 +1340,7 @@
     buildToolbar();
     buildStatus();
     buildSettings();
+    buildScreenshot();
     buildTimeline();
     Shell.layerOrder.build();
     buildKeys();
@@ -1212,7 +1348,13 @@
     bindKeys();
     fit();
     if (cfg.debugOpen) { buildDebug(); els.debug.hidden = false; }
-    if (window.ResizeObserver) new ResizeObserver(fit).observe(els.top);
+    if (window.ResizeObserver) {
+      new ResizeObserver(fit).observe(els.top);
+      var overlays = new ResizeObserver(fitDrawers);
+      [els.statusPill, els.timeline, document.getElementById("ar-controls")].forEach(function (item) {
+        if (item) overlays.observe(item);
+      });
+    }
     window.addEventListener("resize", fit);
     listen();
     Shell.on("ready", reportPerfMeta);

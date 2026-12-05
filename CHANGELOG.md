@@ -7,6 +7,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Fixed
+- Hazard clicks in the local browser app open one scrollable side panel with tabs for overlapping products. ARCHIVE uses the playback time for text and exposes SPC Days 4–8.
+- The browser toolbar scales with text size, preserves drawer pins and state in the overflow menu, and keeps pinned drawers above the playback controls. Configured station and overlay sources can appear on the toolbar.
+- Live and archive soundings use the desktop's MetPy Skew-T/log-p renderer with a hodograph, parcel traces, and wind barbs. Live comparison soundings overlay on the same diagram.
+- The local sounding window keeps the map interactive and adds per-level cursor readings, a parameter table, and PNG copy/save controls.
+- Both local modes use the shared vehicle comparison chart with a linked cursor, zoom, and up to three vehicles. Archive charts follow the playback clock.
+- The map camera button and screenshot shortcut save a composited PNG with map overlays, a UTC timestamp, and layer status.
+
 ### Changed
 - **Browser UI switchover & Qt removal (step 10 of `WEB_UI_PLAN.md`)**: `python main.py` and the launcher shortcuts/icons (`scripts/launch_storm.bat`, `webapp/shortcuts.py`, `setup.py`) now launch STORM's browser app directly (supporting `--case` and D1 `--hosted` read-only mode in `webapp/app.py`), with Qt-free one-time migration of legacy desktop settings (`webapp/store.py:export_desktop_settings`) and Qt-free offscreen observed-sounding & lidar builds (`web/replay/profiles.py` via Matplotlib `FigureCanvasAgg` + Pillow, `web/replay/lidar.py` via `LidarSession.heading_text`).
 - Removed all PyQt6 / QtWebEngine code and adapters (`qt_compat.py`, `ui/feeds/`, `ui/dialogs/`, `ui/controls/`, `ui/widgets/`, `ui/launch/`, `ui/studio/`, `ui/app/main_window*.py`, `ui/map/{bridge,widget,radar_layer,tile_scheme_handler}.py`, `ui/shortcuts.py`, `ui/text_scale.py`, `ui/settings_store.py`, `ui/session_state.py`, Qt test scripts, CI Qt setup, and `pyqt6*` dependencies in `envs/storm.yml`); `tests/test_qt_free_core.py` now guards the entire repository against PyQt6 or `qt_compat` imports.

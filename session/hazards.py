@@ -10,6 +10,12 @@ from data.hazards.feed import HazardFeed
 
 OUTLOOK_CATEGORIES = ("MRGL", "SLGHT", "ENH", "MDT", "HIGH")
 SPC_PRODUCTS = ("tor", "wind", "hail", "prob", "sig")
+SPC_DAY_PRODUCTS = {
+    1: ("outlook", "tor", "wind", "hail"),
+    2: ("outlook", "tor", "wind", "hail"),
+    3: ("outlook", "prob"),
+    **{day: ("prob",) for day in range(4, 9)},
+}
 # the SPC modes and the layer-health key each one lights
 MODE_LAYERS = {"outlook": "spc_outlook", **{p: f"spc_{p}" for p in SPC_PRODUCTS}}
 MODE_LABELS = {

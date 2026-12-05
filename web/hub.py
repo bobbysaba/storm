@@ -56,6 +56,12 @@ class Hub:
             self._state[key or f"status:{name}"] = msg
             self._send_locked(msg)
 
+    def notify(self, name: str, value) -> None:
+        """Send a status to connected browsers without retaining it for replay."""
+        msg = json.dumps({name: value}, separators=(",", ":"))
+        with self._lock:
+            self._send_locked(msg)
+
     def forget(self, key: str) -> None:
         """Stop sending a key to browsers that connect from now on."""
         with self._lock:

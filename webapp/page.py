@@ -64,9 +64,14 @@ def shell_head(base: str, token: str, shell_config: dict,
         )
     return ('<meta name="viewport" content="width=device-width, initial-scale=1"/>\n'
             f'  <link href="{base}{PREFIX}shell.css" rel="stylesheet"/>\n'
+            f'  <link href="{base}/web/timeseries.css" rel="stylesheet"/>\n'
             f"  <script>window.STORM_WEB = {_json(cfg)};</script>\n"
             f'  <script src="{base}/web/shim.js"></script>\n'
-            f'  <script src="{base}{PREFIX}shell.js"></script>'
+            f'  <script src="{base}{PREFIX}shell.js"></script>\n'
+            f'  <script src="{base}/web/timeseries.js"></script>\n'
+            f'  <script src="{base}{PREFIX}hazard_panel.js"></script>\n'
+            f'  <script src="{base}{PREFIX}soundings.js"></script>\n'
+            f'  <script src="{base}{PREFIX}capture.js"></script>'
             f"{extra}")
 
 

@@ -29,6 +29,7 @@ class _Product:
         self.lock = threading.Lock()            # one fetch at a time
         self.text = ""
         self.until = 0.0
+        self.archive_stamp = None
 
 
 class HazardText:
@@ -37,7 +38,7 @@ class HazardText:
         self._lock = threading.Lock()
         self._layers: dict[str, dict[str, _Product]] = {}
 
-    def tag(self, layer: str, collections: list[str]) -> list[str]:
+    def tag(self, layer: str, collections: list[str], spc_day: int = 1) -> list[str]:
         """The layer's GeoJSON strings with text_key and text_tab added to each
         feature that has text. They replace what the layer held."""
         with self._lock:
@@ -48,8 +49,9 @@ class HazardText:
             data = json.loads(collection)
             for feature in data.get("features", []):
                 props = feature.get("properties") or {}
+                feature["properties"] = props
                 for title, kind, identifier in discussion.targets(
-                        {"source": SOURCES[layer], "properties": props}, 1):
+                        {"source": SOURCES[layer], "properties": props}, spc_day):
                     key = f"{kind}-{hashlib.sha256(identifier.encode()).hexdigest()[:16]}"
                     # an outlook keeps its key from one issuance to the next, so
                     # new polygons mean its text is fetched again
@@ -67,7 +69,7 @@ class HazardText:
         with self._lock:
             self._layers = {}
 
-    def get(self, key: str) -> dict | None:
+    def get(self, key: str, archive_stamp: str | None = None) -> dict | None:
         """{"title", "text"} for a held hazard, fetching if needed (blocking);
         None for a key the server doesn't hold."""
         with self._lock:
@@ -75,8 +77,14 @@ class HazardText:
         if product is None:
             return None
         with product.lock:
-            if self._clock() >= product.until:
-                text = self._fetch(product.kind, product.identifier)
+            stamp = archive_stamp if product.kind in ("swo", "watch") else None
+            if self._clock() >= product.until or stamp != product.archive_stamp:
+                identifier = f"{product.identifier}|{stamp}" if stamp else product.identifier
+                if archive_stamp is None:
+                    text = self._fetch(product.kind, identifier)
+                else:
+                    text = self._fetch(product.kind, identifier, archive=True)
+                product.archive_stamp = stamp
                 keep = KEEP_S
                 if text.startswith("Failed to load discussion"):
                     # the reason is for the log, not the public

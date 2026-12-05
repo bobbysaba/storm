@@ -106,8 +106,8 @@ def reflow(text: str) -> str:
 def short_title(title: str) -> str:
     """A product's tab label, when more than one was clicked."""
     t = title.upper()
-    if "CONVECTIVE OUTLOOK" in t:
-        return "Day 1"
+    if t.startswith("DAY ") and "CONVECTIVE OUTLOOK" in t:
+        return "Day " + title.split()[1]
     if "MESOSCALE DISCUSSION" in t:
         return "MD " + title.split()[-1]
     if "TORNADO WATCH" in t:
