@@ -598,7 +598,7 @@ class ArchiveRuntime:
 
         # Sounding
         snd = self.sounding
-        snd.map_mode.connect(lambda mode: self.hub.status("sounding_mode", mode))
+        snd.map_mode.connect(self._set_sounding_map_mode)
         snd.prompt.connect(lambda text, *_: self._notice(text))
         snd.notice.connect(self._notice)
         snd.loaded.connect(lambda sset, avail: self._push_sounding(sset, compare=False, available=avail))
@@ -2636,21 +2636,23 @@ class ArchiveRuntime:
                              key="surface:plots_vis")
         return True
 
+    def _set_sounding_map_mode(self, mode: str) -> None:
+        if mode == "obs":
+            self.hub.publish("stormSetSoundingStations", [self.sounding_stations_geojson], key="sounding:stations")
+        else:
+            self.hub.publish("stormClearSoundingStations", [], key="sounding:stations")
+
     def cmd_sounding(self, action: str, value=None) -> bool:
         if action == "activate":
             self._enter_click_mode("")
             mode = str(value or "obs")
             if mode == "hrrr":
                 mode = "obs"
-            if mode == "obs":
-                self.hub.publish("stormSetSoundingStations", [self.sounding_stations_geojson], key="sounding:stations")
             self.sounding.activate(mode)
         elif action == "deactivate":
             self.sounding.deactivate()
         elif action == "mode":
             mode = str(value or "obs")
-            if mode == "obs":
-                self.hub.publish("stormSetSoundingStations", [self.sounding_stations_geojson], key="sounding:stations")
             self.sounding.set_mode(mode)
         elif action == "provider":
             self.sounding.fetch_provider()

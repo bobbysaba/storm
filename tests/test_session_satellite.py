@@ -175,3 +175,21 @@ def test_feed_events_pass_through():
     feed.fetch_error.emit("boom")
     feed.meso_sectors_updated.emit({1: None})
     assert got == [("layer_error", "boom"), ("meso_sectors_updated", {1: None})]
+
+
+def test_scrubbed_timestamp_survives_a_rolling_cache():
+    session, feed, got = make()
+    session.set_mode("conus")
+    feed.frames_updated.emit("conus", [Frame(0), Frame(5), Frame(10)])
+    session.request_frame(1)
+    del got[:]
+
+    feed.frames_updated.emit("conus", [Frame(5), Frame(10), Frame(15)])
+    assert session.frame == 0
+    assert session.frames()[session.frame].timestamp == Frame(5).timestamp
+    assert "show_frame" not in names(got)
+
+    frames = [Frame(10), Frame(15), Frame(20)]
+    feed.frames_updated.emit("conus", frames)
+    assert session.frame == 0
+    assert ("show_frame", frames[0]) in got

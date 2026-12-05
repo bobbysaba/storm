@@ -97,9 +97,9 @@ class SatelliteSession:
 
     def request_frame(self, index: int) -> None:
         """The controls asked for this frame."""
-        self.frame = index
         frames = self.frames()
-        if frames and index < len(frames):
+        if 0 <= index < len(frames):
+            self.frame = index
             self.show_frame.emit(frames[index])
 
     def set_looping(self, looping: bool) -> None:
@@ -117,12 +117,22 @@ class SatelliteSession:
     # ── data ────────────────────────────────────────────────────────────
 
     def _on_frames(self, mode: str, frames: list) -> None:
+        previous = self.frames(mode)
+        was_live = self.at_latest and not self.looping
+        shown = previous[self.frame] if mode == self.mode and 0 <= self.frame < len(previous) else None
         self.cache[mode] = frames
         if mode == self.mode and frames:
             self.layer_success.emit(frames[-1].timestamp)
-            was_live = self.at_latest
-            self._set_size(len(frames))
-            if was_live:
+            if shown is not None and not was_live:
+                self._frames = len(frames)
+                self.frame = next((i for i, frame in enumerate(frames)
+                                   if frame.timestamp >= shown.timestamp), len(frames) - 1)
+                self.cache_size.emit(len(frames))
+                if frames[self.frame].timestamp != shown.timestamp:
+                    self.show_frame.emit(frames[self.frame])
+            else:
+                self._set_size(len(frames))
+            if was_live or shown is None:
                 self.show_frame.emit(frames[-1])
                 self.status.emit(f"GOES {mode.upper()} {frames[-1].time_str}")
                 if not self.looping:

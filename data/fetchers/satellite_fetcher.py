@@ -168,7 +168,10 @@ class SatelliteFeed:
                 fn()
             except Exception as exc:
                 log.warning("SatelliteFeed[%s]: %s", key, exc)
-                self.fetch_error.emit(str(exc))
+                mode = self._active_mode
+                if ((key == "caps" and mode == "conus")
+                        or (mode.startswith("meso") and key in (mode, f"{mode}_hist", "meso_caps"))):
+                    self.fetch_error.emit(str(exc))
             finally:
                 with self._lock:
                     self._inflight[key] = False
@@ -176,6 +179,22 @@ class SatelliteFeed:
 
 
     def _worker_caps(self):
+        self._spawn("meso_caps", self._worker_meso_caps)
+        with urlopen(NOWCOAST_CAPS_URL, timeout=REQUEST_TIMEOUT) as resp:
+            root = ET.fromstring(resp.read())
+        times = _parse_nowcoast_times(root)
+        if not times:
+            raise ValueError("nowCOAST returned no GOES frame times")
+        timestamps = sorted({_parse_time(t) for t in times})
+        frames = [SatFrame(timestamp=t, png=b"", bbox=list(CONUS_BBOX))
+                  for t in timestamps[-MAX_FRAMES:]]
+        with self._lock:
+            if frames == self._frames["conus"]:
+                return
+            self._frames["conus"] = frames
+        self.frames_updated.emit("conus", frames)
+
+    def _worker_meso_caps(self):
         with urlopen(IEM_CAPS_URL, timeout=REQUEST_TIMEOUT) as resp:
             iem_xml = resp.read()
         iem_root = ET.fromstring(iem_xml.decode("utf-8", errors="replace"))
@@ -187,26 +206,6 @@ class SatelliteFeed:
             "SatelliteFeed: IEM caps MESO-1=%s  MESO-2=%s",
             sectors.get(1), sectors.get(2),
         )
-
-        try:
-            with urlopen(NOWCOAST_CAPS_URL, timeout=REQUEST_TIMEOUT) as resp:
-                nc_xml = resp.read()
-            nc_root = ET.fromstring(nc_xml.decode("utf-8", errors="replace"))
-            times   = _parse_nowcoast_times(nc_root)
-            if times:
-                frames = [
-                    SatFrame(timestamp=_parse_time(t), png=b"", bbox=list(CONUS_BBOX))
-                    for t in times[-MAX_FRAMES:]
-                ]
-                with self._lock:
-                    self._frames["conus"] = frames
-                self.frames_updated.emit("conus", list(frames))
-                log.debug(
-                    "SatelliteFeed: nowCOAST CONUS times=%d (latest: %s)",
-                    len(times), times[-1],
-                )
-        except Exception as exc:
-            log.warning("SatelliteFeed: nowCOAST caps error: %s", exc)
 
     def _worker_meso(self, idx: int):
         with self._lock:
@@ -233,7 +232,7 @@ class SatelliteFeed:
         if not bbox:
             # caps may not have arrived yet — fetch them first.
             try:
-                self._worker_caps()
+                self._worker_meso_caps()
             except Exception as exc:
                 log.warning("SatelliteFeed: caps fetch in history worker failed: %s", exc)
             with self._lock:
@@ -263,7 +262,10 @@ class SatelliteFeed:
     def _push_frame(self, mode: str, frame: SatFrame):
         with self._lock:
             cache = self._frames.setdefault(mode, [])
+            if cache and cache[-1].bbox == frame.bbox and cache[-1].png == frame.png:
+                return
             cache.append(frame)
+            cache.sort(key=lambda item: item.timestamp)
             if runtime_flags.FLAGS.lite_mode:
                 del cache[:-MAX_FRAMES]
             else:

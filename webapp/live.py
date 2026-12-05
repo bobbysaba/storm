@@ -45,7 +45,7 @@ from data.ingest.obs_file_watcher import ObsFileFeed
 from data.radar.feed import RadarFeed, normalize_site
 from data.radar.stations import NEXRAD_SITES, NOT_NEAREST_SITES
 from data.sources import layer_key
-from data.stations.sounding_stations import STATIONS as RAOB_STATIONS
+from data.stations.sounding_stations import STATIONS as RAOB_STATIONS, build_stations_geojson
 from network import shared_items as net_shared_items
 from network.annotation_sync import AnnotationSync
 from network.broker import BrokerClient
@@ -139,7 +139,9 @@ class _LoopInputs:
     def __init__(self, rt: LiveRuntime):
         self._rt = rt
 
-    def radar_enabled(self): return self._rt.radar.enabled   # a property
+    def radar_enabled(self):
+        radar = self._rt.radar
+        return radar.enabled and bool(radar.scans())
     def radar_playback(self):
         scans = self._rt.radar.scans()
         return Playback([s.scan_time for s in scans], self._rt.radar.frame,
@@ -191,8 +193,8 @@ def _load_deploy_locs_geojson(path_str: str) -> str | None:
                 if num_k in props:
                     try:
                         props[num_k] = float(props[num_k])
-                    except ValueError:
-                        pass
+                    except (TypeError, ValueError):
+                        props[num_k] = None
             features.append({"type": "Feature",
                              "geometry": {"type": "Point", "coordinates": [lon, lat]},
                              "properties": props})
@@ -250,17 +252,19 @@ class LiveRuntime:
         self.radar = RadarSession(feed=RadarFeed(backfill=FRAMES))
         self.radar_board = RadarBoard(hub, positions_at=self._positions_at)
         self.radar_board.attach(self.radar)
-        self._radar_timer = RepeatingTimer(self.radar.advance, self._radar_speed_ms)
+        self._radar_timer = RepeatingTimer(self._advance_radar, self._radar_speed_ms)
         default_site = _nearest_site(config.HOME_LAT, config.HOME_LON)
         self.radar.configure(default_site, RADAR_PRODUCTS[0])
 
         # Satellite
         self._sat_speed_ms = 500
         self._sat_opacity = 0.75
+        self._sat_dimmed = False
+        self._sat_shown_time = ""
         self._sat_frames: OrderedDict[str, bytes] = OrderedDict()
         self._meso_available: dict[int, bool] = {1: False, 2: False}
         self.satellite = SatelliteSession(feed=SatelliteFeed())
-        self._sat_timer = RepeatingTimer(self.satellite.advance, self._sat_speed_ms)
+        self._sat_timer = RepeatingTimer(self._advance_satellite, self._sat_speed_ms)
 
         # Hazards
         self.hazard_text = HazardText()
@@ -397,6 +401,9 @@ class LiveRuntime:
         self._annotations_visible = True
         self._station_plots_visible = True
         self._deploy_locs_visible = False
+        self._deploy_locs_metric = "rank_abi"
+        self._deploy_locs_threshold = 1
+        self._deploy_locs_size = 6
         self._deploy_locs_geojson = _load_deploy_locs_geojson(
             getattr(settings.map, "deployment_locations", "")
         )
@@ -460,6 +467,7 @@ class LiveRuntime:
         self.hub.publish("stormSetRadarStations", [json.dumps(self.radar_sites)], key="radar:stations")
         if self._deploy_locs_geojson and not runtime_flags.FLAGS.disable_deploy_locs:
             self.hub.publish("stormLoadDeployLocs", [self._deploy_locs_geojson], key="deploy_locs:data")
+            self.cmd_deploy_locs("metric")
         self._push_overlay_sources()
 
     def stop(self) -> None:
@@ -552,6 +560,7 @@ class LiveRuntime:
         self.hub.publish("stormHideRadarGL", [], key="radar:frame")
         self.hub.publish("stormHideRadarPNG", [])
         self._push_radar_state()
+        self._layer_status("radar", "off", "")
 
     def _on_radar_loop(self, running: bool) -> None:
         if running:
@@ -581,7 +590,6 @@ class LiveRuntime:
                 self.hub.publish("stormHideRadarPNG", [])
                 self.hub.publish("stormSetRadarGL", [meta, token], key="radar:frame")
         self._push_radar_frames()
-        self.loop.publish_radar()
 
     def _push_radar_state(self) -> None:
         self.hub.status("radar_state", {
@@ -597,6 +605,7 @@ class LiveRuntime:
         })
 
     def _push_radar_frames(self) -> None:
+        self.loop.radar_toggled()
         scans = self.radar.scans()
         self.hub.status("radar_frames", {
             "frame": self.radar.frame,
@@ -616,9 +625,34 @@ class LiveRuntime:
         s.visible.connect(lambda on: self.hub.publish("stormSetSatelliteVisible", [on], key="sat:vis"))
         s.clear_frame.connect(lambda: self.hub.publish("stormClearSatelliteFrame", [], key="sat:frame"))
         s.loop.connect(self._on_sat_loop)
-        s.show_frame.connect(self._show_sat_frame)
+        s.show_frame.connect(self._on_satellite_session_frame)
         s.meso_sectors_updated.connect(self._on_meso_sectors_updated)
-        s.frames_updated.connect(lambda _m, _f: self._push_sat_state())
+        s.frames_updated.connect(self._on_satellite_frames)
+        s.reset.connect(self._reset_satellite_frame)
+        s.visible.connect(lambda _on: self._push_sat_state())
+
+    def _reset_satellite_frame(self) -> None:
+        self._sat_shown_time = ""
+        self.loop.mark_tiles_idle()
+
+    def _advance_radar(self) -> None:
+        if self.radar.looping and self.loop.ready_to_step():
+            self.radar.advance()
+
+    def _advance_satellite(self) -> None:
+        if self.satellite.looping and self.loop.ready_to_step():
+            self.satellite.advance()
+
+    def _on_satellite_session_frame(self, frame) -> None:
+        if not (self.loop.driver() == "radar" and self.loop.loop_time is not None):
+            if not frame.png:
+                self.loop.mark_tiles_pending()
+            self._show_sat_frame(frame)
+        self.loop.publish_satellite()
+
+    def _on_satellite_frames(self, mode, _frames) -> None:
+        self.loop.satellite_changed(mode)
+        self._push_sat_state()
 
     def _on_meso_sectors_updated(self, secs) -> None:
         if isinstance(secs, dict):
@@ -639,9 +673,11 @@ class LiveRuntime:
             self._sat_timer.start()
         else:
             self._sat_timer.stop()
+        self.loop.publish_satellite()
         self._push_sat_state()
 
     def _show_sat_frame(self, frame) -> None:
+        self._sat_shown_time = frame.timestamp.isoformat()
         token = f"{self.satellite.mode}-{frame.frame_id}"
         data = frame.png
         if data:
@@ -667,7 +703,7 @@ class LiveRuntime:
             "looping": self.satellite.looping,
             "mesoAvailable": {"1": self._meso_available.get(1, False), "2": self._meso_available.get(2, False)},
             "times": [f.timestamp.isoformat() for f in frames],
-            "latestTime": frames[-1].timestamp.isoformat() if frames else "",
+            "shownTime": self._sat_shown_time if not self._sat_dimmed else "",
         })
         self._push_timeline()
 
@@ -677,6 +713,19 @@ class LiveRuntime:
         self.radar.layer_active.connect(lambda _on: lp.radar_toggled())
         lp.satellite_frame.connect(lambda _i, frame, render: self._show_sat_frame(frame) if render else None)
         lp.satellite_live.connect(lambda _i, frame: self._show_sat_frame(frame))
+        lp.satellite_dim.connect(self._set_satellite_dimmed)
+        lp.satellite_synced.connect(lambda synced: self.satellite.set_looping(False)
+                                    if synced and self.satellite.looping else None)
+        lp.update_satellite_sync()
+
+    def _set_satellite_dimmed(self, dimmed: bool) -> None:
+        self._sat_dimmed = dimmed
+        self._push_satellite_opacity()
+        self._push_sat_state()
+
+    def _push_satellite_opacity(self) -> None:
+        self.hub.publish("stormSetSatelliteOpacity", [0 if self._sat_dimmed else self._sat_opacity],
+                         key="sat:opacity")
 
     def _push_timeline(self) -> None:
         radar_ms = [int(s.scan_time.timestamp() * 1000) for s in self.radar.scans()]
@@ -814,9 +863,15 @@ class LiveRuntime:
                          [spec["product"], url, spec["source_layer"], w, s, e, n,
                           spec["minzoom"], spec["maxzoom"], spec["units"]])
 
+    def _set_sounding_map_mode(self, mode: str) -> None:
+        stations = [build_stations_geojson()] if mode == "obs" else []
+        fn = "stormSetSoundingStations" if stations else "stormClearSoundingStations"
+        self.hub.publish(fn, stations, key="sounding:stations")
+        self.hub.publish("stormSetSoundingPointMode", [mode == "hrrr"], key="sounding:point")
+
     def _wire_sounding(self) -> None:
         snd = self.sounding
-        snd.map_mode.connect(lambda mode: self.hub.status("sounding_mode", mode))
+        snd.map_mode.connect(self._set_sounding_map_mode)
         snd.prompt.connect(lambda text, *_: self.hub.status("status_message", text))
         snd.notice.connect(lambda text: self.hub.status("status_message", text))
         snd.loaded.connect(lambda sset, available: self._push_sounding(sset, compare=False, available=available))
@@ -1293,6 +1348,8 @@ class LiveRuntime:
             return
         if prev == "measure":
             self.map_tools.exit()
+        elif prev == "sounding":
+            self.sounding.deactivate()
         elif prev == "route_pick":
             self._route["pickMode"] = ""
             self.hub.publish("stormSetRoutePickMode", [False])
@@ -1324,7 +1381,7 @@ class LiveRuntime:
         mt.prompt.connect(lambda text: self.hub.status("status_message", text))
 
     def _layer_status(self, name: str, level: str, text: str) -> None:
-        self.hub.status("status_layer", {"name": name, "level": level, "text": text})
+        self.hub.status("status_layer", {"name": name, "level": level, "text": text}, key=f"layer:{name}")
 
     # -- HTTP GET endpoints ---------------------------------------------------
 
@@ -1399,8 +1456,9 @@ class LiveRuntime:
         app.on_slot("on_track_point_move",
                     lambda pid, lat, lon, keep=False: self.track.move_point(pid, float(lat), float(lon), bool(keep)))
         app.on_slot("on_radar_station_click", self._on_radar_station_click)
-        app.on_slot("on_sounding_click", lambda sid, lat=0.0, lon=0.0: self.cmd_sounding(
-            "obs", {"id": sid, "lat": lat, "lon": lon}))
+        app.on_slot("on_sounding_click", self.sounding.click_map)
+        app.on_slot("on_obs_station_click", self.sounding.click_station)
+        app.on_slot("on_satellite_idle", self.loop.mark_tiles_idle)
         app.on_slot("on_asos_bbox", self.surface.box_drawn)
         app.on_slot("on_asos_box_cancelled", self.surface.box_cancelled)
         app.on_slot("on_radar_gl_failed", self._on_radar_gl_failed)
@@ -1623,7 +1681,7 @@ class LiveRuntime:
             "launchSatellite": self.satellite.mode,
             "contours": {"label": self.contour_source.short} if self.contour_source else None,
             "overlays": [{"id": s.id, "label": s.short or s.name} for s in overlays if s.where != "toolbar"],
-            "deployLocs": bool(self._deploy_locs_geojson),
+            "deployLocs": bool(self._deploy_locs_geojson) and not runtime_flags.FLAGS.disable_deploy_locs,
             "nlcd": (tiles_dir / "storm_nlcd.mbtiles").is_file() if tiles_dir else False,
             "satBasemap": (tiles_dir / "satellite.mbtiles").is_file() if tiles_dir else False,
             "sharedItemsUrl": bool(self._shared_items_url),
@@ -1664,15 +1722,24 @@ class LiveRuntime:
         if action == "active":
             self.satellite.set_active(bool(value))
         elif action == "mode":
-            self.satellite.set_mode(str(value))
+            if value not in ("", "conus", "meso1", "meso2"):
+                return False
+            self.satellite.set_mode(value)
+            if not value:
+                self._layer_status("satellite", "off", "")
+            self.loop.satellite_changed(value)
+            self.loop.publish_satellite()
+            self._push_sat_state()
         elif action == "band":
             if hasattr(self.satellite.feed, "set_band"):
                 self.satellite.feed.set_band(str(value))
         elif action == "opacity":
             self._sat_opacity = max(0.1, min(1.0, float(value)))
-            self.hub.publish("stormSetSatelliteOpacity", [self._sat_opacity], key="sat:opacity")
+            self._push_satellite_opacity()
             self._push_sat_state()
         elif action == "loop":
+            if value and self.loop.driver() != "satellite":
+                return False
             self.satellite.set_looping(bool(value))
         elif action == "frame":
             self.satellite.request_frame(int(value))
@@ -1705,8 +1772,12 @@ class LiveRuntime:
             if picked is not None:
                 drv, idx = picked
                 if drv == "satellite":
+                    if self.satellite.looping:
+                        self.satellite.set_looping(False)
                     self.satellite.request_frame(idx)
                 else:
+                    if self.radar.looping:
+                        self.radar.set_looping(False)
                     self.radar.show_frame(idx)
         elif action == "live":
             if driver == "satellite":
@@ -1851,10 +1922,11 @@ class LiveRuntime:
 
     def cmd_sounding(self, action: str, value=None) -> bool:
         if action == "activate":
-            self._enter_click_mode("")
+            self._enter_click_mode("sounding")
             self.sounding.activate(str(value or "hrrr"))
         elif action == "deactivate":
-            self.sounding.deactivate()
+            if self._click_mode == "sounding":
+                self._enter_click_mode("")
         elif action == "mode":
             self.sounding.set_mode(str(value))
         elif action == "provider":
@@ -1957,15 +2029,28 @@ class LiveRuntime:
         return True
 
     def cmd_deploy_locs(self, action: str, value=None, metric: str = "rank_abi") -> bool:
+        defaults = {"rank_abi": 1, "rank_aoi": 1, "rqi": 0.8}
         if action == "visible":
             self._deploy_locs_visible = bool(value)
             self.hub.publish("stormSetDeployLocsVisible", [self._deploy_locs_visible], key="deploy_locs:vis")
-        elif action == "metric":
+        elif action == "metric" and metric in defaults:
+            self._deploy_locs_metric = metric
+            self._deploy_locs_threshold = defaults[metric]
             self.hub.publish("stormSetDeployLocsMetric", [metric], key="deploy_locs:metric")
-        elif action == "filter":
-            self.hub.publish("stormSetDeployLocsFilter", [metric, float(value)], key="deploy_locs:filter")
+        elif action == "filter" and metric == self._deploy_locs_metric:
+            self._deploy_locs_threshold = float(value)
         elif action == "size":
-            self.hub.publish("stormSetDeployLocsSize", [int(value)], key="deploy_locs:size")
+            self._deploy_locs_size = max(2, min(20, int(value)))
+            self.hub.publish("stormSetDeployLocsSize", [self._deploy_locs_size], key="deploy_locs:size")
+        else:
+            return False
+        if action in ("metric", "filter"):
+            self.hub.publish("stormSetDeployLocsFilter", [self._deploy_locs_metric, self._deploy_locs_threshold],
+                             key="deploy_locs:filter")
+        self.hub.status("deploy_locs_state", {
+            "visible": self._deploy_locs_visible, "metric": self._deploy_locs_metric,
+            "threshold": self._deploy_locs_threshold, "size": self._deploy_locs_size,
+        })
         return True
 
     def cmd_annotate(self, action: str, **kw) -> bool | dict:

@@ -421,3 +421,57 @@ def test_vehicle_mode_inputs_gps_broker_badges_and_headless_publish(tmp_path, mo
     assert srv.stopped.wait(2)
     app.stop()
     assert stopped_obs == [True]
+
+
+def test_live_pickers_and_satellite_scrub(tmp_path, monkeypatch):
+    from data.fetchers.satellite_fetcher import SatFrame
+    from data.stations.sounding_stations import STATIONS
+
+    app, hub = _make_app(tmp_path)
+    for target in ("data.radar.feed.RadarFeed.start", "data.radar.feed.RadarFeed.fetch_now",
+                   "data.hazards.feed.HazardFeed.start", "data.hazards.feed.HazardFeed.fetch_now",
+                   "data.fetchers.satellite_fetcher.SatelliteFeed.start",
+                   "data.fetchers.satellite_fetcher.SatelliteFeed.fetch_history"):
+        monkeypatch.setattr(target, lambda *_: None)
+
+    app.commands.run("launch_start", {"request": {"mode": "viewer"}})
+    try:
+        rt = app.runtime
+        assert app.commands.run("radar", {"action": "stations", "value": True})
+        app.commands.run("bridge", {"slot": "on_radar_station_click", "args": ["KFWS"]})
+        assert rt.radar.site == "KFWS"
+        assert not _status(hub, "radar_state")["stations"]
+
+        assert app.commands.run("sounding", {"action": "activate", "value": "obs"})
+        message = json.loads(hub._state["sounding:stations"])
+        assert message["fn"] == "stormSetSoundingStations"
+        feature = json.loads(message["args"][0])["features"][0]
+        sid = feature["properties"]["id"]
+        station = STATIONS[sid]
+        calls = []
+        monkeypatch.setattr(rt.sounding._obs, "fetch", lambda *args: calls.append(args))
+        app.commands.run("bridge", {"slot": "on_obs_station_click", "args": [
+            sid, station["name"], station["lat"], station["lon"], station["elev"],
+        ]})
+        assert calls == [(sid, station["name"], station["lat"], station["lon"], station["elev"])]
+        app.commands.run("sounding", {"action": "deactivate"})
+        assert json.loads(hub._state["sounding:stations"])["fn"] == "stormClearSoundingStations"
+
+        rt.radar.set_enabled(True)
+        app.commands.run("satellite", {"action": "mode", "value": "conus"})
+        frames = [SatFrame(T0 + timedelta(minutes=i), b"", []) for i in (0, 5, 10)]
+        rt.satellite.feed.frames_updated.emit("conus", frames)
+        past = int(T0.timestamp() * 1000)
+        app.commands.run("timeline", {"action": "scrub", "value": past})
+        assert _status(hub, "timeline")["frameTime"] == past
+        assert json.loads(hub._state["sat:frame"])["args"] == [frames[0].time_iso]
+
+        radar_scans = [_scan(5), _scan(10)]
+        rt.radar.cache[f"{rt.radar.site}/{rt.radar.product}"] = radar_scans
+        rt.radar._set_size(len(radar_scans))
+        app.commands.run("timeline", {"action": "scrub", "value": past + 300_000})
+        assert json.loads(hub._state["sat:frame"])["args"] == [frames[1].time_iso]
+        app.commands.run("timeline", {"action": "live"})
+        assert json.loads(hub._state["sat:frame"])["args"] == [frames[-1].time_iso]
+    finally:
+        app.stop()

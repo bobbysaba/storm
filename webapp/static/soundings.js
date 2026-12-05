@@ -56,32 +56,55 @@
     plot.addEventListener("pointerleave", clear);
   }
 
-  var groups = [
-    ["Parcel", [
-      ["sbcape", "SB CAPE", "J/kg"], ["sbcin", "SB CIN", "J/kg"],
-      ["mlcape", "ML CAPE", "J/kg"], ["mlcin", "ML CIN", "J/kg"],
-      ["mucape", "MU CAPE", "J/kg"], ["mucin", "MU CIN", "J/kg"]]],
-    ["Heights", [["sblcl", "SB LCL", "m AGL"], ["sblfc", "SB LFC", "m AGL"], ["sbel", "SB EL", "m AGL"]]],
-    ["Wind", [["srh01", "0–1 km SRH", "m²/s²"], ["srh03", "0–3 km SRH", "m²/s²"], ["shear06", "0–6 km shear", "kt"]]],
-    ["Composite", [["stp", "STP", ""], ["scp", "SCP", ""]]]
-  ];
+  function formatValue(params, key, digits) {
+    var value = params[key];
+    return value == null ? "—" : value.toFixed(digits);
+  }
 
   function parameterTable(slot) {
+    var params = slot.params || {};
     var area = make("div", "st-sounding-params");
-    area.setAttribute("aria-label", "Sounding parameters");
-    groups.forEach(function (group) {
-      var block = make("section");
-      block.appendChild(make("h3", "", group[0]));
-      var list = make("dl");
-      group[1].forEach(function (field) {
-        var value = (slot.params || {})[field[0]];
-        list.append(make("dt", "", field[1]), make("dd", "",
-          value == null ? "—" : value.toFixed(field[2] ? 0 : 1) + (field[2] ? " " + field[2] : "")));
+    function table(caption, columns, rows) {
+      var node = make("table");
+      var title = make("caption", "", caption);
+      var head = make("thead"), headings = make("tr"), body = make("tbody");
+      columns.forEach(function (text) {
+        var th = make("th", "", text);
+        th.scope = "col";
+        headings.appendChild(th);
       });
-      block.appendChild(list);
-      area.appendChild(block);
+      head.appendChild(headings);
+      rows.forEach(function (row) {
+        var tr = make("tr"), th = make("th", "", row[0]);
+        th.scope = "row";
+        tr.appendChild(th);
+        row[1].forEach(function (key) { tr.appendChild(make("td", "", formatValue(params, key, 0))); });
+        body.appendChild(tr);
+      });
+      node.append(title, head, body);
+      return node;
+    }
+    area.append(
+      table("Parcels", ["Parcel", "CAPE (J/kg)", "CIN (J/kg)", "LCL (m)", "LFC (m)", "EL (m)"],
+        ["sb", "ml", "mu"].map(function (key) {
+          return [key.toUpperCase(), ["cape", "cin", "lcl", "lfc", "el"].map(function (suffix) { return key + suffix; })];
+        })),
+      table("Kinematics", ["Layer", "Shear (kt)", "SRH (m²/s²)", "SRW (kt)"],
+        [["0–500 m", "_500"], ["0–1 km", "01"], ["0–3 km", "03"], ["0–6 km", "06"]].map(function (row) {
+          return [row[0], ["shear", "srh", "srw"].map(function (key) { return key + row[1]; })];
+        }))
+    );
+    var composites = make("div", "st-sounding-composites");
+    ["stp", "scp"].forEach(function (key) {
+      composites.append(make("span", "st-muted", key.toUpperCase()), make("b", "", formatValue(params, key, 1)));
     });
+    area.appendChild(composites);
     return area;
+  }
+
+  function utcTime(value) {
+    var time = new Date(value);
+    return Number.isNaN(time.getTime()) ? value : time.toISOString().slice(0, 16).replace("T", " ") + "Z";
   }
 
   function render() {
@@ -89,24 +112,41 @@
     var title = make("h2", "", primary.title);
     title.id = "st-sounding-title";
     var slot = primary.soundings[index];
-    var meta = make("p", "st-muted", [slot.time,
+    var meta = make("p", "st-muted st-sounding-meta", [utcTime(slot.time),
       slot.lat != null && slot.lon != null ? slot.lat.toFixed(2) + ", " + slot.lon.toFixed(2) : ""]
       .filter(Boolean).join(" · "));
-    var slots = make("div", "st-row");
-    slots.setAttribute("aria-label", "Sounding time slots");
+    var slots = make("div", "st-sounding-slots");
     if (primary.soundings.length > 1) {
-      primary.soundings.forEach(function (item, i) {
-        var tab = button(item.label || item.time || "Profile " + (i + 1), function () {
-          index = i;
-          render();
-        });
-        tab.dataset.focusKey = "slot-" + i;
-        tab.setAttribute("aria-pressed", String(i === index));
-        slots.appendChild(tab);
+      var slider = make("input", "st-slider");
+      slider.type = "range";
+      slider.min = "0";
+      slider.max = String(primary.soundings.length - 1);
+      slider.value = String(index);
+      slider.dataset.focusKey = "slots";
+      slider.setAttribute("aria-label", "Sounding profile time");
+      var labels = make("div", "st-sounding-ticks");
+      function slotLabel(i) {
+        var profile = primary.soundings[i];
+        return profile.label || utcTime(profile.time) || "Profile " + (i + 1);
+      }
+      var active = make("b", "", slotLabel(index));
+      slider.setAttribute("aria-valuetext", active.textContent);
+      labels.append(make("span", "", slotLabel(0)), active,
+        make("span", "", slotLabel(primary.soundings.length - 1)));
+      slider.addEventListener("input", function () {
+        active.textContent = slotLabel(Number(slider.value));
+        slider.setAttribute("aria-valuetext", active.textContent);
       });
+      slider.addEventListener("change", function () {
+        index = Number(slider.value);
+        render();
+      });
+      slots.append(slider, labels);
     }
     var controls = make("div", "st-row");
     controls.setAttribute("aria-label", "Comparison soundings");
+    var sourceChip = make("span", "st-sounding-primary", label(primary.source));
+    controls.appendChild(sourceChip);
     Object.keys(primary.available || {}).forEach(function (source) {
       var comparison = compares.get(source);
       var tab = button(waiting.has(source) ? "Loading " + label(source) + "…" : label(source), function () {
@@ -155,7 +195,7 @@
     frame.appendChild(plot);
     var readout = make("p", "st-sounding-readout");
     trackPressure(frame, plot, readout, query);
-    var foot = make("div", "st-actions");
+    var actions = make("div", "st-actions");
     var save = make("a", "st-btn st-toggle", "Save PNG");
     save.href = plot.src;
     save.download = "storm-sounding-" + (slot.time || "profile").replace(/[^0-9A-Za-z-]/g, "-") + ".png";
@@ -170,10 +210,14 @@
     copy.hidden = !(navigator.clipboard && navigator.clipboard.write && window.ClipboardItem);
     var close = button("Close", function () { dialog.close(); });
     close.dataset.focusKey = "close";
-    foot.append(save, copy, close);
-    dialog.replaceChildren(title, meta, slots, controls, feedback, pending, frame, readout, parameterTable(slot), foot);
+    actions.append(save, copy, close);
+    var heading = make("div");
+    heading.append(title, meta);
+    var header = make("header", "st-sounding-header");
+    header.append(heading, actions);
+    dialog.replaceChildren(header, slots, controls, feedback, pending, frame, readout, parameterTable(slot));
     if (focusKey) {
-      var match = Array.from(dialog.querySelectorAll("button")).find(function (item) {
+      var match = Array.from(dialog.querySelectorAll("[data-focus-key]")).find(function (item) {
         return item.dataset.focusKey === focusKey;
       });
       if (match) match.focus();

@@ -41,7 +41,7 @@
     stormSetContourOverlay: 1, stormSetContourVisible: 1, stormClearContourOverlay: 1,
     stormSetSourceOverlay: 1, stormSetSourceOverlayVisible: 1,
     stormSetTrails: 1,
-    stormSetSoundingStations: 1, stormClearSoundingStations: 1,
+    stormSetSoundingStations: 1, stormClearSoundingStations: 1, stormSetSoundingPointMode: 1,
     stormSetRadarPNG: 1, stormHideRadarPNG: 1
   };
 
@@ -256,8 +256,8 @@
       ui.sat.modes.meso2.disabled = !s.mesoAvailable["2"];
     }
     if (s.opacity != null) ui.sat.op.value = String(Math.round(Number(s.opacity) * 100));
-    if (s.latestTime) {
-      var d = new Date(s.latestTime);
+    if (s.shownTime) {
+      var d = new Date(s.shownTime);
       ui.sat.satTime.textContent = !isNaN(d.getTime()) ? d.toISOString().slice(11, 16) + "Z" : "";
     } else {
       ui.sat.satTime.textContent = "";
@@ -571,22 +571,80 @@
   }
 
   // --- PREV LOCS drawer --------------------------------------------------------------------------
+  var deployLocs = { visible: false, metric: "rank_abi", threshold: 1, size: 6 };
   if (live.deployLocs) {
     Shell.drawers.register("prev_locs", {
       build: function (panel) {
         var row = el("div", "st-row");
-        var visBtn = btn("SHOW", "st-toggle", function () {
-          var next = !visBtn.classList.contains("active");
-          visBtn.classList.toggle("active", next);
-          cmd("deploy_locs", { action: "visible", value: next });
+        var show = btn("SHOW", "st-toggle", function () {
+          cmd("deploy_locs", { action: "visible", value: !deployLocs.visible });
         });
-        var metricSel = el("select", "st-select");
-        [["rank_abi", "ABI Rank"], ["rank_aoi", "AOI Rank"], ["rqi", "RQI"]].forEach(function (m) {
-          var o = el("option", "", m[1]); o.value = m[0]; metricSel.appendChild(o);
+        row.appendChild(show);
+        var metrics = {};
+        [["rank_abi", "RANK ABI"], ["rank_aoi", "RANK AOI"], ["rqi", "RQI"]].forEach(function (item) {
+          var metric = item[0];
+          metrics[metric] = btn(item[1], "st-toggle", function () {
+            if (deployLocs.metric !== metric) cmd("deploy_locs", { action: "metric", metric: metric });
+          });
+          row.appendChild(metrics[metric]);
         });
-        metricSel.addEventListener("change", function () { cmd("deploy_locs", { action: "metric", metric: metricSel.value }); });
-        row.append(visBtn, metricSel);
-        panel.appendChild(row);
+        var legend = el("div", "st-row st-deploy-legend");
+        legend.setAttribute("aria-label", "Deployment location legend");
+        var threshold = el("input", "st-slider");
+        threshold.type = "range";
+        threshold.setAttribute("aria-label", "Quality threshold");
+        var thresholdText = el("span", "st-muted");
+        function showThreshold() {
+          var value = Number(threshold.value);
+          thresholdText.textContent = deployLocs.metric === "rqi" ? "RQI ≥ " + (value / 10).toFixed(1)
+            : value === 1 ? "Rank 1 only" : "Ranks 1–" + value;
+          threshold.setAttribute("aria-valuetext", thresholdText.textContent);
+        }
+        threshold.addEventListener("input", showThreshold);
+        threshold.addEventListener("change", function () {
+          cmd("deploy_locs", { action: "filter", metric: deployLocs.metric,
+            value: Number(threshold.value) / (deployLocs.metric === "rqi" ? 10 : 1) });
+        });
+        var filterRow = el("div", "st-row");
+        filterRow.append(el("span", "st-muted", "Filter"), threshold, thresholdText);
+        var size = el("input", "st-slider");
+        size.type = "range"; size.min = "2"; size.max = "20";
+        size.setAttribute("aria-label", "Marker size");
+        var sizeText = el("span", "st-muted");
+        size.addEventListener("input", function () { sizeText.textContent = size.value + " px"; });
+        size.addEventListener("change", function () {
+          cmd("deploy_locs", { action: "size", value: Number(size.value) });
+        });
+        var sizeRow = el("div", "st-row");
+        sizeRow.append(el("span", "st-muted", "Size"), size, sizeText);
+        panel.append(row, legend, filterRow, sizeRow);
+        ui.updateDeployLocs = function () {
+          var rqi = deployLocs.metric === "rqi";
+          show.classList.toggle("active", deployLocs.visible);
+          show.setAttribute("aria-pressed", String(deployLocs.visible));
+          Object.keys(metrics).forEach(function (metric) {
+            var selected = metric === deployLocs.metric;
+            metrics[metric].classList.toggle("active", selected);
+            metrics[metric].setAttribute("aria-pressed", String(selected));
+          });
+          var labels = rqi ? ["0.8–1.0", "0.6–0.8", "0.4–0.6", "0.2–0.4", "0–0.2", "N/A"]
+            : ["1", "2", "3", "4", "5", "N/A"];
+          legend.replaceChildren();
+          ["#2DC653", "#A8C538", "#FFD166", "#FF8C42", "#EF233C", "#888888"].forEach(function (color, i) {
+            var entry = el("span", "st-muted");
+            var swatch = el("i");
+            swatch.style.backgroundColor = color;
+            entry.append(swatch, document.createTextNode(labels[i]));
+            legend.appendChild(entry);
+          });
+          threshold.min = rqi ? "0" : "1";
+          threshold.max = rqi ? "10" : "5";
+          threshold.value = String(deployLocs.threshold * (rqi ? 10 : 1));
+          showThreshold();
+          size.value = String(deployLocs.size);
+          sizeText.textContent = size.value + " px";
+        };
+        ui.updateDeployLocs();
       }
     });
   }
@@ -1417,11 +1475,16 @@
   Shell.on("ready", function () {
     attachMonitorBadge();
     syncActiveLayers();
+    Shell.drawers.available("prev_locs", live.deployLocs);
   });
   Shell.on("event", function (msg) {
     if (msg.fn && ALLOWED_FN[msg.fn] && typeof window[msg.fn] === "function") {
       try { window[msg.fn].apply(null, msg.args || []); } catch (e) { console.warn(msg.fn, e); }
       if (Shell.layerOrder) Shell.layerOrder.changed();
+    }
+    if (msg.deploy_locs_state) {
+      deployLocs = msg.deploy_locs_state;
+      if (ui.updateDeployLocs) ui.updateDeployLocs();
     }
     if (msg.radar_state) {
       state.radar = msg.radar_state;

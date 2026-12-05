@@ -1122,7 +1122,7 @@
         map.getCanvas().style.cursor = '';
       });
       if (window._radarStationsData) {
-        map.getSource('radar-stations').setData(JSON.parse(window._radarStationsData));
+        map.getSource('radar-stations').setData(_radarStationFeatures(window._radarStationsData));
         window._radarStationsData = null;
       }
       window.stormSetRadarStationsVisible(window._radarStationsVisible);
@@ -2500,6 +2500,7 @@
         if (bridge) bridge.on_sounding_click(e.lngLat.lat, e.lngLat.lng);
         return;
       }
+      if (window._soundingObsModeActive) return;
       // in drawing mode: skip all hit detection, just emit map_click (point placement)
       if (window._stormDrawingActive) {
         if (bridge) bridge.on_map_click(e.lngLat.lat, e.lngLat.lng);
@@ -2558,9 +2559,6 @@
           const siteId = radarHits[0].properties && radarHits[0].properties.site_id;
           if (siteId) {
             window.stormSetRadarStationsVisible(false);
-            // hide radar overlay immediately in JS — avoids a Python→JS
-            if (map.getLayer("radar-overlay"))
-              map.setPaintProperty("radar-overlay", "raster-opacity", 0);
             if (bridge) bridge.on_radar_station_click(siteId);
             return;
           }
@@ -4143,13 +4141,22 @@
     map.on('rotate', _surfaceScheduleDraw);
     map.on('pitch', _surfaceScheduleDraw);
 
+    function _radarStationFeatures(stationsJson) {
+      var stations = JSON.parse(stationsJson);
+      if (!Array.isArray(stations)) return stations;
+      return {type: 'FeatureCollection', features: stations.map(function(site) {
+        return {type: 'Feature', geometry: {type: 'Point', coordinates: [site.lon, site.lat]},
+                properties: {site_id: site.site_id, name: site.name}};
+      })};
+    }
+
     window.stormSetRadarStations = function(stationsJson) {
       var src = map.getSource('radar-stations');
       if (!src) {
         window._radarStationsData = stationsJson;
         return;
       }
-      src.setData(JSON.parse(stationsJson));
+      src.setData(_radarStationFeatures(stationsJson));
     };
 
     window.stormSetRadarStationsVisible = function(visible) {
@@ -4379,7 +4386,12 @@
       };
     });
 
+    window.stormSetSoundingPointMode = function(active) {
+      window._soundingModeActive = active;
+    };
+
     window.stormSetSoundingStations = function(geojsonStr) {
+      window._soundingObsModeActive = true;
       var src = map.getSource('sounding-stations-src');
       if (!src) return;
       src.setData(JSON.parse(geojsonStr));
@@ -4389,6 +4401,8 @@
     };
 
     window.stormClearSoundingStations = function() {
+      if (window._soundingObsModeActive) map.getCanvas().style.cursor = '';
+      window._soundingObsModeActive = false;
       var src = map.getSource('sounding-stations-src');
       if (src) src.setData({type:'FeatureCollection',features:[]});
       ['sounding-stations', 'sounding-stations-label'].forEach(function(lid) {

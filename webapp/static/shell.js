@@ -436,9 +436,37 @@
     els.message.id = "st-message";
     els.pointer = el("span");
     els.pointer.id = "st-pointer";
-    pill.append(els.mode);
-    if (cfg.admin) pill.appendChild(badge("st-admin", "ADMIN"));
-    pill.append(els.gps, els.broker, els.net, els.update, els.layers, els.message, els.pointer);
+    if (cfg.mode === "archive") {
+      pill.append(els.mode);
+      if (cfg.admin) pill.appendChild(badge("st-admin", "ADMIN"));
+      pill.append(els.net, els.update, els.layers, els.message, els.pointer);
+    } else {
+      pill.classList.add("st-live-status");
+      els.mode.textContent = "● " + (cfg.mode === "vehicle" && cfg.admin ? "ADMIN" : cfg.mode.toUpperCase());
+      var header = el("div", "st-status-row");
+      header.append(el("span", "st-version", "STORM v" + web.version), els.update, els.message);
+      var location = el("div", "st-status-row");
+      els.pointer.textContent = "LAT: —  LON: —";
+      els.vehicleCount = el("span", "st-status-divided", "VEHICLES: 0");
+      location.append(els.mode, els.pointer, els.vehicleCount);
+      var connection = el("div", "st-status-row");
+      els.loopChip = button("", "st-badge warn", function () { tlFire("live"); });
+      els.loopChip.hidden = true;
+      els.loopChip.title = "Return to live";
+      var clock = el("time", "st-status-clock");
+      connection.append(els.gps, els.broker, els.net, els.loopChip, clock);
+      var dateFormat = new Intl.DateTimeFormat("en-GB", {
+        timeZone: "UTC", day: "2-digit", month: "short", year: "numeric"
+      });
+      function tick() {
+        var now = new Date();
+        clock.dateTime = now.toISOString();
+        clock.textContent = dateFormat.format(now).toUpperCase() + "  │  " + clock.dateTime.slice(11, 19) + " UTC";
+      }
+      tick();
+      setInterval(tick, 1000);
+      pill.append(header, location, connection, els.layers);
+    }
     document.body.appendChild(pill);
   }
   Shell.status.message = function (text) { els.message.textContent = text || ""; };
@@ -633,7 +661,7 @@
     function at(e) {
       var s = tl.state, r = els.strip.getBoundingClientRect();
       if (!s || !s.span) return null;
-      var f = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width));
+      var f = Math.max(0, Math.min(1, (e.clientX - r.left - 4) / Math.max(1, r.width - 8)));
       return s.span[0] + f * (s.span[1] - s.span[0]);
     }
     var dragging = false;
@@ -644,6 +672,7 @@
       var t = at(e);
       if (t != null) tlFire("scrub", t);
     });
+    els.strip.addEventListener("lostpointercapture", function () { dragging = false; });
     window.addEventListener("resize", drawStrip);
   }
   // state: {frameTime, now, looping, live, span: [ms, ms], radar: [ms], satellite: [ms], hollow: [bool],
@@ -651,6 +680,12 @@
   Shell.timeline.set = function (state) {
     tl.state = state;
     els.timeline.hidden = !state;
+    if (els.loopChip) {
+      els.loopChip.hidden = !state || state.live || state.frameTime == null;
+      if (!els.loopChip.hidden) {
+        els.loopChip.textContent = "◷ LOOP " + new Date(state.frameTime).toISOString().slice(11, 16) + "Z";
+      }
+    }
     if (!state) return;
     els.play.textContent = state.looping ? "❚❚" : "▶";
     els.play.classList.toggle("on", !!state.looping);
@@ -1093,6 +1128,7 @@
       }
       if (msg.status_message != null) Shell.status.message(msg.status_message);
       if (msg.status_layer) Shell.layerStatus.set(msg.status_layer.name, msg.status_layer);
+      if (msg.vehicles_list && els.vehicleCount) els.vehicleCount.textContent = "VEHICLES: " + msg.vehicles_list.length;
       if (msg.source_toggle) {
         var tool = entries["source:" + msg.source_toggle.id];
         if (tool && tool.spec.toggle) {
@@ -1271,7 +1307,25 @@
 
   // --- start ---------------------------------------------------------------------------------------
   Shell.on("pointer", function (lat, lon) {
-    els.pointer.textContent = lat.toFixed(4) + ", " + lon.toFixed(4);
+    if (cfg.mode === "archive") els.pointer.textContent = lat.toFixed(4) + ", " + lon.toFixed(4);
+  });
+  Shell.on("ready", function () {
+    var map = window._stormMap;
+    if (!map || cfg.mode === "archive") return;
+    function updateCoordinates() {
+      var center = map.getCenter().wrap();
+      els.pointer.textContent = "LAT: " + center.lat.toFixed(4) + "  LON: " + center.lng.toFixed(4);
+    }
+    updateCoordinates();
+    map.on("move", updateCoordinates);
+    function placeLiveTimeline() {
+      var status = els.statusPill.getBoundingClientRect();
+      els.timeline.style.setProperty("--st-status-height", status.height + "px");
+      Shell.layerOrder.place();
+      fitDrawers();
+    }
+    placeLiveTimeline();
+    if (window.ResizeObserver) new ResizeObserver(placeLiveTimeline).observe(els.statusPill);
   });
   Shell.on("start", function () {
     flushMapEvents();

@@ -181,18 +181,19 @@ def _key_params(snd: Sounding) -> dict:
         except Exception:
             out["sbcape"] = None
 
-        # Heights of the surface-based parcel's characteristic levels.
+        def parcel_heights(key, pressure, temperature, dewpoint, profile):
+            height = snd.height[::-1]
+            p = snd.pressure[::-1]
+            lcl, _ = mpcalc.lcl(pressure, temperature, dewpoint)
+            lfc, _ = mpcalc.lfc(pres, temp, dewp, parcel_temperature_profile=profile)
+            el, _ = mpcalc.el(pres, temp, dewp, parcel_temperature_profile=profile)
+            for suffix, level in (("lcl", lcl), ("lfc", lfc), ("el", el)):
+                value = level.to("hPa").m
+                if p[0] <= value <= p[-1]:
+                    out[key + suffix] = float(np.interp(value, p, height) - height[-1])
+
         try:
-            hgt = snd.height[::-1]
-            prof = snd.pressure[::-1]
-            lcl_p, _ = mpcalc.lcl(pres[0], temp[0], dewp[0])
-            out["sblcl"] = float(np.interp(lcl_p.to("hPa").m, prof, hgt) - hgt[-1])
-            lfc_p, _ = mpcalc.lfc(pres, temp, dewp, parcel_temperature_profile=sb_p)
-            el_p, _ = mpcalc.el(pres, temp, dewp, parcel_temperature_profile=sb_p)
-            for key, pressure in (("sblfc", lfc_p), ("sbel", el_p)):
-                level = pressure.to("hPa").m
-                if prof[0] <= level <= prof[-1]:
-                    out[key] = float(np.interp(level, prof, hgt) - hgt[-1])
+            parcel_heights("sb", pres[0], temp[0], dewp[0], sb_p)
         except Exception:
             pass
 
@@ -211,6 +212,11 @@ def _key_params(snd: Sounding) -> dict:
             out["mlcin"] = ml_cin
         except Exception:
             out["mlcape"] = None
+        else:
+            try:
+                parcel_heights("ml", ml_p2, ml_t2, ml_td2, ml_par)
+            except Exception:
+                pass
 
         # MU CAPE
         try:
@@ -226,33 +232,40 @@ def _key_params(snd: Sounding) -> dict:
             out["mucin"] = mu_cin
         except Exception:
             out["mucape"] = None
+        else:
+            try:
+                parcel_heights("mu", *mu_res[:3], mu_par)
+            except Exception:
+                pass
 
-        # SRH + shear (need Bunkers)
-        try:
-            if wind_valid.sum() >= 4:
-                rm, _, _ = mpcalc.bunkers_storm_motion(
-                    wind_pres, wind_u_ms, wind_v_ms, wind_hgt)
-                srh01, _, _ = mpcalc.storm_relative_helicity(
-                    wind_hgt_agl, wind_u_ms, wind_v_ms, depth=1 * units.km,
-                    storm_u=rm[0].to("m/s"), storm_v=rm[1].to("m/s"))
-                srh03, _, _ = mpcalc.storm_relative_helicity(
-                    wind_hgt_agl, wind_u_ms, wind_v_ms, depth=3 * units.km,
-                    storm_u=rm[0].to("m/s"), storm_v=rm[1].to("m/s"))
-                out["srh01"] = float(srh01.to("m**2/s**2").m)
-                out["srh03"] = float(srh03.to("m**2/s**2").m)
-        except Exception:
-            out.setdefault("srh01", None)
-            out.setdefault("srh03", None)
-
-        # 0-6 km shear
-        try:
+        motion = None
+        if wind_valid.sum() >= 4:
+            try:
+                motion, _, _ = mpcalc.bunkers_storm_motion(wind_pres, wind_u_ms, wind_v_ms, wind_hgt)
+            except (ValueError, IndexError):
+                pass
+        for suffix, depth_m in (("_500", 500), ("01", 1000), ("03", 3000), ("06", 6000)):
+            depth = depth_m * units.m
             if wind_valid.sum() >= 2:
-                us, vs = mpcalc.bulk_shear(
-                    wind_pres, wind_u_ms, wind_v_ms,
-                    height=wind_hgt_agl, depth=6 * units.km)
-                out["shear06"] = float(np.sqrt(us**2 + vs**2).to("knots").m)
-        except Exception:
-            out.setdefault("shear06", None)
+                try:
+                    us, vs = mpcalc.bulk_shear(wind_pres, wind_u_ms, wind_v_ms,
+                                               height=wind_hgt_agl, depth=depth)
+                    out["shear" + suffix] = float(np.hypot(us, vs).to("knots").m)
+                except (ValueError, IndexError):
+                    pass
+            if motion is None:
+                continue
+            mask = wind_hgt_agl <= depth
+            if mask.sum() >= 2:
+                speed = np.hypot(wind_u_ms[mask] - motion[0], wind_v_ms[mask] - motion[1])
+                out["srw" + suffix] = float(speed.mean().to("knots").m)
+            if depth_m < 6000:
+                try:
+                    srh, _, _ = mpcalc.storm_relative_helicity(
+                        wind_hgt_agl, wind_u_ms, wind_v_ms, depth=depth, storm_u=motion[0], storm_v=motion[1])
+                    out["srh" + suffix] = float(srh.to("m**2/s**2").m)
+                except (ValueError, IndexError):
+                    pass
 
         # STP
         try:
