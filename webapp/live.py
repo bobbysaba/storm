@@ -677,8 +677,11 @@ class LiveRuntime:
         self._push_sat_state()
 
     def _show_sat_frame(self, frame) -> None:
+        band = frame.band
+        if band != self.satellite.feed.band:
+            return
         self._sat_shown_time = frame.timestamp.isoformat()
-        token = f"{self.satellite.mode}-{frame.frame_id}"
+        token = f"{self.satellite.mode}-{band}-{frame.frame_id}"
         data = frame.png
         if data:
             with self._lock:
@@ -690,14 +693,14 @@ class LiveRuntime:
                              [f"/satellite/frame.png?t={token}", west, south, east, north],
                              key="sat:frame")
         else:
-            self.hub.publish("stormSetSatelliteTime", [frame.time_iso], key="sat:frame")
+            self.hub.publish("stormSetSatelliteTime", [frame.time_iso, band], key="sat:frame")
         self._push_sat_state()
 
     def _push_sat_state(self) -> None:
         frames = self.satellite.frames()
         self.hub.status("satellite_state", {
             "mode": self.satellite.mode,
-            "band": getattr(self.satellite.feed, "band", "vis") if hasattr(self.satellite.feed, "band") else "vis",
+            "band": self.satellite.feed.band,
             "opacity": self._sat_opacity,
             "frame": self.satellite.frame,
             "looping": self.satellite.looping,
@@ -1731,8 +1734,9 @@ class LiveRuntime:
             self.loop.publish_satellite()
             self._push_sat_state()
         elif action == "band":
-            if hasattr(self.satellite.feed, "set_band"):
-                self.satellite.feed.set_band(str(value))
+            if not self.satellite.feed.set_band(value):
+                return False
+            self._push_sat_state()
         elif action == "opacity":
             self._sat_opacity = max(0.1, min(1.0, float(value)))
             self._push_satellite_opacity()

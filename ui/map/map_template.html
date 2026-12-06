@@ -979,10 +979,7 @@
     });
     window._stormMap = map;
 
-    // Base map tiles from the network (no tiles/storm.mbtiles, ui/map/html.py)
-    // that can't be reached: say so on the map instead of leaving it blank,
-    // and keep retrying (Wi-Fi may come up after STORM starts). The notice
-    // clears once the source loads.
+    // Identify the selected basemap and retry online TileJSON after a connection failure.
     let basemapNotice = null;
     let basemapRetry = null;
     map.on("error", (e) => {
@@ -991,20 +988,24 @@
       if (!basemapNotice) {
         basemapNotice = document.createElement("div");
         basemapNotice.id = "basemap-notice";
-        basemapNotice.textContent = "Base map unavailable: no local map tiles (tiles/storm.mbtiles) " +
-          "and the online map can't be reached. Data layers still work.";
+        basemapNotice.textContent = "__BASEMAP_NOTICE__";
         basemapNotice.style.cssText = "position:absolute;top:96px;left:50%;transform:translateX(-50%);" +
           "z-index:5;max-width:460px;padding:5px 9px;border-radius:6px;border:1px solid #49536F;" +
           "background:#0F0F1A;color:#E8EDF5;font:12px 'Helvetica Neue',sans-serif;text-align:center;" +
           "pointer-events:none";
         document.getElementById("map").appendChild(basemapNotice);
       }
-      if (source && !source.loaded() && !basemapRetry && typeof source.load === "function") {
+      if (__ONLINE_BASEMAP__ && source && !source.loaded() && !basemapRetry && typeof source.load === "function") {
         basemapRetry = setTimeout(() => { basemapRetry = null; source.load(); }, 20000);
       }
     });
     map.on("sourcedata", (e) => {
-      if (basemapNotice && e.sourceId === "storm-tiles" && (e.tile || e.sourceDataType === "metadata")) {
+      if (e.sourceId !== "storm-tiles" || (!e.tile && e.sourceDataType !== "metadata")) return;
+      if (basemapRetry) {
+        clearTimeout(basemapRetry);
+        basemapRetry = null;
+      }
+      if (basemapNotice) {
         basemapNotice.remove();
         basemapNotice = null;
       }
@@ -4577,10 +4578,11 @@
     var _satLastUrl = '';
     var _NOWCOAST_WMS = 'https://nowcoast.noaa.gov/geoserver/satellite/wms';
 
-    function _conusTileUrl(timeStr) {
+    function _conusTileUrl(timeStr, band) {
+      var layer = band === "ir" ? "goes_longwave_imagery" : "goes_visible_imagery";
       return _NOWCOAST_WMS +
         '?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap' +
-        '&LAYERS=goes_visible_imagery' +
+        '&LAYERS=' + layer +
         '&CRS=EPSG:3857&BBOX={bbox-epsg-3857}' +
         '&WIDTH=256&HEIGHT=256' +
         '&FORMAT=image/png&TRANSPARENT=TRUE&STYLES=' +
@@ -4648,8 +4650,8 @@
       _applySatMesoBoxes();
     };
 
-    window.stormSetSatelliteTime = function(timeStr) {
-      var tileUrl = _conusTileUrl(timeStr);
+    window.stormSetSatelliteTime = function(timeStr, band) {
+      var tileUrl = _conusTileUrl(timeStr, band);
       if (map.getSource(SAT_WMS_SRC)) {
         map.getSource(SAT_WMS_SRC).setTiles([tileUrl]);
       } else {

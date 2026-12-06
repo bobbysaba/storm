@@ -14,6 +14,7 @@ class Frame:
 
 class FakeFeed:
     def __init__(self):
+        self.band_changed = Event()
         self.frames_updated = Event()
         self.meso_sectors_updated = Event()
         self.fetch_error = Event()
@@ -193,3 +194,31 @@ def test_scrubbed_timestamp_survives_a_rolling_cache():
     feed.frames_updated.emit("conus", frames)
     assert session.frame == 0
     assert ("show_frame", frames[0]) in got
+
+
+def test_conus_fetch_uses_the_selected_band_times(monkeypatch):
+    from io import BytesIO
+
+    from data.fetchers import satellite_fetcher as satellite
+
+    xml = b"""
+    <WMS_Capabilities xmlns="http://www.opengis.net/wms"><Capability><Layer>
+      <Layer><Name>goes_visible_imagery</Name>
+        <Dimension name="time">2026-05-20T22:00:00Z</Dimension></Layer>
+      <Layer><Name>goes_longwave_imagery</Name>
+        <Dimension name="time">2026-05-20T22:05:00Z</Dimension></Layer>
+    </Layer></Capability></WMS_Capabilities>
+    """
+    feed = satellite.SatelliteFeed()
+    monkeypatch.setattr(feed, "_spawn", lambda *_: None)
+    monkeypatch.setattr(satellite, "urlopen", lambda *args, **kwargs: BytesIO(xml))
+    feed._worker_caps("vis", 0)
+    assert feed.frames("conus")[0].timestamp == T0
+
+    assert feed.set_band("ir")
+    feed._worker_caps("vis", 0)
+    assert feed.frames("conus") == []
+    feed._worker_caps("ir", 1)
+    [frame] = feed.frames("conus")
+    assert frame.band == "ir"
+    assert frame.timestamp == T0 + timedelta(minutes=5)

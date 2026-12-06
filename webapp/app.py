@@ -289,7 +289,7 @@ class App:
         arc_cfg = self.runtime.config() if isinstance(self.runtime, ArchiveRuntime) else None
         head = page.shell_head(base, self.guard.token, self.shell.config(),
                                live_config=live_cfg, archive_config=arc_cfg)
-        text = html.build_map_html(base=base, head=head, online_basemap=False)
+        text = html.build_map_html(base=base, head=head, tiles_dir=self.tiles.dir)
         return say_loading_first(text).encode("utf-8")
 
     def _unlaunch(self) -> None:

@@ -226,6 +226,17 @@
         row.appendChild(b);
       });
 
+      var bands = {};
+      row.appendChild(vdiv());
+      [["vis", "VIS", "Visible reflectance (band 2)"], ["ir", "IR", "Longwave infrared"]].forEach(function (band) {
+        var b = btn(band[1], "st-toggle", function () {
+          cmd("satellite", { action: "band", value: band[0] });
+        });
+        b.title = band[2];
+        bands[band[0]] = b;
+        row.appendChild(b);
+      });
+
       var opWrap = el("label", "st-slider-wrap", "OPACITY");
       var op = el("input", "st-slider");
       op.type = "range"; op.min = "0"; op.max = "100"; op.step = "5";
@@ -237,7 +248,7 @@
       var satTime = el("span", "st-muted", "");
       row.append(vdiv(), opWrap, satTime);
       panel.appendChild(row);
-      ui.sat = { modes: modes, op: op, satTime: satTime };
+      ui.sat = { modes: modes, bands: bands, op: op, satTime: satTime };
       updateSatUI(state.sat);
     },
     close: function () {
@@ -250,6 +261,11 @@
     var mode = s.mode || "";
     Object.keys(ui.sat.modes).forEach(function (k) {
       ui.sat.modes[k].classList.toggle("active", k === mode);
+    });
+    Object.keys(ui.sat.bands).forEach(function (k) {
+      var selected = k === (s.band || "vis");
+      ui.sat.bands[k].classList.toggle("active", selected);
+      ui.sat.bands[k].setAttribute("aria-pressed", String(selected));
     });
     if (s.mesoAvailable) {
       ui.sat.modes.meso1.disabled = !s.mesoAvailable["1"];

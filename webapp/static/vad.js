@@ -29,13 +29,30 @@
     ctx.lineTo(x1, y1);
     ctx.stroke();
   }
-  var hodoArea = { x: 380, y: 171, radius: 144 };
+  var hodoWidth = 400, timeWidth = 760, chartHeight = 336;
+  var hodoArea = { x: 180, y: 171, radius: 144 };
+
+  function hodoScale(profile) {
+    var peak = 0;
+    function include(u, v) {
+      if (Number.isFinite(u) && Number.isFinite(v)) {
+        peak = Math.max(peak, Math.abs(u), Math.abs(v));
+      }
+    }
+    profile.uKt.forEach(function (u, i) { include(u, profile.vKt[i]); });
+    var params = profile.params || {};
+    include(params.bunkers_u_kt, params.bunkers_v_kt);
+    var padded = peak * 1.1;
+    var step = padded <= 30 ? 5 : padded <= 60 ? 10 : padded <= 120 ? 20 : 40;
+    return { bound: Math.max(10, Math.ceil(padded / step) * step), step: step };
+  }
   var timeArea = { left: 65, right: 735, top: 24, bottom: 292 };
   function heightBounds(heights) {
     var step = heights.length > 1 ? (heights[1] - heights[0]) / 2 : 125;
     return [Math.max(0, heights[0] - step), heights[heights.length - 1] + step];
   }
-  function hodograph(ctx, profile, bound, grid, label) {
+  function hodograph(ctx, profile, scale, grid, label) {
+    var bound = scale.bound;
     var x = hodoArea.x, y = hodoArea.y, radius = hodoArea.radius;
     function u(kt) { return x + kt / bound * radius; }
     function v(kt) { return y - kt / bound * radius; }
@@ -43,7 +60,7 @@
     ctx.lineWidth = 1;
     ctx.strokeStyle = grid;
     ctx.fillStyle = label;
-    for (var kt = 20; kt <= bound; kt += 20) {
+    for (var kt = scale.step; kt <= bound; kt += scale.step) {
       ctx.beginPath();
       ctx.arc(x, y, kt / bound * radius, 0, Math.PI * 2);
       ctx.stroke();
@@ -51,7 +68,7 @@
     }
     line(ctx, x - radius, y, x + radius, y);
     line(ctx, x, y - radius, x, y + radius);
-    ctx.fillText("u (kt)", x + radius + 36, y + 4);
+    ctx.fillText("u (kt)", x + radius + 24, y + 4);
     ctx.fillText("v (kt)", x + 8, y - radius - 6);
     ctx.lineWidth = 3;
     ctx.lineCap = "round";
@@ -179,8 +196,6 @@
 
     var frame = el("div", "st-vad-chart");
     var canvas = el("canvas");
-    canvas.width = 1520;
-    canvas.height = 672;
     canvas.setAttribute("role", "img");
     frame.appendChild(canvas);
     var dot = el("span", "st-vad-cursor");
@@ -200,11 +215,12 @@
     var table = diagnosticTable();
     box.append(header, controls, status, frame, readout, legend, scrub, table.node);
 
-    var current;
+    var current, scale, chartWidth = hodoWidth;
     function draw() {
       clearCursor();
       var profile = current && current.profiles && current.profiles[Number(slider.value)];
       var isHodo = view === "hodograph";
+      box.classList.toggle("st-vad-time-height", !isHodo);
       hodo.setAttribute("aria-pressed", String(isHodo));
       timeline.setAttribute("aria-pressed", String(!isHodo));
       hodo.disabled = !profile;
@@ -222,16 +238,22 @@
       table.update(profile.params || {});
       if (!chartReady) return;
 
+      chartWidth = isHodo ? hodoWidth : timeWidth;
+      if (canvas.width !== 2 * chartWidth || canvas.height !== 2 * chartHeight) {
+        canvas.width = 2 * chartWidth;
+        canvas.height = 2 * chartHeight;
+      }
       var ctx = canvas.getContext("2d"), css = getComputedStyle(frame);
       var grid = css.getPropertyValue("--vad-grid"), label = css.color;
       ctx.setTransform(2, 0, 0, 2, 0, 0);
-      ctx.clearRect(0, 0, 760, 336);
+      ctx.clearRect(0, 0, chartWidth, chartHeight);
       ctx.font = "13px " + css.fontFamily;
       ctx.lineCap = "butt";
       canvas.setAttribute("aria-label", (isHodo ? "Wind hodograph at " : "Wind speed by time and height, selected profile ") + time.textContent);
       legend.replaceChildren();
       if (isHodo) {
-        hodograph(ctx, profile, current.boundKt || 60, grid, label);
+        scale = hodoScale(profile);
+        hodograph(ctx, profile, scale, grid, label);
         legend.append(el("span", "", "Height"));
         bands.forEach(function (band) {
           var item = el("b", "", band[2]);
@@ -251,8 +273,8 @@
     }
     function chartPoint(event) {
       var rect = canvas.getBoundingClientRect();
-      return [(event.clientX - rect.left) * 760 / rect.width,
-        (event.clientY - rect.top) * 336 / rect.height];
+      return [(event.clientX - rect.left) * chartWidth / rect.width,
+        (event.clientY - rect.top) * chartHeight / rect.height];
     }
     function timePosition(event) {
       var point = chartPoint(event), area = timeArea, data = current && current.timeHeight;
@@ -287,7 +309,7 @@
       }
       var profile = current && current.profiles[Number(slider.value)];
       if (!profile) return;
-      var point = chartPoint(event), area = hodoArea, bound = current.boundKt || 60;
+      var point = chartPoint(event), area = hodoArea, bound = scale.bound;
       if (Math.abs(point[0] - area.x) > area.radius || Math.abs(point[1] - area.y) > area.radius) return;
       var u = (point[0] - area.x) * bound / area.radius;
       var v = (area.y - point[1]) * bound / area.radius;
@@ -300,8 +322,8 @@
       if (nearest < 0) return;
       u = profile.uKt[nearest];
       v = profile.vKt[nearest];
-      dot.style.left = 100 * (area.x + u / bound * area.radius) / 760 + "%";
-      dot.style.top = 100 * (area.y - v / bound * area.radius) / 336 + "%";
+      dot.style.left = 100 * (area.x + u / bound * area.radius) / chartWidth + "%";
+      dot.style.top = 100 * (area.y - v / bound * area.radius) / chartHeight + "%";
       dot.hidden = false;
       var m = profile.heightsM[nearest];
       readout.textContent = Math.round(m) + " m (" + (m / 304.8).toFixed(1) + " kft) · " +

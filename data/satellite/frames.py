@@ -38,8 +38,8 @@ def strip_ns(el: ET.Element):
         strip_ns(child)
 
 
-def parse_nowcoast_times(root: ET.Element) -> list[str]:
-    """Return ISO time strings for goes_visible_imagery from nowCOAST WMS 1.3.0 caps."""
+def parse_nowcoast_times(root: ET.Element, layer_name: str = "goes_visible_imagery") -> list[str]:
+    """Return ISO time strings for a layer from nowCOAST WMS 1.3.0 caps."""
     strip_ns(root)
 
     def _direct_time(layer_el: ET.Element) -> str:
@@ -51,7 +51,7 @@ def parse_nowcoast_times(root: ET.Element) -> list[str]:
     def _walk(layer_el: ET.Element, inherited: str) -> list[str]:
         time_text = _direct_time(layer_el) or inherited
         name_el   = layer_el.find("Name")
-        if name_el is not None and (name_el.text or "").strip() == "goes_visible_imagery":
+        if name_el is not None and (name_el.text or "").strip() == layer_name:
             if time_text:
                 return [t.strip() for t in time_text.split(",") if t.strip()]
         for child in layer_el.findall("Layer"):

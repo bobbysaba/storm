@@ -377,9 +377,10 @@ dialog.st-profile .st-profile-header h2 { margin: 0; font-size: 16px; letter-spa
 .st-profile-controls { gap: 6px; padding: 8px 0; }
 .st-profile-controls select { max-width: 100%; }
 dialog.st-profile .st-profile-status { margin: 12px 0; text-align: center; }
-dialog.st-dialog.st-vad { width: min(810px, calc(100% - 24px)); }
-.st-vad-chart { position: relative; --vad-grid: $border_soft; background: $bg_hover_3; color: $text_secondary;
-  border: 1px solid $border_2; border-radius: 8px; overflow: hidden; }
+dialog.st-dialog.st-vad { width: min(460px, calc(100% - 24px)); }
+dialog.st-dialog.st-vad.st-vad-time-height { width: min(810px, calc(100% - 24px)); }
+.st-vad-chart { position: relative; --vad-grid: $border_soft; color: $text_secondary; }
+.st-vad:not(.st-vad-time-height) .st-vad-chart { max-width: 400px; margin-inline: auto; }
 .st-vad-chart canvas { display: block; width: 100%; height: auto; }
 .st-vad-legend, .st-vad-scrub { display: flex; align-items: center; gap: 10px;
   padding: 8px 0; color: $text_secondary; font-size: 11px; font-variant-numeric: tabular-nums; }

@@ -170,12 +170,13 @@ def version_assets(page: str, base: str) -> tuple[str, dict[str, str]]:
 def build_page(base: str, radar_site: str = "", satellite: bool = False, replay: bool = False,
                surface: bool = False, archive: bool = False, level2: bool = False,
                winds: bool = False, soundings: bool = False, lidar: bool = False,
-               about: dict | None = None, token: str = "", online_basemap: bool = True) -> bytes:
+               about: dict | None = None, token: str = "", online_basemap: bool = True,
+               tiles_dir: Path | None = None) -> bytes:
     from ui.map import html
     head = page_head(base, radar_site, satellite, replay, surface, archive, level2, winds, soundings, lidar,
                      about, token)
     return html.build_map_html(base=base, head=head,
-                               online_basemap=online_basemap).encode("utf-8")
+                               online_basemap=online_basemap, tiles_dir=tiles_dir).encode("utf-8")
 
 
 def stylesheet(path: Path) -> bytes:
@@ -219,7 +220,8 @@ def make_server(hub: Hub, host: str, port: int, public_url: str | None,
                           station_plot is not None, archive is not None,
                           bool(archive and archive.day.level2), bool(archive and archive.day.winds),
                           bool(archive and archive.day.soundings), bool(archive and archive.day.lidar), about,
-                          token=app.guard.token if app else "", online_basemap=app is None)
+                          token=app.guard.token if app else "", online_basemap=app is None,
+                          tiles_dir=app.tiles.dir if app else None)
         text, site.versions = version_assets(say_loading_first(page.decode("utf-8")), site.base)
         site.page = text.encode("utf-8")
 

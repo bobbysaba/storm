@@ -8,7 +8,7 @@ Same addresses, so the one map page asks for them the same way:
 .pmtiles files registered with ``set_contour_tiles``).
 """
 import logging
-import os
+from contextlib import closing
 import threading
 import zlib
 from pathlib import Path
@@ -85,7 +85,11 @@ class Tiles:
             return 400, b"bad tile", "text/plain", "no-store"
         if not mbtiles.usable(str(file)):
             return self._gone(missing, ctype)
-        data = self._read(str(file), *zxy)
+        try:
+            data = self._read(str(file), *zxy)
+        except Exception as error:
+            log.warning("Could not read %s tile %d/%d/%d: %s", file, *zxy, error)
+            return 500, b"could not read tile database", "text/plain", "no-store"
         if data is None:
             return self._gone(missing, ctype)
         return 200, _gunzip(data) if ctype == PBF else data, ctype, CACHE
@@ -100,18 +104,11 @@ class Tiles:
 
     @staticmethod
     def _read(file: str, z: int, x: int, y: int) -> bytes | None:
-        try:
-            conn = mbtiles.connect(file)
-            try:
-                row = conn.execute(
-                    "SELECT tile_data FROM tiles WHERE zoom_level=? AND tile_column=? AND tile_row=?",
-                    (z, x, (1 << z) - 1 - y),       # MBTiles rows count from the south (TMS)
-                ).fetchone()
-            finally:
-                conn.close()
-        except Exception as error:
-            log.warning("tile %s %d/%d/%d: %s", os.path.basename(file), z, x, y, error)
-            return None
+        with closing(mbtiles.connect(file)) as conn:
+            row = conn.execute(
+                "SELECT tile_data FROM tiles WHERE zoom_level=? AND tile_column=? AND tile_row=?",
+                (z, x, (1 << z) - 1 - y),       # MBTiles rows count from the south (TMS)
+            ).fetchone()
         return bytes(row[0]) if row else None
 
     def _contour(self, rest: str):

@@ -27,6 +27,8 @@ IEM_CAPS_URL  = IEM_WMS + "?SERVICE=WMS&VERSION=1.1.1&REQUEST=GetCapabilities"
 NOWCOAST_WMS      = endpoints.NOWCOAST_SATELLITE_WMS
 NOWCOAST_CAPS_URL = NOWCOAST_WMS + "?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetCapabilities"
 
+BANDS = {"vis": ("02", "goes_visible_imagery"), "ir": ("13", "goes_longwave_imagery")}
+
 CAPS_POLL_MS = 5 * 60 * 1000   # 5 min — matches CONUS scan cadence
 MESO_POLL_MS =      60 * 1000  # 1 min — matches MESO scan cadence
 
@@ -45,6 +47,7 @@ class SatFrame:
     timestamp: datetime
     png:       bytes        # empty for CONUS (tile-based); PNG for MESO
     bbox:      list         # [west, south, east, north]
+    band:      str = "vis"
 
     @property
     def frame_id(self) -> str:
@@ -65,6 +68,7 @@ class SatelliteFeed:
     Background poller for satellite imagery.
 
     Signals:
+        band_changed()              — cached frames were cleared for a band switch
         meso_sectors_updated(object)  — {1: bbox_or_None, 2: bbox_or_None}
         frames_updated(str, object)   — (mode, list[SatFrame]) when the cache
                                         changes for that mode.
@@ -76,9 +80,10 @@ class SatelliteFeed:
     set_active_mode() is polled.
     """
 
-    EVENTS = ("meso_sectors_updated", "frames_updated", "fetch_error",)
+    EVENTS = ("band_changed", "meso_sectors_updated", "frames_updated", "fetch_error")
 
     def __init__(self):
+        self.band_changed = Event()
         self.meso_sectors_updated = Event()
         self.frames_updated = Event()
         self.fetch_error = Event()
@@ -86,13 +91,12 @@ class SatelliteFeed:
         self._meso_bboxes: dict[int, dict | None] = {1: None, 2: None}
         self._frames:      dict[str, list]         = {"conus": [], "meso1": [], "meso2": []}
         self._active_mode = ""
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()
+        self.band = "vis"
+        self._band_generation = 0
 
         # per-key inflight guard so parallel polls don't stack up
-        self._inflight: dict[str, bool] = {
-            "caps": False, "meso1": False, "meso2": False,
-            "meso1_hist": False, "meso2_hist": False,
-        }
+        self._inflight: set[str | tuple[str, int]] = set()
 
         self._caps_timer = RepeatingTimer(self._poll_caps, CAPS_POLL_MS)
         self._meso_timer = RepeatingTimer(self._poll_meso, MESO_POLL_MS)
@@ -115,6 +119,26 @@ class SatelliteFeed:
         polling only runs for the active sector; caps polling always runs."""
         self._active_mode = (mode or "").strip().lower()
 
+    def set_band(self, band: str) -> bool:
+        if not isinstance(band, str) or band not in BANDS:
+            return False
+        with self._lock:
+            if band == self.band:
+                return True
+            self.band = band
+            self._band_generation += 1
+            for mode in self._frames:
+                self._frames[mode] = []
+            self.band_changed.emit()
+        if self._active_mode:
+            self.fetch_history(self._active_mode)
+        return True
+
+    def _spawn_for_band(self, key, worker, *args):
+        with self._lock:
+            band, generation = self.band, self._band_generation
+            self._spawn((key, generation), lambda: worker(band, generation, *args))
+
     def fetch_now(self, mode: str = ""):
         """Trigger an immediate fetch — pass mode="conus"/"meso1"/"meso2" or
         empty string to refresh everything."""
@@ -134,11 +158,10 @@ class SatelliteFeed:
             return
         if mode == "conus":
             # conus history comes from nowCOAST caps TIME dimension
-            self._spawn("caps", self._worker_caps)
+            self._spawn_for_band("caps", self._worker_caps)
             return
-        count = max(1, min(int(count), MAX_FRAMES))
         key = f"{mode}_hist"
-        self._spawn(key, lambda: self._worker_history(mode, count))
+        self._spawn_for_band(key, self._worker_history, mode)
 
     def frames(self, mode: str) -> list:
         """Return a snapshot of the cached frames for the given mode."""
@@ -147,22 +170,22 @@ class SatelliteFeed:
 
 
     def _poll_caps(self):
-        self._spawn("caps", self._worker_caps)
+        self._spawn_for_band("caps", self._worker_caps)
 
     def _poll_meso(self):
         if self._active_mode == "meso1":
-            self._spawn("meso1", lambda: self._worker_meso(1))
+            self._spawn_for_band("meso1", self._worker_meso, 1)
         elif self._active_mode == "meso2":
-            self._spawn("meso2", lambda: self._worker_meso(2))
+            self._spawn_for_band("meso2", self._worker_meso, 2)
 
-    def _spawn(self, key: str, fn):
+    def _spawn(self, key: str | tuple[str, int], fn):
         with self._lock:
-            if self._inflight.get(key):
+            if key in self._inflight:
                 return
-            self._inflight[key] = True
+            self._inflight.add(key)
         threading.Thread(target=self._guarded(key, fn), daemon=True).start()
 
-    def _guarded(self, key: str, fn):
+    def _guarded(self, key: str | tuple[str, int], fn):
         def _run():
             try:
                 fn()
@@ -174,25 +197,25 @@ class SatelliteFeed:
                     self.fetch_error.emit(str(exc))
             finally:
                 with self._lock:
-                    self._inflight[key] = False
+                    self._inflight.remove(key)
         return _run
 
 
-    def _worker_caps(self):
+    def _worker_caps(self, band: str, generation: int):
         self._spawn("meso_caps", self._worker_meso_caps)
         with urlopen(NOWCOAST_CAPS_URL, timeout=REQUEST_TIMEOUT) as resp:
             root = ET.fromstring(resp.read())
-        times = _parse_nowcoast_times(root)
+        times = _parse_nowcoast_times(root, BANDS[band][1])
         if not times:
             raise ValueError("nowCOAST returned no GOES frame times")
         timestamps = sorted({_parse_time(t) for t in times})
-        frames = [SatFrame(timestamp=t, png=b"", bbox=list(CONUS_BBOX))
+        frames = [SatFrame(timestamp=t, png=b"", bbox=list(CONUS_BBOX), band=band)
                   for t in timestamps[-MAX_FRAMES:]]
         with self._lock:
-            if frames == self._frames["conus"]:
+            if generation != self._band_generation or frames == self._frames["conus"]:
                 return
             self._frames["conus"] = frames
-        self.frames_updated.emit("conus", frames)
+            self.frames_updated.emit("conus", frames)
 
     def _worker_meso_caps(self):
         with urlopen(IEM_CAPS_URL, timeout=REQUEST_TIMEOUT) as resp:
@@ -207,13 +230,13 @@ class SatelliteFeed:
             sectors.get(1), sectors.get(2),
         )
 
-    def _worker_meso(self, idx: int):
+    def _worker_meso(self, band: str, generation: int, idx: int):
         with self._lock:
             bbox = self._meso_bboxes.get(idx)
         if not bbox:
             return
         w = bbox["west"]; s = bbox["south"]; e = bbox["east"]; n = bbox["north"]
-        layer = f"mesoscale-{idx}_ch02"
+        layer = f"mesoscale-{idx}_ch{BANDS[band][0]}"
         url = _iem_wms_url(layer, w, s, e, n, MESO_W, MESO_H)
         png = self._fetch_image(url)
         if png:
@@ -221,9 +244,10 @@ class SatelliteFeed:
                 timestamp=datetime.now(timezone.utc),
                 png=png,
                 bbox=[w, s, e, n],
-            ))
+                band=band,
+            ), generation)
 
-    def _worker_history(self, mode: str, count: int):
+    def _worker_history(self, band: str, generation: int, mode: str):
         """Backfill MESO frames (CONUS history is handled via _worker_caps)."""
         idx   = 1 if mode == "meso1" else 2
         with self._lock:
@@ -235,15 +259,8 @@ class SatelliteFeed:
                 self._worker_meso_caps()
             except Exception as exc:
                 log.warning("SatelliteFeed: caps fetch in history worker failed: %s", exc)
-            with self._lock:
-                bbox = self._meso_bboxes.get(idx)
-
-        if not bbox:
-            self._worker_meso(idx)
-            return
-
-        # iem has no TIME dimension, so just fetch the latest frame as a fallback.
-        self._worker_meso(idx)
+        # IEM has no TIME dimension, so just fetch the latest frame.
+        self._worker_meso(band, generation, idx)
 
     def _fetch_image(self, url: str) -> bytes:
         """Download a WMS GetMap PNG and return its bytes, or b"" on error."""
@@ -259,8 +276,10 @@ class SatelliteFeed:
             log.warning("SatelliteFeed: image fetch error: %s", exc)
             return b""
 
-    def _push_frame(self, mode: str, frame: SatFrame):
+    def _push_frame(self, mode: str, frame: SatFrame, generation: int):
         with self._lock:
+            if generation != self._band_generation:
+                return
             cache = self._frames.setdefault(mode, [])
             if cache and cache[-1].bbox == frame.bbox and cache[-1].png == frame.png:
                 return
@@ -271,7 +290,7 @@ class SatelliteFeed:
             else:
                 cache[:] = thin_meso_frames(cache)
             frames_copy = list(cache)
-        self.frames_updated.emit(mode, frames_copy)
+            self.frames_updated.emit(mode, frames_copy)
         log.debug(
             "SatelliteFeed[%s]: cached %s (%d/%d)",
             mode, frame.time_str, len(frames_copy), MAX_FRAMES,

@@ -32,6 +32,7 @@ class SatelliteSession:
         for name in self.EVENTS:
             setattr(self, name, Event())
         self.feed = feed if feed is not None else SatelliteFeed()
+        self.feed.band_changed.connect(self._on_band_changed)
         self.feed.frames_updated.connect(self._on_frames)
         self.feed.meso_sectors_updated.connect(self.meso_sectors_updated.emit)
         self.feed.fetch_error.connect(self.layer_error.emit)
@@ -115,6 +116,18 @@ class SatelliteSession:
             self.show_frame.emit(frames[self.frame])
 
     # ── data ────────────────────────────────────────────────────────────
+
+    def _on_band_changed(self) -> None:
+        self.cache = {mode: [] for mode in MODES}
+        if not self.mode:
+            return
+        self._stop_loop()
+        self.frame, self._frames = 0, 1
+        self.reset.emit()
+        self.clear_frame.emit()
+        self.visible.emit(False)
+        self.layer_restart.emit()
+        self.frames_updated.emit(self.mode, [])
 
     def _on_frames(self, mode: str, frames: list) -> None:
         previous = self.frames(mode)

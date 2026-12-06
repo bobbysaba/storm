@@ -464,14 +464,21 @@ def test_live_pickers_and_satellite_scrub(tmp_path, monkeypatch):
         past = int(T0.timestamp() * 1000)
         app.commands.run("timeline", {"action": "scrub", "value": past})
         assert _status(hub, "timeline")["frameTime"] == past
-        assert json.loads(hub._state["sat:frame"])["args"] == [frames[0].time_iso]
+        assert json.loads(hub._state["sat:frame"])["args"] == [frames[0].time_iso, "vis"]
 
         radar_scans = [_scan(5), _scan(10)]
         rt.radar.cache[f"{rt.radar.site}/{rt.radar.product}"] = radar_scans
         rt.radar._set_size(len(radar_scans))
         app.commands.run("timeline", {"action": "scrub", "value": past + 300_000})
-        assert json.loads(hub._state["sat:frame"])["args"] == [frames[1].time_iso]
+        assert json.loads(hub._state["sat:frame"])["args"] == [frames[1].time_iso, "vis"]
         app.commands.run("timeline", {"action": "live"})
-        assert json.loads(hub._state["sat:frame"])["args"] == [frames[-1].time_iso]
+        assert json.loads(hub._state["sat:frame"])["args"] == [frames[-1].time_iso, "vis"]
+        assert app.commands.run("satellite", {"action": "band", "value": "ir"})
+        assert _status(hub, "satellite_state")["band"] == "ir"
+        assert not rt.satellite.frames()
+        assert json.loads(hub._state["sat:frame"])["fn"] == "stormClearSatelliteFrame"
+        ir_frame = SatFrame(T0 + timedelta(minutes=10), b"", [], band="ir")
+        rt.satellite.feed.frames_updated.emit("conus", [ir_frame])
+        assert json.loads(hub._state["sat:frame"])["args"] == [ir_frame.time_iso, "ir"]
     finally:
         app.stop()
