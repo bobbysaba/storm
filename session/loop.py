@@ -14,12 +14,13 @@ from datetime import datetime
 from typing import Protocol
 
 from core.events import Event
+from data.satellite.frames import MESO_RADAR_TOLERANCE_S
 
 RADAR = "radar"
 SATELLITE = "satellite"
 
 # how far back a satellite frame may be from the loop time and still be shown
-SATELLITE_TOLERANCE_S = {"conus": 600, "meso1": 180, "meso2": 180}
+SATELLITE_TOLERANCE_S = {"conus": 600, "meso1": MESO_RADAR_TOLERANCE_S, "meso2": MESO_RADAR_TOLERANCE_S}
 # longest the radar loop waits for CONUS satellite tiles before stepping anyway
 TILE_WAIT_S = 1.5
 

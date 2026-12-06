@@ -17,7 +17,7 @@ from data import endpoints
 from data.satellite import feed as aws
 from data.satellite.frames import (
     MAX_FRAMES, MESO_KEEP_S, MESO_THIN_STRIDE_S,  # noqa: F401 -- used here and by tests
-    parse_nowcoast_times as _parse_nowcoast_times, parse_time as _parse_time,
+    local_meso_history, parse_nowcoast_times as _parse_nowcoast_times, parse_time as _parse_time,
     strip_ns as _strip_ns, thin_meso_frames,
 )
 
@@ -95,6 +95,8 @@ class SatelliteFeed:
         self._active_mode = ""
         self._aws_meso = aws_meso
         self._aws_feed = None
+        self._radar_times: tuple[datetime, ...] = ()
+        self._aws_history_seconds = MESO_KEEP_S
         self._lock = threading.RLock()
         self.band = "vis"
         self._band_generation = 0
@@ -248,11 +250,27 @@ class SatelliteFeed:
             self._frames["conus"] = frames
             self.frames_updated.emit("conus", frames)
 
+    def set_radar_times(self, times, *, history_seconds: float) -> None:
+        """Refresh the listing when the radar playback inventory changes."""
+        if not self._aws_meso:
+            return
+        times = tuple(sorted(set(times)))
+        with self._lock:
+            if times == self._radar_times:
+                return
+            self._radar_times = times
+            self._aws_history_seconds = max(MESO_KEEP_S, history_seconds)
+            if self._active_mode in aws.SECTORS:
+                self._aws_feed = self._new_aws_feed()
+
     def _new_aws_feed(self):
+        radar_times = self._radar_times
         reader = aws.SatelliteFeed(
             held=lambda mode, band, when: any(
                 frame.band == band and frame.timestamp == when for frame in self.frames(mode)
-            )
+            ),
+            select_history=lambda frames: local_meso_history(frames, radar_times),
+            history_seconds=self._aws_history_seconds,
         )
         reader.new_frame.connect(
             lambda mode, band, when, image, bbox: self._on_aws_frame(
@@ -275,6 +293,13 @@ class SatelliteFeed:
                 next_poll = now + aws.POLL_S
                 reader.poll(datetime.now(timezone.utc), pairs=((mode, band),), raise_errors=True)
             if not reader.work():
+                with self._lock:
+                    if reader is self._aws_feed:
+                        cache = self._frames[mode]
+                        kept = local_meso_history(cache, self._radar_times)
+                        if len(kept) != len(cache):
+                            cache[:] = kept
+                            self.frames_updated.emit(mode, list(cache))
                 return
 
     def _on_aws_frame(self, reader, mode, band, when, image, bbox):
@@ -360,7 +385,9 @@ class SatelliteFeed:
                 return
             cache.append(frame)
             cache.sort(key=lambda item: item.timestamp)
-            if runtime_flags.FLAGS.lite_mode:
+            if self._aws_meso:
+                cache[:] = local_meso_history(cache, self._radar_times)
+            elif runtime_flags.FLAGS.lite_mode:
                 del cache[:-MAX_FRAMES]
             else:
                 cache[:] = thin_meso_frames(cache)

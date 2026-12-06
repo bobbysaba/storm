@@ -1,5 +1,6 @@
 """What the desktop's live satellite (data/fetchers/satellite_fetcher.py) and
 the web server's (data/satellite/feed.py) share. Plain Python."""
+from bisect import bisect_right
 import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 
@@ -29,6 +30,36 @@ def thin_meso_frames(frames: list, stride_s: float = MESO_THIN_STRIDE_S) -> list
         if not kept_older or (f.timestamp - kept_older[-1].timestamp).total_seconds() >= stride_s:
             kept_older.append(f)
     return kept_older + recent
+
+
+LOCAL_MESO_KEEP_S = 30 * 60
+LOCAL_MESO_STRIDE_S = 2 * 60
+LOCAL_MESO_OLDER_FRAMES = 10
+MESO_RADAR_TOLERANCE_S = 180
+
+
+def local_meso_history(frames: list, radar_times=()) -> list:
+    """Keep regular playback history plus the best match for each radar scan."""
+    if not frames:
+        return []
+    newest = frames[-1].timestamp
+    window = [frame for frame in frames
+              if (newest - frame.timestamp).total_seconds() <= LOCAL_MESO_KEEP_S]
+    recent = window[-MAX_FRAMES:]
+    first_recent_slot = int(recent[0].timestamp.timestamp()) // LOCAL_MESO_STRIDE_S
+    older = {}
+    for frame in window[:-MAX_FRAMES]:
+        slot = int(frame.timestamp.timestamp()) // LOCAL_MESO_STRIDE_S
+        if slot < first_recent_slot:
+            older[slot] = frame
+    kept = {frame.timestamp: frame
+            for frame in list(older.values())[-LOCAL_MESO_OLDER_FRAMES:] + recent}
+    times = [frame.timestamp for frame in frames]
+    for when in radar_times:
+        idx = bisect_right(times, when) - 1
+        if idx >= 0 and (when - times[idx]).total_seconds() <= MESO_RADAR_TOLERANCE_S:
+            kept[times[idx]] = frames[idx]
+    return [kept[when] for when in sorted(kept)]
 
 
 def strip_ns(el: ET.Element):

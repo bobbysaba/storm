@@ -41,6 +41,55 @@ def test_a_loop_starts_with_the_newest_and_spaced_older_scans():
     assert all(b - a <= 2 for a, b in zip(minutes, minutes[1:]))
 
 
+def test_local_aws_backfill_and_rolling_cache_keep_the_same_history(monkeypatch):
+    from data.fetchers.satellite_fetcher import SatFrame, SatelliteFeed
+
+    local = SatelliteFeed(aws_meso=True)
+    local.set_active_mode("meso1")
+    reader = local._aws_feed
+    monkeypatch.setattr(reader, "_get", lambda url: (
+        _listing(*range(59)).encode() if f"/{T0:%Y/%j/%H}/" in url else b""
+    ))
+
+    def minutes(frames):
+        return [int((frame.timestamp - T0).total_seconds() // 60) for frame in frames]
+
+    picked = reader.list_new("meso1", "vis", T0 + timedelta(minutes=58))
+    assert minutes(picked) == list(range(29, 49, 2)) + list(range(49, 59))
+
+    # The renderer fills from newest to oldest while live scans keep arriving.
+    for scan in [*reversed(picked), *_scans(59, 60), *_scans(7)]:
+        local._push_frame("meso1", SatFrame(scan.timestamp, b"webp", BBOX), 0)
+    assert minutes(local.frames("meso1")) == list(range(31, 51, 2)) + list(range(51, 61))
+
+
+def test_local_aws_backfill_pins_radar_matches_outside_the_satellite_window(monkeypatch):
+    from data.fetchers.satellite_fetcher import SatelliteFeed
+    from session.loop import SATELLITE_TOLERANCE_S, frame_at
+
+    local = SatelliteFeed(aws_meso=True)
+    local.set_active_mode("meso1")
+    old = T0 + timedelta(minutes=16, seconds=40)
+    recent = T0 + timedelta(minutes=34, seconds=40)
+    missing = T0 + timedelta(minutes=9)
+    local.set_radar_times([old, recent, missing], history_seconds=48 * 60)
+    reader = local._aws_feed
+    monkeypatch.setattr(reader, "_get", lambda url: (
+        _listing(*range(16, 59)).encode() if f"/{T0:%Y/%j/%H}/" in url else b""
+    ))
+    monkeypatch.setattr(feed, "render", lambda _scan: (b"webp", BBOX))
+
+    now = T0 + timedelta(minutes=58)
+    reader.poll(now, pairs=(("meso1", "vis"),))
+    while reader.work():
+        pass
+    times = [frame.timestamp for frame in local.frames("meso1")]
+    assert len(times) == 22
+    assert times[frame_at(times, old, SATELLITE_TOLERANCE_S["meso1"])] == T0 + timedelta(minutes=16)
+    assert times[frame_at(times, recent, SATELLITE_TOLERANCE_S["meso1"])] == T0 + timedelta(minutes=34)
+    assert frame_at(times, missing, SATELLITE_TOLERANCE_S["meso1"]) is None
+
+
 def test_after_the_first_listing_only_later_keys_are_asked_for(monkeypatch):
     f = feed.SatelliteFeed()
     urls = []

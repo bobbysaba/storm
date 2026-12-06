@@ -105,13 +105,15 @@ class SatelliteFeed:
     EVENTS = ("new_frame", "conus_times", "idle")
 
     def __init__(self, watched=lambda: True, held=lambda sector, band, when: False,
-                 clock=time.monotonic):
+                 clock=time.monotonic, *, select_history=backfill, history_seconds=MESO_KEEP_S):
         self.new_frame = Event()
         self.conus_times = Event()
         self.idle = Event()
         self._watched = watched
         self._held = held
         self._clock = clock
+        self._select_history = select_history
+        self._history_seconds = history_seconds
         self._last_watched = float("-inf")
         # when each was last asked for; None while idle
         self._listed: float | None = None
@@ -143,7 +145,7 @@ class SatelliteFeed:
         """Scans posted since the last call; the first time, a loop's worth."""
         last = self._last_key.get((sector, band), "")
         # the hour the loop (or, later, a late file) reaches back into, and this one
-        back = timedelta(minutes=10) if last else timedelta(seconds=MESO_KEEP_S)
+        back = timedelta(minutes=10) if last else timedelta(seconds=self._history_seconds)
         hours = sorted({(now - back).strftime("%Y/%j/%H"), now.strftime("%Y/%j/%H")})
         # meso scans are always in scan mode 6
         name = f"OR_ABI-L2-CMIPM{sector[-1]}-M6{CHANNELS[band]}"
@@ -160,7 +162,7 @@ class SatelliteFeed:
         if last:
             return scans
         # a fresh start: the newest, and whatever of the loop isn't held already
-        loop = backfill(scans)
+        loop = self._select_history(scans)
         return [s for s in loop[:-1] if not self._held(sector, band, s.timestamp)] + loop[-1:]
 
     def poll(self, now: datetime, pairs=None, *, raise_errors: bool = False) -> None:
@@ -175,7 +177,7 @@ class SatelliteFeed:
                     raise
                 log.warning("satellite: listing %s %s failed: %s", sector, band, exc)
         # never work on something already too old to be kept
-        oldest = now - timedelta(seconds=MESO_KEEP_S + 300)
+        oldest = now - timedelta(seconds=self._history_seconds + 300)
         self._pending = {k: v for k, v in self._pending.items() if v[0].timestamp >= oldest}
 
     def work(self) -> bool:

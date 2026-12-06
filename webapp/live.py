@@ -34,6 +34,7 @@ from data.fetchers.contour_fetcher import ContourFeed
 from data.fetchers.obs_sounding_fetcher import ObsSoundingFeed
 from data.fetchers.routing_fetcher import RoutingFeed, fmt_distance, fmt_duration
 from data.fetchers.satellite_fetcher import SatelliteFeed
+from data.satellite.frames import MESO_RADAR_TOLERANCE_S
 from data.fetchers.sounding_fetcher import SoundingFeed
 from data.fetchers.source_sounding_fetcher import SourceSoundingFeed
 from data.fetchers.surface_fetcher import SurfaceFeed
@@ -61,7 +62,7 @@ from session.map_tools import (
     fix_prompt,
     tool_mode,
 )
-from session.radar import FRAMES, PRODUCTS as RADAR_PRODUCTS, RadarBoard, RadarSession
+from session.radar import FRAMES, LIVE_MAX_AGE, PRODUCTS as RADAR_PRODUCTS, RadarBoard, RadarSession
 from session.satellite import SatelliteSession
 from session.shared_items import SharedItemSession
 from session.sounding import SoundingSession
@@ -589,6 +590,7 @@ class LiveRuntime:
         self._push_radar_frames()
 
     def _push_radar_state(self) -> None:
+        self._set_satellite_radar_times(self.radar.scans())
         self.hub.status("radar_state", {
             "enabled": self.radar.enabled,
             "site": self.radar.site,
@@ -601,9 +603,16 @@ class LiveRuntime:
                          for c in RADAR_PRODUCTS],
         })
 
+    def _set_satellite_radar_times(self, scans) -> None:
+        self.satellite.feed.set_radar_times(
+            (s.scan_time for s in scans) if self.radar.enabled else (),
+            history_seconds=LIVE_MAX_AGE.total_seconds() + MESO_RADAR_TOLERANCE_S,
+        )
+
     def _push_radar_frames(self) -> None:
         self.loop.radar_toggled()
         scans = self.radar.scans()
+        self._set_satellite_radar_times(scans)
         self.hub.status("radar_frames", {
             "frame": self.radar.frame,
             "looping": self.radar.looping,
