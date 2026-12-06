@@ -26,4 +26,3 @@ dependencies:
   - pynmea2
   - git
   - pip
-  # Qt dependencies removed in Step 10 (web UI only)

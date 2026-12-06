@@ -909,7 +909,7 @@
   // ms a frame, as the desktop's radar and satellite controls
   var SPEEDS = [["0.5\u00d7", { radar: 1000, satellite: 1200 }], ["1\u00d7", { radar: 500, satellite: 600 }],
                 ["2\u00d7", { radar: 250, satellite: 300 }], ["3\u00d7", { radar: 167, satellite: 200 }]];
-  var STRIP_PAD = 4;        // px kept clear at each end of the strip
+  var STRIP_PAD = window.StormTimeline.pad;
 
   var stripSpan = null;     // first and last times on the strip, in ms
 
@@ -992,22 +992,17 @@
   // click or drag on the strip: the cursor follows, the nearest scan is drawn on release
   var scrubbing = false;
 
-  function stripFraction(e) {
-    var r = els.strip.getBoundingClientRect();
-    return Math.max(0, Math.min(1, (e.clientX - r.left - STRIP_PAD) / Math.max(1, r.width - 2 * STRIP_PAD)));
-  }
-
-  function drag(e) {
+  function drag(fraction) {
+    scrubbing = true;
     els.cursor.hidden = false;
-    els.cursor.style.left = "calc(" + STRIP_PAD + "px + (100% - " + 2 * STRIP_PAD + "px) * " + stripFraction(e) + ")";
+    els.cursor.style.left = "calc(" + STRIP_PAD + "px + (100% - " + 2 * STRIP_PAD + "px) * " + fraction + ")";
   }
 
-  function release(e) {
-    if (!scrubbing) return;
+  function release(fraction) {
     scrubbing = false;
     var list = driverFrames();
     if (list.length < 2) return updateTimeline();
-    var at = stripSpan[0] + (stripSpan[1] - stripSpan[0]) * stripFraction(e), best = 0;
+    var at = stripSpan[0] + (stripSpan[1] - stripSpan[0]) * fraction, best = 0;
     list.forEach(function (f, i) {
       if (Math.abs(Date.parse(f.time) - at) < Math.abs(Date.parse(list[best].time) - at)) best = i;
     });
@@ -1057,15 +1052,13 @@
     els.ticks = el("div");
     els.cursor = el("span", "sv-cursor");
     els.strip.append(el("span", "sv-track"), els.ticks, els.cursor);
-    els.strip.addEventListener("pointerdown", function (e) {
-      if (e.button !== 0 || driverFrames().length < 2) return;
-      scrubbing = true;
-      els.strip.setPointerCapture(e.pointerId);
-      drag(e);
+    window.StormTimeline.bindScrub(els.strip, function () {
+      return driverFrames().length >= 2;
+    }, drag, release, function () {
+      if (!scrubbing) return;
+      scrubbing = false;
+      updateTimeline();
     });
-    els.strip.addEventListener("pointermove", function (e) { if (scrubbing) drag(e); });
-    els.strip.addEventListener("pointerup", release);
-    els.strip.addEventListener("pointercancel", function () { scrubbing = false; updateTimeline(); });
 
     els.time = el("span", "sv-time-label");
     els.live = button("LIVE", goLive, "sv-live");

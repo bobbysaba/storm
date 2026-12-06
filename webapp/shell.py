@@ -1,4 +1,4 @@
-"""The browser shell's server side (plan step 4): what the classic chrome is
+"""The browser shell's server side: what the classic chrome is
 built from for a launch mode, and what it keeps in the settings store.
 
 The chrome is the desktop's: a toolbar of drawer buttons in groups, the
@@ -8,7 +8,7 @@ the right-click menu. The page (webapp/static/shell.js) draws it from
 them (5 to 9) by registering with the page's ``StormShell.drawers``.
 
 Keys in the store are the ones the desktop saves under, so a copy of its
-settings carries over (D7).
+settings carries over.
 """
 from __future__ import annotations
 
@@ -157,9 +157,7 @@ def tail(path: Path, lines: int = TAIL_LINES) -> str:
 
 
 class MenuInputs:
-    """What the right-click menu knows before the drawers exist in the browser:
-    only what the point itself offers. Steps 5 to 8 give it the radar sites, the
-    annotation tools and the vehicles."""
+    """Fallback inputs for a map point when runtime menu data is unavailable."""
 
     def __init__(self, mode: str):
         self._mode = mode
@@ -250,7 +248,7 @@ class Shell:
             "irRange": [IR_MIN_K, IR_MAX_K],
         }
 
-    # -- the saved layout (D7) -------------------------------------------------
+    # -- the saved layout -------------------------------------------------
 
     def text_scale(self) -> int:
         try:

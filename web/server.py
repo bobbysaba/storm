@@ -119,6 +119,7 @@ def page_head(base: str, radar_site: str = "", satellite: bool = False, replay: 
             f'  <link href="{base}/web/timeseries.css" rel="stylesheet"/>\n'
             f"  <script>window.STORM_WEB = {cfg};</script>\n"
             f'  <script src="{base}/web/shim.js"></script>\n'
+            f'  <script src="{base}/web/timeline.js"></script>\n'
             f'  <script src="{base}/web/timeseries.js"></script>\n'
             f'  <script src="{base}/web/layers.js"></script>\n'
             f'  <script src="{base}/web/trails.js"></script>\n'

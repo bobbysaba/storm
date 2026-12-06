@@ -1,5 +1,5 @@
 // Video Studio panel, CaseStrip & MovieTimeline canvases, keyframe inspector,
-// Save Frame, and D9 WebCodecs MP4 / server Pillow GIF+PNG capture & export.
+// Save Frame, and WebCodecs MP4 / server Pillow GIF+PNG capture & export.
 (function () {
   "use strict";
 
@@ -705,7 +705,7 @@
     });
   }
 
-  // ---- Frame capture, legend/caption burn-in, D9 WebCodecs & upload -------
+  // ---- Frame capture, legend/caption burn-in, WebCodecs & upload -------
   function sleep(ms) { return new Promise(function (res) { setTimeout(res, ms); }); }
 
   function waitMapReady(timeoutMs, cancelToken) {

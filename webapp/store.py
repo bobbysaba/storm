@@ -1,4 +1,4 @@
-"""The server's settings store (D7): one JSON file in the settings folder,
+"""The server's settings store: one JSON file in the settings folder,
 owned by the server.
 
 Keys are the ones the desktop keeps in ``QSettings`` ("session/monitor",

@@ -1,4 +1,4 @@
-"""The browser shell (plan step 4): the launch form's rules, the chrome's
+"""The browser shell: the launch form's rules, the chrome's
 config per mode, what it saves, the palette and the right-click menu, and the
 two pages the server serves (launch, then map)."""
 import base64
@@ -362,7 +362,7 @@ def test_the_menu_is_what_the_point_offers_as_json(tmp_path, store):
     assert copy == {"label": "Copy 35.20000, -97.40000", "action": "copy_latlon", "args": [35.2, -97.4],
                     "children": []}
     json.dumps(items)
-    # nothing to place until the annotation tools are in the browser (step 6)
+    # nothing to place until the annotation tools are in the browser
     assert not any(i["label"] == "Place annotation" for i in items)
     assert "route_to" in [i["action"] for i in make_shell(tmp_path, store, MONITOR).context_menu(35, -97)]
 
@@ -509,6 +509,46 @@ def test_a_second_launch_waits_for_a_reset(running):
     assert cmd(port, "launch_reset") == (200, {"ok": True, "result": True})
     assert app.shell is None and b"/app/launch.js" in get(port, "/")[1]
     assert cmd(port, "launch_start", {"request": {"mode": "monitor"}})[1]["result"]["mode"] == "monitor"
+
+
+def test_changing_archive_day_drops_retained_and_late_map_events(running, monkeypatch):
+    monkeypatch.setattr("archive.fetchers.vehicle_obs_archive_fetcher.ArchiveVehicleObsFeed.load",
+                        lambda self: None)
+    app, port = running()
+
+    def launch_day(day):
+        status, reply = cmd(port, "launch_start", {
+            "request": {"mode": "archive", "archive_time": f"2025-05-{day}T20:00"},
+        })
+        assert (status, reply["result"]) == (200, {"launched": True, "mode": "archive"})
+
+    def replay():
+        client = app.hub.connect()
+        try:
+            return [json.loads(client.messages.get_nowait()) for _ in range(client.messages.qsize())]
+        finally:
+            app.hub.disconnect(client)
+
+    launch_day(20)
+    old = app.runtime.hub
+    old.publish("stormAddVehicle", ["old-truck"], key="veh:old-truck")
+    old.publish("stormAddAnnotation", ["old-pin"], key="ann:old-pin")
+    old.status("sounding_data", {"label": "old sounding"})
+    first_day = replay()
+    assert {"fn": "stormAddAnnotation", "args": ["old-pin"]} in first_day
+    assert {"sounding_data": {"label": "old sounding"}} in first_day
+
+    assert cmd(port, "launch_reset") == (200, {"ok": True, "result": True})
+    launch_day(21)
+    app.runtime.hub.publish("stormAddVehicle", ["new-truck"], key="veh:new-truck")
+    old.publish("stormAddAnnotation", ["late-pin"], key="ann:late-pin")
+    old.status("sounding_data", {"label": "late sounding"})
+    old.drop("veh:new-truck", "stormRemoveVehicle", ["new-truck"])
+
+    second_day = replay()
+    assert all("sounding_data" not in msg for msg in second_day)
+    calls = [msg for msg in second_day if msg.get("fn") in ("stormAddVehicle", "stormAddAnnotation")]
+    assert calls == [{"fn": "stormAddVehicle", "args": ["new-truck"]}]
 
 
 def test_the_shells_commands_wait_for_a_launch(running):

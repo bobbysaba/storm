@@ -85,12 +85,17 @@
 #st-status .st-badge.off, #st-status .st-badge.muted { color: $text_muted; }
 #st-status button.st-badge:hover:not(:disabled) { color: $text_bright; border-color: $border_strong; }
 button.st-badge:disabled { cursor: default; }
-#st-status.st-live-status { display: grid; gap: 3px; padding: 5px 10px;
+#st-status:is(.st-live-status, .st-archive-status) { display: grid; gap: 3px; padding: 5px 10px;
   max-width: min(520px, calc(100% - 16px)); }
+#st-status.st-archive-status { max-width: min(400px, calc(100% - 16px)); }
 .st-status-row { display: flex; align-items: center; flex-wrap: wrap; gap: 3px 8px; min-width: 0; }
+.st-archive-products { font-size: 10px; }
+.st-archive-products > :empty { display: none; }
+.st-archive-products .error { color: $error_soft; }
+.st-archive-products .ok { color: $ok; }
 .st-version { color: $text_muted; white-space: nowrap; }
-.st-live-status #st-pointer, .st-status-divided, .st-status-clock { border-left: 1px solid $border; padding-left: 8px; }
-.st-live-status #st-pointer, .st-status-clock { white-space: pre; font-variant-numeric: tabular-nums; }
+#st-pointer, .st-status-divided, .st-status-clock { border-left: 1px solid $border; padding-left: 8px; }
+#st-pointer, .st-status-clock { white-space: pre; font-variant-numeric: tabular-nums; }
 .st-status-clock { color: $text_label; }
 #st-pointer { font: 11px ui-monospace, Menlo, Consolas, monospace; color: $text_muted; }
 #st-message { color: $text_label; }
@@ -105,9 +110,8 @@ button.st-badge:disabled { cursor: default; }
 .st-layer.error i { background: $error; }
 
 /* loop timeline, bottom centre */
-#st-timeline { position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%); width: min(720px, calc(100% - 340px));
-  min-width: 320px; display: flex; align-items: center; gap: 6px; padding: 4px 8px; }
-#st-status.st-live-status ~ #st-timeline { bottom: calc(12px + var(--st-status-height, 0px)); }
+#st-timeline { position: absolute; left: 8px; bottom: 8px; width: min(720px, calc(100% - 16px));
+  display: flex; align-items: center; gap: 6px; padding: 4px 8px; }
 #st-timeline button { height: 26px; min-width: 26px; padding: 0 6px; background: transparent; border: 1px solid $border;
   border-radius: 6px; color: $text_secondary; font-size: 11px; font-weight: 600; }
 #st-timeline button:hover { background: $bg_hover; border-color: $border_strong; color: $text_bright; }
@@ -200,12 +204,13 @@ dialog.st-dialog button:hover { border-color: $border_strong; color: $text_brigh
 dialog.st-dialog button.primary { background: $accent; border-color: $accent; color: $bg_base; }
 #st-busy { position: absolute; top: 48px; left: 50%; transform: translateX(-50%); padding: 4px 14px; font-size: 11px; color: $text_label; }
 
-/* the status pill and the timeline share the bottom edge; when they'd meet, the timeline goes above */
-@media (max-width: 1100px) {
-  #st-timeline { width: calc(100% - 16px); bottom: 44px; min-width: 0; }
+@media (max-width: 420px) {
+  #st-timeline { gap: 4px; }
+  #st-strip { min-width: 36px; }
+  #st-loop-time { min-width: 65px; }
 }
 @media (max-width: 760px) {
-  #st-status { max-width: calc(100% - 150px); }     /* the map's LEGEND button is at the right */
+  #st-status:is(.st-live-status, .st-archive-status) { max-width: calc(100% - 150px); }
 }
 
 /* live drawer controls (matches ui/controls/* & ui/theme.py) */
@@ -296,7 +301,7 @@ dialog.st-dialog button.primary { background: $accent; border-color: $accent; co
 .st-track-table td.err input { background: $bg_error_tint; border-color: $error; }
 
 /* ARCHIVE playback bar, status, loading indicator, lidar/VAD/case dialogs */
-#ar-controls { position: absolute; left: 50%; bottom: 42px; transform: translateX(-50%); width: min(860px, calc(100% - 20px));
+#ar-controls { position: absolute; left: 8px; bottom: 8px; width: min(860px, calc(100% - 16px));
   display: flex; flex-direction: column; gap: 4px; padding: 6px 10px; z-index: 6; }
 .ar-top-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .ar-top-row button { height: 26px; min-width: 26px; padding: 0 7px; background: transparent; border: 1px solid $border;
@@ -306,10 +311,7 @@ dialog.st-dialog button.primary { background: $accent; border-color: $accent; co
 #ar-timeline { width: 100%; height: 34px; display: block; cursor: pointer; touch-action: none; }
 #ar-clock { font: 11px/1.25 ui-monospace, Menlo, Consolas, monospace; color: $text_bright; text-align: right; min-width: 128px; margin-left: auto; }
 #ar-clock small { display: block; font-size: 9px; color: $text_muted; font-weight: 500; }
-.ar-status-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-size: 10px; color: $text_muted; padding: 0 2px; }
-.ar-status-row span.err { color: $error_soft; }
-.ar-status-row span.ok { color: $ok; }
-.ar-status-spacer { flex: 1; }
+.ar-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; padding: 0 2px; }
 #ar-loading { position: absolute; left: 10px; top: 82px; padding: 6px 10px; font-size: 11px; color: $text_secondary;
   z-index: 5; max-width: 280px; }
 #ar-loading b { display: block; font-size: 10px; letter-spacing: 0.6px; color: $text_label; margin-bottom: 3px; }

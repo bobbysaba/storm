@@ -526,16 +526,9 @@
       };
     })();
 
-    let bridge = null;
-    if (typeof QWebChannel !== "undefined") {
-      new QWebChannel(qt.webChannelTransport, function(channel) {
-        bridge = channel.objects.bridge;
-        // if the map was set up before the bridge was ready, notify now.
-        if (window._stormMapLoaded) bridge.on_map_loaded();
-      });
-    }
+    const bridge = window.StormMapBridge || null;
 
-    // forward console messages to Python via the Qt bridge so they can be
+    // Forward console messages through the browser bridge.
     (function() {
       const _orig = { log: console.log.bind(console), warn: console.warn.bind(console), error: console.error.bind(console), info: console.info.bind(console) };
       function _fmtArgs(args) {

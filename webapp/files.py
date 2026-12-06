@@ -1,4 +1,4 @@
-"""In-page local file and folder browser for STORM's web server (plan step 8).
+"""In-page local file and folder browser for STORM's web server.
 
 Lists directories and files only inside the user's home folder, the case
 packages folder, and the local folders named in ``storm.toml``. Every incoming

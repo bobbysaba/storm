@@ -8,9 +8,8 @@ Vehicles and shared items come from the case package; hazards and their text,
 radar, satellite, ASOS and observed soundings from the public archives, as they
 stood at each time; lidar wind profiles and scans from the provider in storm.toml.
 Every station plot and sounding is rendered here too.
-Needs the desktop's environment (Qt is imported, not shown). Replies are cached
-under OUT/.cache and finished images are kept, so a second run only does what
-is missing.
+Run in the STORM environment. The builder caches replies under OUT/.cache
+and keeps finished images so reruns can skip completed work.
 """
 import argparse
 import hashlib

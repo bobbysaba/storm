@@ -1,4 +1,4 @@
-"""Who may talk to the server (D4).
+"""Who may talk to the server.
 
 The server listens on 127.0.0.1 only, but any page open in the person's browser
 can send requests there, so it checks three things:

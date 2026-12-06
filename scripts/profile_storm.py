@@ -7,7 +7,7 @@ Run it on the target hardware from the repo root:
     python scripts/profile_storm.py            # imports + radar render
     python scripts/profile_storm.py --rss      # also RSS of running STORM processes
 
-It needs no extra packages and prints a short table to paste into the plan.
+It uses the STORM environment and prints a table of measurements.
 """
 import argparse
 import os

@@ -11,17 +11,22 @@ layers pill reorders what is on, and the gear has text size and the keyboard
 shortcuts. A replay also has surface (ASOS) station plots.
 Clicking an outlook, MD, watch or warning opens its text.
 The reusable server modules (`hub.py`, `server.py`, `plots.py`, `radar.py`,
-`satellite.py`, `hazard_text.py`, JS panels) are shared directly with `webapp/`
-(see Decision D1 in `WEB_UI_PLAN.md`; `python -m webapp --hosted` also turns off
-editing, file browsing, and publishing when running the full app UI hosted).
+`satellite.py`, `hazard_text.py`, JS panels) are shared directly with `webapp/`.
+The full app also supports `python -m webapp --hosted`, which turns off
+editing, file browsing, and publishing.
 
 ```bash
 conda activate storm
 python -m web                      # http://127.0.0.1:8765, vehicles from [mqtt] in storm.toml
-web/run_demo.sh                    # the same on a broker of its own and the demo's made-up team
+web/run_demo.sh                    # the main app in MONITOR mode with a made-up team
 ```
 
-`web/run_demo.sh` needs `mosquitto`. To look at a server's viewer from your own
+`web/run_demo.sh` needs `mosquitto` and a free local port 1883. It uses a
+temporary app profile and accepts `python -m webapp` options, such as
+`--no-browser --print-url`. The public demo at `/demo/storm` uses the replay
+deployment described below.
+
+To look at a server's viewer from your own
 computer without opening a port, tunnel to it with the same port on both ends:
 `ssh -L 8765:127.0.0.1:8765 you@server`, then open http://127.0.0.1:8765. The
 page links to its assets at the address the server was given (`--public-url`,
@@ -58,9 +63,9 @@ with that path or without it.
   draw the radar.
 - `server.py` serves the page, its assets and `/events`, a stream of
   server-sent events. A thread per browser; it needs only the standard library.
-- `static/viewer.js` runs the server's calls on the page and has the toolbar,
-  hazards drawer, vehicle panel, time bar and status pill. `static/shim.js` stands in for the Qt bridge
-  the page expects.
+- `static/viewer.js` handles server events and builds the toolbar, hazards
+  drawer, vehicle panel, time bar and status pill. `static/shim.js` connects
+  the shared map's events to the viewer or app.
 
 ## Hazard text
 
@@ -170,7 +175,7 @@ here.
 ## Map controls
 
 The layers pill and the keys are the desktop's (`ui/layer_order.py`,
-`ui/shortcuts.py`); the keys listed are the ones for what the viewer has. Layer
+`core/shortcut_table.py`); the keys listed are the ones for what the viewer has. Layer
 order and text size are each visitor's, kept in their browser. APPLY ORDER only ever
 moves a layer up (past roads if it has to), and the place names stay on top;
 the browser's radar layer (`radar-gl`) is part of Radar. There is no route
@@ -196,10 +201,10 @@ the base map comes to the browser from OpenFreeMap.
 The page's scripts and stylesheets are named by their content (`?v=`), so
 browsers keep them until a new version changes them.
 
-## What isn't here yet
+## Public viewer limits
 
-Choosing a radar site, surface observations
-from a live server, placing or editing shared items, the shared-items fetch for brokers
-without retained wildcard messages, ARCHIVE from anything but a replay folder, and
-ARCHIVE's other tools (lidar stares, tracking and the rest).
-MONITOR first; the order is in the pull request that added this.
+The server operator selects the live radar site. The public viewer supports
+surface observations in prepared replays, and live shared items require a
+broker that delivers retained messages to wildcard subscriptions. Use the
+full STORM app to edit shared items, open other archive sources, view
+lidar stares, or work with storm tracks.

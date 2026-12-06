@@ -1,4 +1,4 @@
-"""POST /cmd (D3): the browser's side of the conversation.
+"""POST /cmd: the browser's side of the conversation.
 
 The body is ``{"cmd": name, "args": {...}}``. ``name`` must have been
 registered: the registry is the allow list, so a browser can run what the app

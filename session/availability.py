@@ -1,4 +1,4 @@
-"""Qt-free archive availability scanner and case-finder helpers (plan step 8)."""
+"""Qt-free archive availability scanner and case-finder helpers."""
 from __future__ import annotations
 
 import logging

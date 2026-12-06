@@ -1,8 +1,6 @@
-// Stands in for the Qt side of the page's bridge to Python (QWebChannel), so
-// the one map page runs in a browser. The page calls bridge.on_* when the
-// user clicks, drags or moves the map; the viewer is read-only for now, so
-// those do nothing. Every slot of ui/map/bridge.py is listed (a test keeps the
-// two in step), because the page tests for some of them.
+// The shared map calls this bridge for clicks, drags and other map events.
+// The public viewer handles events in the browser. The app also forwards
+// events to the server when the page has a command token.
 (function () {
   var NOOP_SLOTS = [
     "on_feature_click",
@@ -159,6 +157,5 @@
     });
   }
 
-  window.qt = { webChannelTransport: {} };
-  window.QWebChannel = function (transport, ready) { ready({ objects: { bridge: bridge } }); };
+  window.StormMapBridge = bridge;
 })();

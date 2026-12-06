@@ -1,4 +1,4 @@
-// Pure-JS ISO-BMFF (MP4) muxer for WebCodecs H.264 video chunks (D9).
+// Pure-JS ISO-BMFF (MP4) muxer for WebCodecs H.264 video chunks.
 // Builds standard ftyp + moov + mdat boxes with no external dependencies,
 // accepting either AVCC length-prefixed chunks (with decoderConfig.description)
 // or Annex-B start-code NAL units.

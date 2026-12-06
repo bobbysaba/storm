@@ -1,4 +1,4 @@
-"""Live / VIEWER server runtime (plan step 5): RadarBoard on session/radar.py,
+"""Live / VIEWER server runtime: RadarBoard on session/radar.py,
 sessions & feeds in App, commands, bridge slots, and asset endpoints."""
 import json
 from datetime import datetime, timedelta, timezone

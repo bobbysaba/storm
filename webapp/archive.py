@@ -1,4 +1,4 @@
-"""Server-side runtime for ARCHIVE mode (plan step 8): runs archive clock,
+"""Server-side runtime for ARCHIVE mode: runs archive clock,
 Level 2 radar, GOES satellite, SPC/NWS hazards, damage paths, ASOS replay,
 soundings, Doppler lidar (scans & stares), VAD wind profiles, provider drawers,
 vehicle playback + observation trails, storm track editing, and case packages.
@@ -77,7 +77,7 @@ from ui.map import radar_overlay as ro
 from webapp.soundings import SoundingPlots
 from webapp.vehicle_history import series_payload
 from web.hazard_text import HazardText
-from web.hub import Hub
+from web.hub import Hub, SessionPublisher
 from web.plots import RenderedPlots, drop_vehicle_plot, publish_vehicle_plot
 from webapp import files as file_browser
 from webapp.commands import CommandError
@@ -173,7 +173,7 @@ class ArchiveMenuInputs:
 class ArchiveRuntime:
     """Runs one ARCHIVE session inside the browser app server."""
 
-    def __init__(self, hub: Hub, store, settings, tiles,
+    def __init__(self, hub: Hub | SessionPublisher, store, settings, tiles,
                  archive_start: datetime, *, case_package_path: str = "",
                  on_restart=None):
         self.hub = hub

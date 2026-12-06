@@ -8,6 +8,33 @@ from network import broker
 from network.broker import BrokerClient, describe_connect_error
 
 
+def test_disconnect_allows_a_pending_mqtt_callback_to_finish():
+    client = BrokerClient()
+    callback_done = threading.Event()
+
+    def on_message():
+        client.subscribe("storm/scan_sectors/lidar1")
+        callback_done.set()
+
+    callback = threading.Thread(target=on_message, daemon=True)
+
+    class PahoClient:
+        finished_during_shutdown = False
+
+        def loop_stop(self):
+            callback.start()
+            self.finished_during_shutdown = callback_done.wait(timeout=1)
+
+        def disconnect(self):
+            pass
+
+    paho = PahoClient()
+    client._client = paho
+    client.disconnect()
+    callback.join(timeout=1)
+    assert paho.finished_during_shutdown
+
+
 def _free_port() -> int:
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))

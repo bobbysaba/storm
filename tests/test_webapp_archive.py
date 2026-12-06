@@ -1,4 +1,4 @@
-"""ARCHIVE mode in the browser app (plan step 8): file picker security &
+"""ARCHIVE mode in the browser app: file picker security &
 browsing, availability / case finder, Level 2 radar (GL/PNG/dealias/tilts),
 hazards + damage paths, ASOS replay, Doppler lidar scans & stares, VAD,
 provider drawers, trails + storm track, and case export/open."""

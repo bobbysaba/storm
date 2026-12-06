@@ -1,4 +1,4 @@
-"""Tests for step 9: Video Studio, D9 muxer/upload, debug panel, perf log, and runtime flags."""
+"""Tests for Video Studio, muxer/upload, debug panel, perf log, and runtime flags."""
 from __future__ import annotations
 
 import base64
@@ -199,7 +199,7 @@ def test_studio_lifecycle_files_pending_and_exports_with_upload_guard(tmp_path, 
         with pytest.raises(CommandError):
             app.commands.run("studio", {"action": "save", "path": str(tmp_path / "escape.json")})
 
-        # HTTP server for D9 trial page + guard enforcement on /studio/upload
+        # HTTP server for trial page + guard enforcement on /studio/upload
         server = make_server(app.hub, "127.0.0.1", 0, None, app=app)
         port = server.server_address[1]
         import threading

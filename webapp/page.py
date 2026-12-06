@@ -69,6 +69,7 @@ def shell_head(base: str, token: str, shell_config: dict,
             f'  <link href="{base}/web/timeseries.css" rel="stylesheet"/>\n'
             f"  <script>window.STORM_WEB = {_json(cfg)};</script>\n"
             f'  <script src="{base}/web/shim.js"></script>\n'
+            f'  <script src="{base}/web/timeline.js"></script>\n'
             f'  <script src="{base}{PREFIX}restart.js"></script>\n'
             f'  <script src="{base}{PREFIX}shell.js"></script>\n'
             f'  <script src="{base}/web/timeseries.js"></script>\n'
@@ -82,13 +83,13 @@ def shell_head(base: str, token: str, shell_config: dict,
 def trial_page() -> str:
     """Encode and play back short H.264 MP4 clips at 1080p and 4K."""
     return (
-        '<!doctype html><html><head><meta charset="utf-8"><title>STORM D9 WebCodecs Trial</title>'
+        '<!doctype html><html><head><meta charset="utf-8"><title>STORM WebCodecs Trial</title>'
         '<style>body{margin:24px;background:#0d0d14;color:#e8edf5;font:14px/1.5 "Segoe UI",sans-serif}'
         'button{padding:8px 14px;margin-right:8px;background:#1a1c28;color:#e8edf5;border:1px solid #49536f;border-radius:6px;cursor:pointer}'
         'button:hover{background:#26293a}pre{background:#12131c;padding:12px;border-radius:8px;max-width:780px;overflow:auto}'
         'video{display:block;margin-top:12px;max-width:720px;border:1px solid #49536f;border-radius:8px}</style>'
         '<script src="/app/mp4_muxer.js"></script></head><body>'
-        '<h2>STORM Video Studio — D9 WebCodecs H.264 Trial</h2>'
+        '<h2>STORM Video Studio — WebCodecs H.264 Trial</h2>'
         '<p>Tests H.264 WebCodecs encoding + pure-JS ISO-BMFF MP4 muxing at 1080p and 4K.</p>'
         '<div><label>Frame rate <select id="fps"><option>24</option><option selected>30</option>'
         '<option>60</option></select> fps</label> '
@@ -112,7 +113,7 @@ def trial_page() -> str:
         'for(var i=0;i<frames;i++){if(encErr)throw encErr;'
         'ctx.fillStyle="#0d0d14";ctx.fillRect(0,0,w,h);'
         'ctx.fillStyle="#ff9f1c";ctx.beginPath();ctx.arc((i/frames)*w,h/2,Math.round(h/8),0,Math.PI*2);ctx.fill();'
-        'ctx.fillStyle="#e8edf5";ctx.font=Math.round(h/24)+"px monospace";ctx.fillText("STORM D9 "+w+"x"+h+" #"+i,40,80);'
+        'ctx.fillStyle="#e8edf5";ctx.font=Math.round(h/24)+"px monospace";ctx.fillText("STORM "+w+"x"+h+" #"+i,40,80);'
         'var vf=new VideoFrame(canvas,{timestamp:Math.round(i*1e6/fps),duration:Math.round(1e6/fps)});'
         'try{enc.encode(vf,{keyFrame:i===0});}finally{vf.close();}if(enc.encodeQueueSize>4)await enc.flush();}'
         'await enc.flush();enc.close();if(encErr)throw encErr;'

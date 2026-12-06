@@ -1,5 +1,5 @@
-"""The app server's parts, put together: the guard (D4), the commands (D3), the
-settings store (D7) and the local tiles, behind ``web.server.make_server``."""
+"""The app server's parts, put together: the guard, the commands, the
+settings store and the local tiles, behind ``web.server.make_server``."""
 import logging
 import os
 import platform
@@ -17,7 +17,7 @@ from session.availability import AvailabilityFeed, finder_schema, snapshot_paylo
 from session.context_menu import ContextMenuSession
 from session.launch import LaunchRefused, LaunchSession
 from session.status import StatusSession, probe_network
-from web.hub import Hub
+from web.hub import Hub, SessionPublisher
 from web.server import say_loading_first
 from webapp import files as file_browser
 from webapp import page, palette
@@ -59,7 +59,7 @@ class App:
         checker (``data.update_checker.UpdateChecker``), None for no update
         check; ``root`` is where STORM's own logs are; ``probe()`` says whether the
         internet is reachable ("ok", "slow" or "none"); ``hosted`` turns off
-        editing, local file access, and publishing (D1)."""
+        editing, local file access, and publishing."""
         self.store = store
         self.settings = settings or storm_settings.SETTINGS
         self.root = Path(root) if root else Path(static_dir).parent
@@ -77,12 +77,13 @@ class App:
         self.launch = None                  # session.launch.Launch, once chosen
         self.shell: Shell | None = None
         self.runtime: LiveRuntime | ArchiveRuntime | None = None
+        self._publisher: SessionPublisher | None = None
         self.update = {"text": "", "level": "off", "enabled": False, "visible": False}
         self.restart_requested = False
         self._map_page = b""
         self._slots: dict[str, list] = {}
         self._quit = threading.Event()
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()
         self._status_message = ""
         self._broker_tooltip = ""
         self._availability_gen = 0
@@ -211,12 +212,13 @@ class App:
             if self._availability is not None:
                 self._availability.cancel()
             self.launch = launch
+            publisher = self._publisher = SessionPublisher(self.hub or Hub())
             if launch.mode in ("viewer", "monitor", "vehicle"):
                 from webapp.live import LiveMenuInputs, LiveRuntime
                 self.shell = Shell(self.store, self.settings, launch, self.root, debug_open=self.debug)
                 logging.getLogger().addHandler(self.shell.log)
                 self.runtime = LiveRuntime(
-                    self.hub or Hub(), self.store, self.settings, self.tiles,
+                    publisher, self.store, self.settings, self.tiles,
                     mode=launch.mode, admin=launch.admin, vehicle_id=launch.vehicle_id,
                     data_dir=launch.data_dir, obs_layout=launch.obs_layout,
                     vehicle_icon=launch.vehicle_icon, status=self.status,
@@ -236,10 +238,10 @@ class App:
             elif launch.mode == "archive":
                 from webapp.archive import ArchiveMenuInputs, ArchiveRuntime
                 rt = ArchiveRuntime(
-                    self.hub or Hub(), self.store, self.settings, self.tiles,
+                    publisher, self.store, self.settings, self.tiles,
                     archive_start=launch.archive_start,
                     case_package_path=launch.case_package,
-                    on_restart=self._on_case_restart,
+                    on_restart=lambda restart: self._on_case_restart(publisher, restart),
                 )
                 meta = rt.toolbar_meta()
                 self.shell = Shell(self.store, self.settings, launch, self.root, debug_open=self.debug, **meta)
@@ -270,16 +272,19 @@ class App:
         if self.hub is not None and self._availability is not None:
             self.hub.status("archive_availability", snapshot_payload(snapshot, self._availability.platforms))
 
-    def _on_case_restart(self, restart) -> None:
+    def _on_case_restart(self, publisher: SessionPublisher, restart) -> None:
         def swap():
-            self._unlaunch()
-            res = self._launch({
-                "mode": "archive",
-                "archive_time": restart.archive_time.isoformat(),
-                "case_package": restart.case_package or "",
-            })
-            if self.hub is not None and res.get("launched"):
-                self.hub.status("reload_page", True)
+            with self._lock:
+                if publisher is not self._publisher:
+                    return
+                self._unlaunch()
+                res = self._launch({
+                    "mode": "archive",
+                    "archive_time": restart.archive_time.isoformat(),
+                    "case_package": restart.case_package or "",
+                })
+                if self.hub is not None and res.get("launched"):
+                    self.hub.notify("reload_page", True)
         threading.Thread(target=swap, daemon=True, name="archive-relaunch").start()
 
     def _build_map_page(self) -> bytes:
@@ -299,8 +304,12 @@ class App:
             self.status.stop_gps_check()
             self._broker_tooltip = ""
             self._status_message = ""
-            self._tell("gps", None)
-            self._tell("broker", None)
+            if self._publisher is not None:
+                self._publisher.close()
+                self._publisher = None
+                if self.hub is not None:
+                    with self.hub.rebuild():
+                        self._tell("update", dict(self.update))
             if self.runtime is not None:
                 self.runtime.stop()
                 self.runtime = None

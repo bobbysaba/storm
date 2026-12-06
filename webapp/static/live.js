@@ -1,4 +1,4 @@
-// Live / VIEWER browser UI (plan step 5): connects the server's Hub events
+// Live / VIEWER browser UI: connects the server's Hub events
 // and commands to the map page and StormShell's drawers, timeline, layer-order
 // pill, modals (sounding, timeseries, hazard text) and shortcuts.
 (function () {

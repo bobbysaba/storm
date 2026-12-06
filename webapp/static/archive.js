@@ -1,4 +1,4 @@
-// ARCHIVE browser UI (plan step 8): connects ArchiveRuntime over Hub SSE
+// ARCHIVE browser UI: connects ArchiveRuntime over Hub SSE
 // and /cmd to the map page, ArchiveControls bar, loading indicator, drawers,
 // lidar scans/stares modals, VAD wind profiles modal, trails, track editor,
 // soundings, timeseries, and case package open/export dialogs.
@@ -98,7 +98,6 @@
   var ui = { providers: {} };
   var state = {
     clock: null,
-    status: { radar: "Radar: waiting", satellite: "Sat: off", obs: "OBS: probing" },
     vehicles: [],
     track: null,
     trails: { enabled: false, quantity: "temperature", windowMin: 15, timeToSpace: false, barbs: false, trackAvailable: false },
@@ -189,19 +188,16 @@
     top.append(ui.navigation[0], ui.navigation[1], playB, ui.navigation[2], ui.navigation[3],
       scanP, scanN, speedB, precB, jump, clockEl);
 
-    var srow = el("div", "ar-status-row");
-    ui.stRadar = el("span", "", "Radar: waiting");
-    ui.stSat = el("span", "", "Sat: off");
-    ui.stObs = el("span", "", "OBS: probing");
+    var actions = el("div", "ar-actions");
     var openBtn = el("button", "st-btn", "CASE…"); openBtn.style.height = "20px"; openBtn.style.fontSize = "10px";
     openBtn.addEventListener("click", openCasePackage);
     var expBtn = el("button", "st-btn", "EXPORT…"); expBtn.style.height = "20px"; expBtn.style.fontSize = "10px";
     expBtn.addEventListener("click", exportCasePackage);
     var dayBtn = el("button", "st-btn", "CHANGE DAY"); dayBtn.style.height = "20px"; dayBtn.style.fontSize = "10px";
     dayBtn.addEventListener("click", function () { Shell.run("change_day"); });
-    srow.append(ui.stRadar, ui.stSat, ui.stObs, el("span", "ar-status-spacer"), openBtn, expBtn, dayBtn);
+    actions.append(openBtn, expBtn, dayBtn);
 
-    bar.append(strip, top, srow);
+    bar.append(strip, top, actions);
     document.body.appendChild(bar);
 
     function secAt(e) {
@@ -234,7 +230,8 @@
       drawClock();
       drawTimeline();
     });
-    window.addEventListener("resize", drawTimeline);
+    if (window.ResizeObserver) new ResizeObserver(drawTimeline).observe(strip);
+    else window.addEventListener("resize", drawTimeline);
   }
 
   function openJumpDialog() {
@@ -377,17 +374,6 @@
     });
     if (l.status) ui.loading.appendChild(el("div", "st-muted", l.status));
     acts.forEach(function (a) { ui.loading.appendChild(el("div", "st-muted", "… " + a.text)); });
-  }
-
-  function renderArchiveStatus(s) {
-    state.status = s;
-    if (!ui.stRadar) return;
-    ui.stRadar.textContent = s.radar || "";
-    ui.stRadar.className = s.radarError ? "err" : "";
-    ui.stSat.textContent = s.satellite || "";
-    ui.stSat.className = s.satError ? "err" : "";
-    ui.stObs.textContent = s.obs || "";
-    ui.stObs.className = s.obsActive ? "ok" : "";
   }
 
   // --- RADAR drawer (matches ui/controls/radar_controls.py) -------------------------------------
@@ -1965,7 +1951,7 @@
   Shell.on("ready", function () {
     buildArchiveBar();
     syncActiveLayers();
-    if (Shell.layerOrder) Shell.layerOrder.place();
+    Shell.placeBottomControls();
     if (window.stormCommand) window.stormCommand("bridge", { slot: "on_map_loaded", args: [] }).catch(function () {});
   });
 
@@ -1977,7 +1963,7 @@
     if (msg.reload_page) { location.reload(); return; }
     if (msg.archive_clock) renderClock(msg.archive_clock);
     if (msg.archive_loading) renderLoading(msg.archive_loading);
-    if (msg.archive_status) renderArchiveStatus(msg.archive_status);
+    if (msg.archive_status) Shell.status.archive(msg.archive_status);
     if (msg.radar_state) updateRadarUI(msg.radar_state);
     if (msg.sat_state) updateSatUI(msg.sat_state);
     if (msg.hazards_state) updateHazardsUI(msg.hazards_state);

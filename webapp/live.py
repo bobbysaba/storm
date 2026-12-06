@@ -1,5 +1,4 @@
-"""Server-side runtime for live modes (VIEWER first; steps 6-7 extend for
-MONITOR and VEHICLE): starts feeds and sessions, pushes map calls and state
+"""Server-side runtime for VIEWER, MONITOR and VEHICLE: starts feeds and sessions, pushes map calls and state
 over the ``Hub``, answers browser commands, and serves dynamic radar/satellite/
 plot/hazard assets."""
 from __future__ import annotations
@@ -74,7 +73,7 @@ from session.vehicles import VehicleSession
 from settings import code_providers
 from ui.layers.surface_plot_layer import _surface_obs_fingerprint
 from web.hazard_text import HazardText
-from web.hub import Hub
+from web.hub import Hub, SessionPublisher
 from web.plots import RenderedPlots, drop_vehicle_plot, publish_vehicle_plot
 from web.relay import AGE_COLORS
 from webapp.soundings import SoundingPlots
@@ -205,7 +204,7 @@ class LiveRuntime:
     _SCAN_KEY_PREFIX = "scan_sector"
     _RECORD_KEY = "monitor/record"
 
-    def __init__(self, hub: Hub, store: SettingsStore, settings, tiles: Tiles,
+    def __init__(self, hub: Hub | SessionPublisher, store: SettingsStore, settings, tiles: Tiles,
                  mode: str = "viewer", admin: bool = False, vehicle_id: str = "",
                  data_dir: str = "", obs_layout: str = "", vehicle_icon: str = "car",
                  status: StatusSession | None = None,

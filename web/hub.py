@@ -120,3 +120,36 @@ class Hub:
             except queue.Full:
                 client.dropped = True
                 self._clients.discard(client)
+
+
+class SessionPublisher:
+    """Publish to the shared stream while the owning runtime is active."""
+
+    def __init__(self, hub: Hub):
+        self._hub = hub
+        self._lock = threading.Lock()
+        self._closed = False
+
+    def close(self) -> None:
+        with self._lock:
+            self._closed = True
+
+    def publish(self, fn: str, args: list, key: str | None = None) -> None:
+        with self._lock:
+            if not self._closed:
+                self._hub.publish(fn, args, key)
+
+    def status(self, name: str, value, key: str | None = None) -> None:
+        with self._lock:
+            if not self._closed:
+                self._hub.status(name, value, key)
+
+    def notify(self, name: str, value) -> None:
+        with self._lock:
+            if not self._closed:
+                self._hub.notify(name, value)
+
+    def drop(self, key: str, fn: str, args: list) -> None:
+        with self._lock:
+            if not self._closed:
+                self._hub.drop(key, fn, args)

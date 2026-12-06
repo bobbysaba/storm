@@ -1,4 +1,4 @@
-// The app's classic chrome around the map page (plan step 4): the toolbar and
+// The app's classic chrome around the map page: the toolbar and
 // its drawers, the status and settings pills, the command palette, the
 // shortcut list, the right-click menu, dialogs and the loop timeline.
 //
@@ -501,17 +501,25 @@
     els.message.id = "st-message";
     els.pointer = el("span");
     els.pointer.id = "st-pointer";
+    els.pointer.textContent = "LAT: —  LON: —";
     if (cfg.mode === "archive") {
-      pill.append(els.mode);
-      if (cfg.admin) pill.appendChild(badge("st-admin", "ADMIN"));
-      pill.append(els.net, els.update, els.layers, els.message, els.pointer);
+      pill.classList.add("st-archive-status");
+      els.archiveRadar = el("span", "", "Radar: waiting");
+      els.archiveSatellite = el("span", "", "Sat: off");
+      els.archiveObs = el("span", "", "OBS: probing");
+      var products = el("div", "st-status-row st-archive-products");
+      products.append(els.archiveRadar, els.archiveSatellite, els.archiveObs,
+        els.layers, els.message, els.net, els.update);
+      var archiveLocation = el("div", "st-status-row");
+      archiveLocation.append(els.mode, els.pointer);
+      if (cfg.admin) archiveLocation.appendChild(badge("st-admin", "ADMIN"));
+      pill.append(products, archiveLocation);
     } else {
       pill.classList.add("st-live-status");
       els.mode.textContent = "● " + (cfg.mode === "vehicle" && cfg.admin ? "ADMIN" : cfg.mode.toUpperCase());
       var header = el("div", "st-status-row");
       header.append(el("span", "st-version", "STORM v" + web.version), els.update, els.layers, els.message);
       var location = el("div", "st-status-row");
-      els.pointer.textContent = "LAT: —  LON: —";
       els.vehicleCount = el("span", "st-status-divided", "VEHICLES: 0");
       location.append(els.mode, els.pointer, els.vehicleCount);
       var connection = el("div", "st-status-row");
@@ -536,6 +544,14 @@
   }
   Shell.status.message = function (text) { els.message.textContent = text || ""; };
   Shell.status.badge = function (level, text) { els.net.className = "st-badge " + (level || ""); els.net.textContent = text; els.net.hidden = !text; };
+  Shell.status.archive = function (status) {
+    els.archiveRadar.textContent = status.radar || "";
+    els.archiveRadar.classList.toggle("error", !!status.radarError);
+    els.archiveSatellite.textContent = status.satellite || "";
+    els.archiveSatellite.classList.toggle("error", !!status.satError);
+    els.archiveObs.textContent = status.obs || "";
+    els.archiveObs.classList.toggle("ok", !!status.obsActive);
+  };
 
   // layer health (ui/layer_status.py): {label, state: off|loading|ok|warn|stale|error, age, tip}
   var layerNodes = {};
@@ -803,40 +819,33 @@
     els.speed = Shell.speedPicker("Loop speed", function (index) { tlFire("speed", index); });
     bar.append(els.back, els.play, els.fwd, els.strip, els.loopTime, els.live, els.speed);
     document.body.appendChild(bar);
-    function at(e) {
-      var s = tl.state, r = els.strip.getBoundingClientRect();
+    function at(fraction) {
+      var s = tl.state;
       if (!s || !s.span) return null;
-      var f = Math.max(0, Math.min(1, (e.clientX - r.left - 4) / Math.max(1, r.width - 8)));
-      return s.span[0] + f * (s.span[1] - s.span[0]);
+      return s.span[0] + fraction * (s.span[1] - s.span[0]);
     }
-    function preview(e) {
-      tl.previewTime = at(e);
+    window.StormTimeline.bindScrub(els.strip, function () {
+      return tl.state && tl.state.span;
+    }, function (fraction) {
+      tl.previewTime = at(fraction);
       drawStrip();
-    }
-    els.strip.addEventListener("pointerdown", function (e) {
-      if (e.button !== 0 || at(e) == null) return;
-      els.strip.setPointerCapture(e.pointerId);
-      preview(e);
-    });
-    els.strip.addEventListener("pointermove", function (e) {
-      if (els.strip.hasPointerCapture(e.pointerId)) preview(e);
-    });
-    els.strip.addEventListener("pointerup", function (e) {
-      if (!els.strip.hasPointerCapture(e.pointerId)) return;
-      var t = at(e);
+    }, function (fraction) {
+      var t = at(fraction);
       if (t != null) tlFire("scrub", t);
-    });
-    els.strip.addEventListener("lostpointercapture", function () {
+    }, function () {
       tl.previewTime = null;
       drawStrip();
     });
-    window.addEventListener("resize", drawStrip);
+    if (window.ResizeObserver) new ResizeObserver(drawStrip).observe(els.strip);
+    else window.addEventListener("resize", drawStrip);
   }
   // state: {frameTime, now, looping, live, span: [ms, ms], radar: [ms], satellite: [ms], hollow: [bool],
   //         speeds: [label], speedIndex}; null hides the bar
   Shell.timeline.set = function (state) {
     tl.state = state;
     els.timeline.hidden = !state;
+    Shell.layerOrder.place();
+    fitDrawers();
     if (els.loopChip) {
       els.loopChip.hidden = !state || state.live || state.frameTime == null;
       if (!els.loopChip.hidden) {
@@ -855,11 +864,12 @@
     var s = tl.state, c = els.strip;
     if (!s || !s.span || els.timeline.hidden) return;
     var w = c.width = Math.max(40, Math.floor(c.getBoundingClientRect().width)), h = c.height, g = c.getContext("2d");
-    function x(t) { return 4 + (w - 8) * (t - s.span[0]) / Math.max(1, s.span[1] - s.span[0]); }
+    var pad = window.StormTimeline.pad, trackWidth = w - 2 * pad;
+    function x(t) { return pad + trackWidth * (t - s.span[0]) / Math.max(1, s.span[1] - s.span[0]); }
     var css = getComputedStyle(document.documentElement);
     g.clearRect(0, 0, w, h);
     g.fillStyle = "rgba(128,138,159,0.35)";
-    g.fillRect(4, h / 2 - 1, w - 8, 2);
+    g.fillRect(pad, h / 2 - 1, trackWidth, 2);
     g.fillStyle = cfg.accent;
     (s.radar || []).forEach(function (t) { g.fillRect(Math.round(x(t)) - 1, 2, 2, 7); });
     (s.satellite || []).forEach(function (t, i) {
@@ -1518,11 +1528,46 @@
   })();
 
   // --- start ---------------------------------------------------------------------------------------
+  function placeBottomControls() {
+    var archive = cfg.mode === "archive";
+    var bar = archive ? document.getElementById("ar-controls") : els.timeline;
+    if (!bar) return;
+    var width = document.documentElement.clientWidth;
+    var status = els.statusPill.getBoundingClientRect();
+    var left = status.right + 8;
+    var right = width - 8;
+    var top = status.top;
+    document.querySelectorAll("#legend-toggle, .maplibregl-ctrl-scale, .maplibregl-ctrl-bottom-right .maplibregl-ctrl")
+      .forEach(function (control) {
+        var rect = control.getBoundingClientRect();
+        if (!rect.width || !rect.height) return;
+        right = Math.min(right, rect.left - 8);
+        top = Math.min(top, rect.top);
+      });
+    var room = right - left;
+    var beside = room >= (archive ? 420 : 340);
+    var barWidth = Math.min(archive ? 860 : 720, beside ? room : width - 16);
+    var center = (width - barWidth) / 2;
+    bar.style.width = barWidth + "px";
+    bar.style.left = (beside ? Math.max(left, Math.min(center, right - barWidth)) : center) + "px";
+    bar.style.bottom = (beside ? 8 : window.innerHeight - top + 6) + "px";
+    Shell.layerOrder.place();
+    fitDrawers();
+  }
+  Shell.placeBottomControls = placeBottomControls;
+
   Shell.on("pointer", function (lat, lon) {
-    if (cfg.mode === "archive") els.pointer.textContent = lat.toFixed(4) + ", " + lon.toFixed(4);
+    if (cfg.mode === "archive") els.pointer.textContent = "LAT: " + lat.toFixed(4) + "  LON: " + lon.toFixed(4);
   });
   Shell.on("ready", function () {
     var map = window._stormMap;
+    placeBottomControls();
+    if (window.ResizeObserver) {
+      var observer = new ResizeObserver(placeBottomControls);
+      observer.observe(els.statusPill);
+      var scale = document.querySelector(".maplibregl-ctrl-scale");
+      if (scale) observer.observe(scale);
+    }
     if (!map || cfg.mode === "archive") return;
     function updateCoordinates() {
       var center = map.getCenter().wrap();
@@ -1530,14 +1575,6 @@
     }
     updateCoordinates();
     map.on("move", updateCoordinates);
-    function placeLiveTimeline() {
-      var status = els.statusPill.getBoundingClientRect();
-      els.timeline.style.setProperty("--st-status-height", status.height + "px");
-      Shell.layerOrder.place();
-      fitDrawers();
-    }
-    placeLiveTimeline();
-    if (window.ResizeObserver) new ResizeObserver(placeLiveTimeline).observe(els.statusPill);
   });
   var shellStarted = false, mapReady = false;
   function onMapReady() {
@@ -1627,6 +1664,7 @@
       });
     }
     window.addEventListener("resize", fit);
+    window.addEventListener("resize", placeBottomControls);
     listen();
     Shell.on("ready", reportPerfMeta);
     Shell.on("layoutReset", Shell.layerOrder.reset);

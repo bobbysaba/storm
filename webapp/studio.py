@@ -1,4 +1,4 @@
-"""Server-side Video Studio controller and pure-Python Pillow export writer (step 9).
+"""Server-side Video Studio controller and pure-Python Pillow export writer.
 
 Owns the active ``core.studio.Project``, undo/redo stacks, keyframe thumbnails,
 project JSON open/save under ``data/studio/``, export planning, capture readiness

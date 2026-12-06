@@ -1,4 +1,4 @@
-"""Starting STORM's server, or finding the one that is already running (D5, D6).
+"""Starting STORM's server, or finding the one that is already running.
 
 One server per person: ``storm.lock`` in the settings folder is held for as long
 as it runs, and ``server.json`` beside it says where (port, token, pid). The
@@ -21,7 +21,7 @@ log = logging.getLogger(__name__)
 
 LOCK = "storm.lock"
 INSTANCE = "server.json"
-GRACE_S = 120               # with no tab open, the server stops after this (D6)
+GRACE_S = 120               # with no tab open, the server stops after this
 FIND_S = 15                 # how long a launch waits for a starting server to say where it is
 
 
@@ -125,7 +125,7 @@ def open_existing(folder: Path, opener=webbrowser.open_new_tab, wait_s: float = 
 def watch(app, hub, server, grace_s: float = GRACE_S, keep_running=lambda: False,
           poll_s: float = 1.0) -> threading.Thread:
     """Stop the server when the page asks (QUIT), or ``grace_s`` after the last
-    tab has gone, so a reload or a reopened tab finds it still there (D6).
+    tab has gone, so a reload or a reopened tab finds it still there.
     ``keep_running()`` true holds it up with no tab open: VEHICLE mode keeps
     publishing and stops only on QUIT."""
     def run():

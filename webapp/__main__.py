@@ -22,7 +22,7 @@ from webapp.store import FILE, SettingsStore, export_desktop_settings
 
 log = logging.getLogger("webapp")
 ROOT = Path(__file__).resolve().parents[1]
-HOST = "127.0.0.1"          # never anything else (D4)
+HOST = "127.0.0.1"          # never anything else
 
 
 def _desktop_settings() -> dict:
@@ -99,9 +99,11 @@ def build_parser() -> argparse.ArgumentParser:
                     help="draw custom radar/layers without WebGL shaders (PNG fallback)")
     ap.add_argument("--webgl", dest="no_webgl", action="store_false",
                     help="enable WebGL shaders (overrides --debug-run no-webgl)")
-    ap.add_argument("--case", metavar="FILE", help="open a .storm case package directly in ARCHIVE")
+    startup = ap.add_mutually_exclusive_group()
+    startup.add_argument("--case", metavar="FILE", help="open a .storm case package directly in ARCHIVE")
+    startup.add_argument("--monitor", action="store_true", help="open directly in MONITOR mode")
     ap.add_argument("--hosted", action="store_true",
-                    help="turn off editing, local file browsing, and vehicle publishing (D1)")
+                    help="turn off editing, local file browsing, and vehicle publishing")
     return ap
 
 
@@ -188,23 +190,27 @@ def serve(args, folder: Path, *, debug: bool = False) -> tuple[int, bool]:
         signal.signal(sig, lambda *_: app.request_quit())
     launcher.watch(app, hub, server, grace_s=args.grace, keep_running=app.keep_running)
     app.start()
-    case_arg = getattr(args, "case", None)
-    if case_arg:
-        case_path = Path(case_arg).resolve()
-        manifest, _ = case_package.read(case_path)
-        res = app._launch({
-            "mode": "archive",
-            "archive_time": manifest["case"]["archive_time"],
-            "case_package": str(case_path),
-        })
-        if not res.get("launched"):
-            raise RuntimeError(res.get("refused", {}).get("text", "could not open case package"))
-    log.info("STORM is at http://%s:%d", HOST, port)
-    if args.print_url:
-        print(launcher.tab_url(port, app.guard.token), flush=True)
-    if not restart_port and not args.no_browser and not launcher.open_tab(port, app.guard.token):
-        log.warning("no browser could be opened; the address is %s", launcher.tab_url(port, app.guard.token))
     try:
+        request = None
+        if args.case:
+            case_path = Path(args.case).resolve()
+            manifest, _ = case_package.read(case_path)
+            request = {
+                "mode": "archive",
+                "archive_time": manifest["case"]["archive_time"],
+                "case_package": str(case_path),
+            }
+        elif args.monitor:
+            request = {"mode": "monitor"}
+        if request:
+            res = app._launch(request)
+            if not res.get("launched"):
+                raise RuntimeError(res.get("refused", {}).get("text", "could not launch STORM"))
+        log.info("STORM is at http://%s:%d", HOST, port)
+        if args.print_url:
+            print(launcher.tab_url(port, app.guard.token), flush=True)
+        if not restart_port and not args.no_browser and not launcher.open_tab(port, app.guard.token):
+            log.warning("no browser could be opened; the address is %s", launcher.tab_url(port, app.guard.token))
         server.serve_forever()
     finally:
         server.server_close()

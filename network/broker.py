@@ -163,14 +163,17 @@ class BrokerClient:
     def disconnect(self):
         """Cleanly shut down the paho loop and disconnect."""
         with self._lock:
-            if self._client is None:
-                return
-            try:
-                self._client.loop_stop()
-                self._client.disconnect()
-            except Exception:
-                pass
+            client = self._client
             self._client = None
+        if client is None:
+            return
+        # The loop can be running a callback that calls subscribe or publish.
+        # Let those callbacks acquire the lock before joining the loop thread.
+        try:
+            client.loop_stop()
+            client.disconnect()
+        except Exception:
+            pass
         log.info("MQTT: disconnected")
 
 
