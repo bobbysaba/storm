@@ -38,22 +38,23 @@ def _json(value) -> str:
     return json.dumps(value, separators=(",", ":")).replace("</", "<\\/")
 
 
-def launch_page(token: str, title: str = "STORM") -> bytes:
+def launch_page(token: str, title: str = "STORM", *, instance_id: str = "") -> bytes:
     """The launch page: the form draws itself from ``launch_form``."""
     page = _SHELL.format(title=title, prefix=PREFIX, css="launch.css", js="launch.js", body="launch",
-                         extra_scripts="",
-                         config=_json({"token": token, "version": config.VERSION, "accent": P.ACCENT,
+                         extra_scripts=f'<script src="{PREFIX}restart.js"></script>\n',
+                         config=_json({"token": token, "instanceId": instance_id, "version": config.VERSION, "accent": P.ACCENT,
                                        "modes": {"vehicle": P.MODE_VEHICLE, "monitor": P.MODE_MONITOR,
                                                  "viewer": P.MODE_VIEWER, "archive": P.MODE_ARCHIVE}}))
     return page.encode("utf-8")
 
 
 def shell_head(base: str, token: str, shell_config: dict,
-               live_config: dict | None = None, archive_config: dict | None = None) -> str:
+               live_config: dict | None = None, archive_config: dict | None = None, *,
+               instance_id: str = "") -> str:
     """The tags that put the shell's chrome on the map page. The shim is the
     bridge's stand-in (web/static/shim.js), which sends the page's calls to the
     server when it has the token."""
-    cfg = {"token": token, "base": base, "version": config.VERSION, "accent": P.ACCENT,
+    cfg = {"token": token, "instanceId": instance_id, "base": base, "version": config.VERSION, "accent": P.ACCENT,
            "shell": shell_config, "live": live_config, "archive": archive_config, "docsUrl": DOCS_URL}
     extra = ""
     if live_config is not None:
@@ -68,6 +69,7 @@ def shell_head(base: str, token: str, shell_config: dict,
             f'  <link href="{base}/web/timeseries.css" rel="stylesheet"/>\n'
             f"  <script>window.STORM_WEB = {_json(cfg)};</script>\n"
             f'  <script src="{base}/web/shim.js"></script>\n'
+            f'  <script src="{base}{PREFIX}restart.js"></script>\n'
             f'  <script src="{base}{PREFIX}shell.js"></script>\n'
             f'  <script src="{base}/web/timeseries.js"></script>\n'
             f'  <script src="{base}{PREFIX}hazard_panel.js"></script>\n'

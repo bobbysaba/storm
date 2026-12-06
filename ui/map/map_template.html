@@ -986,7 +986,7 @@
       if (!e || e.sourceId !== "storm-tiles") return;
       const source = map.getSource("storm-tiles");
       console.warn("Basemap tile request failed", e.error && e.error.message, e.tile && e.tile.tileID);
-      if (!basemapNotice) {
+      if ("__BASEMAP_NOTICE__" && !basemapNotice) {
         basemapNotice = document.createElement("div");
         basemapNotice.id = "basemap-notice";
         basemapNotice.textContent = "__BASEMAP_NOTICE__";

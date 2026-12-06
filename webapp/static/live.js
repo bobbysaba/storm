@@ -213,10 +213,8 @@
         });
         b.title = m[2];
         if (m[0] !== "conus") {
-          var idx = m[0] === "meso1" ? "1" : "2";
-          b.disabled = !(state.sat.mesoAvailable && state.sat.mesoAvailable[idx]);
           b.addEventListener("pointerenter", function () {
-            if (!b.disabled && window.stormPreviewMesoSector) window.stormPreviewMesoSector(m[1]);
+            if (window.stormPreviewMesoSector) window.stormPreviewMesoSector(m[1]);
           });
           b.addEventListener("pointerleave", function () {
             if (window.stormClearMesoPreview) window.stormClearMesoPreview();
@@ -267,10 +265,6 @@
       ui.sat.bands[k].classList.toggle("active", selected);
       ui.sat.bands[k].setAttribute("aria-pressed", String(selected));
     });
-    if (s.mesoAvailable) {
-      ui.sat.modes.meso1.disabled = !s.mesoAvailable["1"];
-      ui.sat.modes.meso2.disabled = !s.mesoAvailable["2"];
-    }
     if (s.opacity != null) ui.sat.op.value = String(Math.round(Number(s.opacity) * 100));
     if (s.shownTime) {
       var d = new Date(s.shownTime);

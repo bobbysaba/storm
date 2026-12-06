@@ -696,8 +696,12 @@
     b.disabled = !u.enabled;
     b.className = u.level || "";
     if (/RESTARTING/.test(u.text)) {
-      els.card.replaceChildren(el("p", "", "STORM is updating and restarting. A new tab opens when it is back; you can close this one."));
-      els.card.firstChild.id = "la-wait";
+      els.card.replaceChildren(el("p", "", "STORM is restarting. This tab will reload when it is ready."));
+      var wait = els.card.firstChild;
+      wait.id = "la-wait";
+      window.stormWaitForRestart(window.STORM_APP.instanceId, function (message) {
+        wait.textContent = message;
+      });
     }
   }
 

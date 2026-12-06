@@ -6,6 +6,7 @@ import platform
 import threading
 import time
 from pathlib import Path
+from uuid import uuid4
 
 import config
 import runtime_flags
@@ -63,6 +64,7 @@ class App:
         self.settings = settings or storm_settings.SETTINGS
         self.root = Path(root) if root else Path(static_dir).parent
         self.guard = Guard(token)
+        self.instance_id = uuid4().hex
         self.commands = Commands()
         self.tiles = Tiles(tiles_dir, static_dir)
         self.max_body = MAX_BODY
@@ -169,7 +171,7 @@ class App:
         if path == "/studio/trial":
             return 200, page.trial_page().encode("utf-8"), "text/html; charset=utf-8", "no-store"
         if path in ("/", "/index.html"):
-            return 200, self._map_page or page.launch_page(self.guard.token), "text/html; charset=utf-8", "no-cache"
+            return 200, self._map_page or page.launch_page(self.guard.token, instance_id=self.instance_id), "text/html; charset=utf-8", "no-cache"
         if self.runtime is not None:
             rt = self.runtime.get(path, query)
             if rt is not None:
@@ -288,8 +290,8 @@ class App:
         live_cfg = self.runtime.config() if isinstance(self.runtime, LiveRuntime) else None
         arc_cfg = self.runtime.config() if isinstance(self.runtime, ArchiveRuntime) else None
         head = page.shell_head(base, self.guard.token, self.shell.config(),
-                               live_config=live_cfg, archive_config=arc_cfg)
-        text = html.build_map_html(base=base, head=head, tiles_dir=self.tiles.dir)
+                               live_config=live_cfg, archive_config=arc_cfg, instance_id=self.instance_id)
+        text = html.build_map_html(base=base, head=head, tiles_dir=self.tiles.dir, basemap_notice=False)
         return say_loading_first(text).encode("utf-8")
 
     def _unlaunch(self) -> None:
@@ -466,7 +468,8 @@ class App:
         return {"next": count, "lines": lines}
 
     def healthz(self) -> dict:
-        return {"app": "storm", "pid": os.getpid(), "clients": self.hub.client_count if self.hub else 0}
+        return {"app": "storm", "pid": os.getpid(), "instanceId": self.instance_id,
+                "clients": self.hub.client_count if self.hub else 0}
 
     # -- commands -------------------------------------------------------------
 

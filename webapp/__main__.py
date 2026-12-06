@@ -2,6 +2,7 @@
 open another tab on the server that is already running."""
 import argparse
 import atexit
+import errno
 import logging
 import os
 import signal
@@ -15,6 +16,7 @@ from web.hub import Hub
 from web.server import make_server
 from webapp import launcher
 from webapp.app import App
+from webapp.guard import Guard
 from webapp.paths import data_dir
 from webapp.store import FILE, SettingsStore, export_desktop_settings
 
@@ -165,10 +167,21 @@ def serve(args, folder: Path, *, debug: bool = False) -> tuple[int, bool]:
     store = SettingsStore(folder / FILE)
     store.copy_once(_desktop_settings)
     hub = Hub()
-    app = App(store, ROOT / "tiles", ROOT / "static", checker=UpdateChecker(), root=ROOT,
+    restart_port = int(os.environ.pop("STORM_UPDATE_PORT", "0"))
+    restart_token = os.environ.pop("STORM_UPDATE_TOKEN", None)
+    app = App(store, ROOT / "tiles", ROOT / "static", token=restart_token,
+              checker=UpdateChecker(), root=ROOT,
               debug=debug, hosted=bool(getattr(args, "hosted", False)))
     app.hub = hub
-    server = make_server(hub, HOST, 0, None, app=app)
+    try:
+        server = make_server(hub, HOST, restart_port, None, app=app)
+    except OSError as error:
+        if not restart_port or error.errno != errno.EADDRINUSE:
+            raise
+        log.warning("update could not reuse port %d; opening a new address", restart_port)
+        app.guard = Guard()
+        restart_port = 0
+        server = make_server(hub, HOST, 0, None, app=app)
     port = server.server_address[1]
     launcher.write_instance(folder, port, app.guard.token)
     for sig in (signal.SIGINT, signal.SIGTERM):
@@ -189,13 +202,16 @@ def serve(args, folder: Path, *, debug: bool = False) -> tuple[int, bool]:
     log.info("STORM is at http://%s:%d", HOST, port)
     if args.print_url:
         print(launcher.tab_url(port, app.guard.token), flush=True)
-    if not args.no_browser and not launcher.open_tab(port, app.guard.token):
+    if not restart_port and not args.no_browser and not launcher.open_tab(port, app.guard.token):
         log.warning("no browser could be opened; the address is %s", launcher.tab_url(port, app.guard.token))
     try:
         server.serve_forever()
     finally:
         server.server_close()
         app.stop()
+    if app.restart_requested:
+        os.environ["STORM_UPDATE_PORT"] = str(port)
+        os.environ["STORM_UPDATE_TOKEN"] = app.guard.token
     return 0, app.restart_requested
 
 

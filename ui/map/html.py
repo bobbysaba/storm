@@ -66,7 +66,8 @@ QT_HEAD = ""
 
 
 def build_map_html(base: str = _STORM_BASE, head: str = QT_HEAD,
-                   online_basemap: bool = False, tiles_dir: Path | None = None) -> str:
+                   online_basemap: bool = False, tiles_dir: Path | None = None, *,
+                   basemap_notice: bool = True) -> str:
     """Build the full HTML page for the MapLibre map.
 
     Another host (``webapp/`` or ``web/``) gives the URL its assets are served
@@ -88,7 +89,7 @@ def build_map_html(base: str = _STORM_BASE, head: str = QT_HEAD,
     return (
         template
         .replace('tiles: ["__TILE_URL__"],', tile_source)
-        .replace("__BASEMAP_NOTICE__", notice)
+        .replace("__BASEMAP_NOTICE__", notice if basemap_notice else "")
         .replace("__ONLINE_BASEMAP__", "false" if local else "true")
         .replace("__STORM_HEAD__", head)
         .replace("__STORM_BASE__", base)

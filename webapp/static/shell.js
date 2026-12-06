@@ -509,7 +509,7 @@
       pill.classList.add("st-live-status");
       els.mode.textContent = "● " + (cfg.mode === "vehicle" && cfg.admin ? "ADMIN" : cfg.mode.toUpperCase());
       var header = el("div", "st-status-row");
-      header.append(el("span", "st-version", "STORM v" + web.version), els.update, els.message);
+      header.append(el("span", "st-version", "STORM v" + web.version), els.update, els.layers, els.message);
       var location = el("div", "st-status-row");
       els.pointer.textContent = "LAT: —  LON: —";
       els.vehicleCount = el("span", "st-status-divided", "VEHICLES: 0");
@@ -530,7 +530,7 @@
       }
       tick();
       setInterval(tick, 1000);
-      pill.append(header, location, connection, els.layers);
+      pill.append(header, location, connection);
     }
     document.body.appendChild(pill);
   }
@@ -1331,6 +1331,12 @@
         els.update.textContent = u.text;
         els.update.className = "st-badge " + (u.level || "");
         els.update.disabled = !u.enabled;
+        if (/RESTARTING/.test(u.text)) {
+          source.close();
+          window.stormWaitForRestart(web.instanceId, function (message) {
+            els.update.textContent = message;
+          });
+        }
       }
       if (msg.status_message != null) Shell.status.message(msg.status_message);
       if (msg.status_layer) Shell.layerStatus.set(msg.status_layer.name, msg.status_layer);

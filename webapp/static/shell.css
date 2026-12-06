@@ -85,15 +85,16 @@
 #st-status .st-badge.off, #st-status .st-badge.muted { color: $text_muted; }
 #st-status button.st-badge:hover:not(:disabled) { color: $text_bright; border-color: $border_strong; }
 button.st-badge:disabled { cursor: default; }
-#st-status.st-live-status { display: grid; gap: 3px; padding: 5px 10px; }
+#st-status.st-live-status { display: grid; gap: 3px; padding: 5px 10px;
+  max-width: min(520px, calc(100% - 16px)); }
 .st-status-row { display: flex; align-items: center; flex-wrap: wrap; gap: 3px 8px; min-width: 0; }
 .st-version { color: $text_muted; white-space: nowrap; }
 .st-live-status #st-pointer, .st-status-divided, .st-status-clock { border-left: 1px solid $border; padding-left: 8px; }
 .st-live-status #st-pointer, .st-status-clock { white-space: pre; font-variant-numeric: tabular-nums; }
 .st-status-clock { color: $text_label; }
-.st-live-status #st-layers:not(:empty) { margin-top: 2px; }
 #st-pointer { font: 11px ui-monospace, Menlo, Consolas, monospace; color: $text_muted; }
 #st-message { color: $text_label; }
+#st-layers:not(:has(.st-layer:not([hidden]))) { display: none; }
 #st-layers { display: flex; gap: 4px; flex-wrap: wrap; }
 .st-layer { display: inline-flex; align-items: center; gap: 4px; font-size: 10px; letter-spacing: 0.5px; color: $text_label; }
 .st-layer i { width: 7px; height: 7px; border-radius: 4px; background: $text_disabled; }

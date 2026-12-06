@@ -172,10 +172,15 @@ class SatelliteFeed:
         self._spawn_for_band("caps", self._worker_caps)
 
     def _poll_meso(self):
-        if self._active_mode == "meso1":
-            self._spawn_for_band("meso1", self._worker_meso, 1)
-        elif self._active_mode == "meso2":
-            self._spawn_for_band("meso2", self._worker_meso, 2)
+        mode = self._active_mode
+        if mode not in ("meso1", "meso2"):
+            return
+        idx = int(mode[-1])
+        with self._lock:
+            if self._meso_bboxes.get(idx):
+                self._spawn_for_band(mode, self._worker_meso, idx)
+            else:
+                self.fetch_history(mode)
 
     def _spawn(self, key: str | tuple[str, int], fn):
         with self._lock:
@@ -191,8 +196,9 @@ class SatelliteFeed:
             except Exception as exc:
                 log.warning("SatelliteFeed[%s]: %s", key, exc)
                 mode = self._active_mode
-                if ((key == "caps" and mode == "conus")
-                        or (mode.startswith("meso") and key in (mode, f"{mode}_hist", "meso_caps"))):
+                request = key[0] if isinstance(key, tuple) else key
+                if ((request == "caps" and mode == "conus")
+                        or (mode.startswith("meso") and request in (mode, f"{mode}_hist"))):
                     self.fetch_error.emit(str(exc))
             finally:
                 with self._lock:
@@ -253,11 +259,10 @@ class SatelliteFeed:
             bbox = self._meso_bboxes.get(idx)
 
         if not bbox:
-            # caps may not have arrived yet — fetch them first.
-            try:
-                self._worker_meso_caps()
-            except Exception as exc:
-                log.warning("SatelliteFeed: caps fetch in history worker failed: %s", exc)
+            self._worker_meso_caps()
+            with self._lock:
+                if not self._meso_bboxes.get(idx):
+                    raise ValueError(f"IEM has no bounds for MESO-{idx}")
         # IEM has no TIME dimension, so just fetch the latest frame.
         self._worker_meso(band, generation, idx)
 
