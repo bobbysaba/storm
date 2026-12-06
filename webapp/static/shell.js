@@ -259,6 +259,10 @@
   function buildToolbar() {
     var top = els.top = el("div");
     top.id = "st-top";
+    var row = els.toolbarRow = el("div");
+    row.id = "st-toolbar-row";
+    var slot = els.toolbarSlot = el("div");
+    slot.id = "st-toolbar-slot";
     var bar = els.bar = el("div", "st-pill");
     bar.id = "st-toolbar";
     bar.setAttribute("role", "toolbar");
@@ -340,7 +344,9 @@
     els.more.append(els.moreButton, els.moreMenu);
     els.more.hidden = true;
     bar.appendChild(els.more);
-    top.appendChild(bar);
+    slot.appendChild(bar);
+    row.appendChild(slot);
+    top.appendChild(row);
     els.drawerStack = el("div");
     els.drawerStack.id = "st-drawer-stack";
     els.buttons.forEach(function (e) { if (e.panel) els.drawerStack.appendChild(e.panel); });
@@ -415,8 +421,7 @@
   function fit() {
     if (!els.bar) return;
     var bar = els.bar;
-    var gearBeside = els.gear && els.gear.getBoundingClientRect().bottom > els.top.getBoundingClientRect().top;
-    var room = els.top.clientWidth - (gearBeside ? 80 : 0);
+    var room = els.toolbarSlot.clientWidth;
     els.buttons.forEach(function (e) { e.moved = false; e.button.hidden = !e.available; });
     els.more.hidden = true;
     showToolbarGroups();
@@ -692,7 +697,7 @@
     document.addEventListener("click", function (event) {
       if (!nav.contains(event.target)) closeMenus();
     }, true);
-    els.top.prepend(nav);
+    els.toolbarRow.prepend(nav);
   }
 
   function setSettings(open) {
@@ -1554,7 +1559,7 @@
     fit();
     if (cfg.debugOpen) { buildDebug(); els.debug.hidden = false; }
     if (window.ResizeObserver) {
-      new ResizeObserver(fit).observe(els.top);
+      new ResizeObserver(fit).observe(els.toolbarSlot);
       var overlays = new ResizeObserver(fitDrawers);
       [els.statusPill, els.timeline, document.getElementById("ar-controls")].forEach(function (item) {
         if (item) overlays.observe(item);

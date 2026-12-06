@@ -2232,18 +2232,25 @@
       });
     }
 
+    function _lidarLocationAt(point) {
+      if (!map.getLayer('lidar-locations-circle')) return null;
+      // Prefer the dot when it overlaps another deployment's label.
+      var dots = map.queryRenderedFeatures(point, {layers: ['lidar-locations-circle']});
+      var hit = dots[0] || map.queryRenderedFeatures(point, {layers: ['lidar-locations-label']})[0];
+      return hit ? hit.properties : null;
+    }
+
     // The lidar location under the cursor: when it scanned, and how its scan
     // directions were set (several lines, in the hazard tooltip).
     function _lidarLocationHover(tip, e) {
-      var hits = map.getLayer('lidar-locations-circle')
-        ? map.queryRenderedFeatures(e.point, {layers: ['lidar-locations-circle']}) : [];
-      if (!hits.length) {
+      var location = _lidarLocationAt(e.point);
+      if (!location) {
         if (tip.dataset.lidar) { tip.style.whiteSpace = ''; delete tip.dataset.lidar; }
         return false;
       }
       tip.dataset.lidar = '1';
       tip.style.whiteSpace = 'pre';
-      _showHoverTip(tip, (hits[0].properties || {}).hover || '', e);
+      _showHoverTip(tip, location.hover || '', e);
       return true;
     }
 
@@ -2545,12 +2552,10 @@
           return;
         }
       }
-      if (map.getLayer('lidar-locations-circle')) {
-        const lidarHits = map.queryRenderedFeatures(e.point, {layers: ['lidar-locations-circle']});
-        if (lidarHits.length > 0 && lidarHits[0].properties && lidarHits[0].properties.key) {
-          if (bridge) bridge.on_lidar_location_click(lidarHits[0].properties.key);
-          return;
-        }
+      const lidarLocation = _lidarLocationAt(e.point);
+      if (lidarLocation && lidarLocation.key) {
+        if (bridge) bridge.on_lidar_location_click(lidarLocation.key);
+        return;
       }
       const radarStationLayers = ['radar-stations-circle', 'radar-stations-label'].filter(function(l) {
         return map.getLayer(l) && map.getLayoutProperty(l, 'visibility') === 'visible';

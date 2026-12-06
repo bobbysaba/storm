@@ -16,9 +16,11 @@
 :focus-visible { outline: 2px solid $accent; outline-offset: 1px; }
 [hidden] { display: none !important; }
 
-/* toolbar, centred, drawers stacked 4px below */
+/* Top controls share a row, with drawers stacked 4px below. */
 #st-top { position: absolute; top: 8px; left: 8px; right: 8px; display: flex; flex-direction: column; align-items: center;
   gap: 4px; pointer-events: none; }
+#st-toolbar-row { align-self: stretch; display: flex; align-items: flex-start; gap: 4px; padding-inline: 36px; }
+#st-toolbar-slot { flex: 1; min-width: 0; display: flex; justify-content: center; }
 #st-toolbar { position: relative; display: flex; flex-wrap: nowrap; align-items: center; width: max-content; max-width: none; gap: 4px; padding: 3px 8px; }
 .st-tool { position: relative; display: flex; align-items: center; gap: 4px; height: calc(26px * var(--text-scale, 1)); padding: 3px 12px;
   background: transparent; border: 1px solid transparent; border-radius: 6px; color: $text_secondary;
@@ -200,7 +202,6 @@ dialog.st-dialog button.primary { background: $accent; border-color: $accent; co
   #st-timeline { width: calc(100% - 16px); bottom: 44px; min-width: 0; }
 }
 @media (max-width: 760px) {
-  #st-top { top: 44px; left: 8px; right: 8px; }
   #st-status { max-width: calc(100% - 150px); }     /* the map's LEGEND button is at the right */
 }
 
@@ -460,10 +461,13 @@ dialog.st-dialog.st-lidar-plot {
   color: $text_secondary; font: 11px/1.5 ui-monospace, Menlo, monospace; }
 
 #st-app-menus { position: relative; z-index: 2; pointer-events: auto; align-self: flex-start;
-  display: flex; align-items: center; gap: 2px; padding: 2px 4px; margin-left: 36px; }
+  display: flex; align-items: center; gap: 2px; padding: 2px 4px; }
 .st-app-menu { position: relative; }
 .st-app-menu > summary { list-style: none; padding: 3px 8px; border-radius: 5px; cursor: pointer;
   font-size: calc(11px * var(--text-scale, 1)); line-height: 1.4; }
+@media (max-width: 400px) {
+  .st-app-menu > summary { padding-inline: 4px; }
+}
 .st-app-menu > summary::-webkit-details-marker { display: none; }
 .st-app-menu > summary:hover, .st-app-menu[open] > summary { background: $bg_hover; color: $text_bright; }
 .st-app-menu-items { position: absolute; top: calc(100% + 4px); left: 0; min-width: max-content; padding: 4px; }
