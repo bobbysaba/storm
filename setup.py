@@ -159,14 +159,6 @@ def is_wsl():
         return False
 
 
-def _apt_has(pkg):
-    """True when apt knows an installable candidate for pkg."""
-    result = subprocess.run(
-        ["apt-cache", "policy", pkg], capture_output=True, text=True,
-    )
-    return "Candidate:" in result.stdout and "Candidate: (none)" not in result.stdout
-
-
 def install_linux_deps():
     """Install Linux desktop shortcut utilities."""
     print("Installing Linux system dependencies...")

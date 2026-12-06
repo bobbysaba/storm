@@ -9,8 +9,6 @@ and sibling mixins directly onto ``session/`` and ``archive/`` over ``Hub``.
 from __future__ import annotations
 
 import base64
-import csv
-import io
 import json
 import logging
 import math
@@ -42,7 +40,6 @@ from archive.fetchers.vehicle_obs_archive_fetcher import ArchiveVehicleObsFeed
 from archive.session import ArchiveSession, activity_from, session_bounds
 from archive.time_controller import SPEED_OPTIONS, TimeControllerFeed
 from archive.vehicle_obs import nearest_fix
-from archive.vehicle_speed import calculate_vehicle_speed, format_vehicle_speed
 from core import case_package, package_sources, provenance
 from core.derived import QUANTITIES
 from core.geo import haversine_km
@@ -67,9 +64,9 @@ from session.lidar import LidarSession
 from session.map_tools import MapToolsSession
 from session.provider_drawer import ProviderDrawerSession
 from session.sounding import SoundingSession
-from session.surface import ASOS_BOX_PROMPT, ArchiveAsosSession, plot_id as asos_plot_id
+from session.surface import ASOS_BOX_PROMPT, ArchiveAsosSession
 from session.track import TrackSession
-from session.trails import TrailOptions, TrailSession, merge_observations
+from session.trails import TrailSession, merge_observations
 from session.vehicles import VehicleSession
 from settings import code_providers
 from ui.app.archive_radar_renderer import ArchiveRadarRenderer
@@ -347,7 +344,6 @@ class ArchiveRuntime:
         self._lidar_images: OrderedDict[str, bytes] = OrderedDict()
         self._lidar_draw_on_map = False
         self._lidar_scan_index = 0
-        self._lidar_from_drawer = None
         self._lidar_stare_cache: dict[str, object] = {}
         self.wind_profiles_feed = None
         self._wind_sets: dict | None = None
@@ -462,9 +458,8 @@ class ArchiveRuntime:
         for entry in self.provider_drawers:
             l = getattr(entry.drawer, "lidar", None)
             if l is not None:
-                drawer_lidars.append((entry.drawer, l))
-        parts = list(shared_lidar) + [l for _, l in drawer_lidars]
-        self._lidar_from_drawer = drawer_lidars[0][0] if (not shared_lidar and drawer_lidars) else None
+                drawer_lidars.append(l)
+        parts = shared_lidar + drawer_lidars
         self.raw_lidar_feed = combined.lidar(parts)
         if self.raw_lidar_feed is not None:
             self.lidar_session = LidarSession(
@@ -504,7 +499,7 @@ class ArchiveRuntime:
     def toolbar_meta(self) -> dict:
         """Metadata ``Shell.config`` uses for LIDAR & provider drawer buttons."""
         return {
-            "lidar_button": self.raw_lidar_feed is not None and self._lidar_from_drawer is None,
+            "lidar_button": self.raw_lidar_feed is not None,
             "provider_drawers": [
                 {"key": e.key, "label": e.drawer.label, "tip": f"{e.drawer.label}'s archive data"}
                 for e in self.provider_drawers
@@ -979,10 +974,14 @@ class ArchiveRuntime:
         following = self.vehicles.follow_target() if self.vehicles.follow_mode else None
         for vid, v in list(self.live_vehicles.vehicles.items()):
             obs = v.latest_obs
+            age_tier = self.vehicles.age_tier(obs) if obs else 4
             scan = self.vehicles.scans.get(vid)
             rows.append({
                 "id": vid, "lat": v.lat, "lon": v.lon,
                 "time": obs.timestamp.isoformat() if obs and obs.timestamp else "",
+                "icon": v.icon_type,
+                "ageTier": age_tier,
+                "ageColor": AGE_COLORS[age_tier] if obs else "",
                 "age": self.vehicles.age_label(obs) if obs else "",
                 "speed": "",
                 "scanActive": bool(scan and scan.active),
@@ -2721,10 +2720,14 @@ class ArchiveRuntime:
             self._vehicle_plots_visible = bool(value)
             self.hub.publish("stormSetStationPlotsVisible", [self._vehicle_plots_visible],
                              key="vehicles:plots_vis")
-        elif action == "select":
+        elif action in ("select", "select_focus"):
             if bool(value) != (id in self.vehicles.selected):
                 self.vehicles.toggle_selected(id)
             self.trails.request()
+            if action == "select_focus":
+                vehicle = self.live_vehicles.vehicles.get(id)
+                if vehicle:
+                    self.hub.publish("stormFlyTo", [vehicle.lat, vehicle.lon, 13])
         self._push_vehicle_list()
         return True
 

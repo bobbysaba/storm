@@ -8,7 +8,6 @@ import tomllib
 import pytest
 
 import settings
-from core import pmtiles
 from data.fetchers import contour_fetcher as cf
 from data.sources import SourceError, code_source, parse_sources
 from tests.test_pmtiles import write as write_pmtiles

@@ -46,7 +46,7 @@ def test_server_uses_its_own_tiles_directory(tmp_path, monkeypatch):
     monkeypatch.setattr(html, "TILES_PATH", str(tmp_path / "missing.mbtiles"))
     page = html.build_map_html("http://localhost", tiles_dir=tiles_dir)
     assert 'tiles: ["http://localhost/tiles/{z}/{x}/{y}.pbf"],' in page
-    assert "Local map tiles could not be loaded" in page
+    assert "Some local map tiles could not be loaded" in page
 
 
 def test_unreadable_tiles_fall_back_online(tmp_path):

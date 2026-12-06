@@ -22,7 +22,6 @@ from PIL import Image
 from core import perf_log
 from core.level2_radar_scan import L2_PRODUCTS
 from core.studio import (
-    DEFAULT_TIME_STEP,
     EASINGS,
     GIF_MAX_WIDTH,
     RESOLUTIONS,

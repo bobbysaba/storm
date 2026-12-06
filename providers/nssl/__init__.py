@@ -39,7 +39,7 @@ API_ROOT = os.environ.get("NSSL_API_ROOT", "https://api.nssl.noaa.gov").rstrip("
 
 # vehicle IDs in NSSL's recordings from before its vehicles published under
 # their FOFS folder names (lid1 -> dltruck, p1 -> probe1, ...)
-from providers.nssl.archive.vehicle_aliases import LEGACY_IDS as VEHICLE_RENAMES  # noqa: E402
+from providers.nssl.archive.vehicle_aliases import LEGACY_IDS as VEHICLE_RENAMES  # noqa: E402, F401
 
 # NSSL's THREDDS server leaves the Sectigo intermediate out of its TLS
 # chain, so the provider trusts it there itself: its public archive works

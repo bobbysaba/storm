@@ -373,10 +373,6 @@ class ArchiveSatelliteFeed:
             band_refs.sort(key=lambda item: item.timestamp)
         return refs
 
-    def _list_day_refs(self, mode: str, product: str) -> dict[str, list[_FrameRef]]:
-        return self._refs_from_keys(self._list_keys(product, self._session_hours()),
-                                    _MODE_CONFIG[mode].get("sector_token"))
-
     def _mode_times_iso(self) -> list[str]:
         return [
             ref.timestamp.strftime("%Y-%m-%dT%H:%M:%SZ")

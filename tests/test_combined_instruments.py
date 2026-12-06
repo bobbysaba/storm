@@ -3,7 +3,6 @@ and the lidar drawer's buttons (ui/app/main_window_lidar.py)."""
 import threading
 from types import SimpleNamespace
 
-import pytest
 
 from archive import combined
 from core.events import Event

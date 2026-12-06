@@ -508,6 +508,7 @@
       panel.appendChild(r);
       ui.lidar = { locBtn: locBtn, warn: warn, scansBtn: scansBtn, staresBtn: staresBtn, windsBtn: windsBtn };
       if (arc.lidar) updateLidarUI(arc.lidar);
+      updateLidarStaresButton();
     },
     open: function () { cmd("lidar", { action: "drawer", value: true }); },
     close: function () { cmd("lidar", { action: "drawer", value: false }); }
@@ -1217,13 +1218,31 @@
     });
   });
 
+  var lidarAvailability = null;
+  var lidarStaresAvailability = null;
+
+  function updateLidarStaresButton() {
+    if (!ui.lidar || !lidarStaresAvailability) return;
+    ui.lidar.staresBtn.disabled = !lidarStaresAvailability.enabled;
+    ui.lidar.staresBtn.title = lidarStaresAvailability.tooltip || "";
+  }
+
+  function updateLidarButton(button) {
+    if (!button || !lidarAvailability) return;
+    button.disabled = !lidarAvailability.enabled;
+    button.title = lidarAvailability.tooltip;
+  }
+
   function updateProviderDrawerUI(p) {
     var box = ui.providers[p.key];
     if (!box) return;
     box.vehB.classList.toggle("active", !!p.vehiclesOn);
     var av = p.availability || {};
     [["lidar", box.lidar], ["sounding", box.sounding], ["uas", box.uas], ["retrievals", box.retrievals]].forEach(function (pair) {
-      if (pair[0] in av) pair[1].disabled = av[pair[0]] === false;
+      if (pair[0] in av) {
+        pair[1].disabled = av[pair[0]] === false;
+        if (pair[0] === "lidar") updateLidarButton(pair[1]);
+      }
     });
     if (p.uasSites && p.uasSites.length) {
       box.uasSel.hidden = false;
@@ -1587,7 +1606,7 @@
         plotsB.classList.toggle("active", next);
         cmd("vehicles", { action: "plots", value: next });
       });
-      var list = el("div");
+      var list = el("div", "st-vehicle-list");
       head.appendChild(plotsB);
 
       // Trails section
@@ -1637,24 +1656,14 @@
   });
 
   function renderVehicles() {
-    if (!ui.vehicles || !ui.vehicles.list) return;
-    var list = ui.vehicles.list; list.textContent = "";
-    if (!state.vehicles.length) { list.appendChild(el("p", "st-muted", "No vehicles yet")); return; }
-    state.vehicles.forEach(function (v) {
-      var row = el("div", "st-row");
-      var sel = el("input"); sel.type = "checkbox"; sel.checked = !!v.selected;
-      sel.addEventListener("change", function () { cmd("vehicles", { action: "select", id: v.id, value: sel.checked }); });
-      row.append(
-        sel,
-        el("strong", "", v.id),
-        el("span", "st-muted", v.age || ""),
-        btn("FOCUS", "", function () { cmd("vehicles", { action: "focus", id: v.id }); }),
-        btn(v.following ? "FOLLOWING" : "FOLLOW", "st-toggle" + (v.following ? " active" : ""), function () {
+    if (!ui.vehicles) return;
+    Shell.renderVehicleRows(ui.vehicles.list, state.vehicles, function (v, actions) {
+      actions.append(
+        btn(v.following ? "UNFOLLOW" : "FOLLOW", "st-toggle" + (v.following ? " active" : ""), function () {
           cmd("vehicles", { action: "follow", id: v.id, value: !v.following });
         }),
         btn("SERIES", "", function () { openTimeseriesModal(v.id); })
       );
-      list.appendChild(row);
     });
   }
 
@@ -1883,11 +1892,22 @@
     if (msg.trails_state) updateTrailsUI(msg.trails_state);
     if (msg.trails_status && ui.vehicles) ui.vehicles.tStatus.textContent = msg.trails_status;
     if (msg.trails_scale) updateTrailsScale(msg.trails_scale);
-    if (msg.lidar_button && Shell.drawers.button("lidar")) Shell.drawers.button("lidar").disabled = !msg.lidar_button.enabled;
-    if (msg.lidar_state) updateLidarUI(msg.lidar_state);
-    if (msg.lidar_stares_button && ui.lidar) {
-      ui.lidar.staresBtn.disabled = !msg.lidar_stares_button.enabled;
-      ui.lidar.staresBtn.title = msg.lidar_stares_button.tooltip || "";
+    if (msg.lidar_button) {
+      lidarAvailability = msg.lidar_button;
+      updateLidarButton(Shell.drawers.button("lidar"));
+      (arc.providers || []).forEach(function (provider) {
+        if (ui.providers[provider.key] && "lidar" in provider.availability) {
+          updateLidarButton(ui.providers[provider.key].lidar);
+        }
+      });
+    }
+    if (msg.lidar_state) {
+      arc.lidar = msg.lidar_state;
+      updateLidarUI(arc.lidar);
+    }
+    if (msg.lidar_stares_button) {
+      lidarStaresAvailability = msg.lidar_stares_button;
+      updateLidarStaresButton();
     }
     if (msg.lidar_open_scans && msg.lidar_open_scans.open) openLidarScansModal(msg.lidar_open_scans);
     if (msg.stare_ready && ui.onStareReady) ui.onStareReady(msg.stare_ready);

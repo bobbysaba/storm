@@ -10,8 +10,8 @@ import logging
 from data.radar.feed import RadarFeed
 from data.radar.radar_decoder import decode_nexrad_l3
 from session.radar import (
-    COMPRESS_LEVEL, FRAMES, KEEP, REFLECTIVITY, WINDOW,
-    RadarBoard as _SessionRadarBoard, drawable, masked, prepare,
+    FRAMES, REFLECTIVITY, RadarBoard as _SessionRadarBoard,
+    masked as masked,
 )
 from web.hub import Hub
 

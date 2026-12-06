@@ -1,9 +1,7 @@
 """Vehicle state, the broker client and the syncs run without Qt; through
 MQTTClient, what they receive still arrives on the window's thread."""
-import json
 import subprocess
 import sys
-import threading
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 

@@ -3,7 +3,6 @@ profile: THREDDS, then the API with its [[auth]] key."""
 
 import json
 from datetime import datetime, timezone
-from pathlib import Path
 from urllib.error import URLError
 
 import pytest

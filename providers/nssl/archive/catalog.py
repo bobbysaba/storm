@@ -17,7 +17,6 @@ from urllib.parse import parse_qs, unquote, urljoin, urlsplit
 from urllib.request import Request, urlopen
 
 from data import auth
-import providers.nssl as nssl
 from archive.catalog import KnownPlatform, ScanCanceled, _DATE_RE, _check_cancel, _dates_from_filenames
 from providers.nssl import paths
 from providers.nssl.archive.vehicle_aliases import KNOWN_FOFS_PLATFORMS

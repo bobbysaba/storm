@@ -7,11 +7,10 @@
   if (!Shell) return;
 
   var ORANGE = "#FF9F1C", CYAN = "#00B4D8", RED = "#FF5C5C", VIOLET = "#A88BFF";
-  var TEXT = "#E8EDF5", MUTED = "#8A94A6", DIM = "#5C6475", BORDER = "#2E3548", BG_DEEP = "#0D0E14";
+  var TEXT = "#E8EDF5", MUTED = "#8A94A6", BORDER = "#2E3548", BG_DEEP = "#0D0E14";
 
   var ui = { built: false, open: false, state: null, playing: false, playTimer: 0, lastTick: 0, flashTimer: 0 };
   var caseZoomS = null, tlLeft = 0, tlScale = 40; // px per movie second
-  var exportAbort = null;
 
   function tokenHeaders(extra) {
     return Object.assign({ "X-Storm-Token": window.STORM_WEB.token }, extra);
@@ -40,13 +39,6 @@
     s = Math.max(0, Number(s) || 0);
     var m = Math.floor(s / 60);
     return m + ":" + (s - 60 * m).toFixed(1).padStart(4, "0");
-  }
-
-  function spanText(sec) {
-    sec = Math.abs(sec);
-    if (sec < 90) return Math.round(sec) + " s";
-    if (sec < 5400) return Math.round(sec / 60) + " min";
-    return (sec / 3600).toFixed(1) + " h";
   }
 
   function fmtUtc(iso) {
@@ -803,7 +795,6 @@
     var targetDir = plan.format === "png" ? (picked.path || plan.defaultDir) : (picked.dir || plan.defaultDir);
     var targetName = picked.filename || plan.fileStem + (plan.format === "png" ? "" : "." + plan.format);
     var job = await cmd("export_begin", { dir: targetDir, filename: targetName, format: plan.format, width: W, height: H, fps: plan.fps, total: plan.total });
-    exportAbort = cancelToken;
 
     Shell.dialog.progress("studio_export", {
       title: "Export Video", text: "Rendering " + job.filename + "…", fraction: 0,
@@ -893,7 +884,6 @@
       if (err && err.message === "Export canceled") flash("Export canceled");
       else Shell.dialog.error("Export Video", (err && err.message) || String(err));
     } finally {
-      exportAbort = null;
       if (plan.size && mapEl) {
         if (prevStyle) mapEl.setAttribute("style", prevStyle);
         else mapEl.removeAttribute("style");

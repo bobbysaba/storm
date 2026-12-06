@@ -207,6 +207,54 @@
     else e.panel.appendChild(el("p", "st-note", e.label + " controls aren't in the browser version yet."));
   }
 
+  Shell.renderVehicleRows = function (list, vehicles, addActions) {
+    var focused = document.activeElement;
+    var focusedId = list.contains(focused) && focused.dataset.vehicleId;
+    var groups = new Map();
+    vehicles.forEach(function (vehicle) {
+      var icon = vehicle.icon || "unknown";
+      if (!groups.has(icon)) groups.set(icon, []);
+      groups.get(icon).push(vehicle);
+    });
+    list.replaceChildren();
+    if (!groups.size) {
+      list.appendChild(el("span", "st-muted", "No vehicles reporting yet."));
+      return;
+    }
+    Array.from(groups.keys()).sort().forEach(function (icon) {
+      var group = el("section", "st-vehicle-group");
+      group.appendChild(el("h3", "", icon.toUpperCase()));
+      groups.get(icon).sort(function (a, b) { return a.ageTier - b.ageTier; }).forEach(function (v) {
+        var row = el("div", "st-vehicle-row" + (v.selected ? " selected" : ""));
+        var dot = el("span", "st-vehicle-dot", "●");
+        dot.setAttribute("aria-hidden", "true");
+        dot.style.color = v.ageColor || "";
+        var name = button(v.id, "st-vehicle-name", function () {
+          command("vehicles", { action: "select_focus", id: v.id, value: !v.selected }).catch(function () {});
+        });
+        name.title = v.id;
+        name.dataset.vehicleId = v.id;
+        name.setAttribute("aria-pressed", String(!!v.selected));
+        var age = el("span", "st-muted", v.age ? "· " + v.age + " old" : "No observations");
+        if (v.speed) age.title = v.speed;
+        row.append(dot, name, age);
+        if (v.selected) {
+          var actions = el("div", "st-row st-vehicle-actions");
+          addActions(v, actions);
+          row.appendChild(actions);
+        }
+        group.appendChild(row);
+      });
+      list.appendChild(group);
+    });
+    if (focusedId) {
+      var next = Array.from(list.querySelectorAll(".st-vehicle-name")).find(function (name) {
+        return name.dataset.vehicleId === focusedId;
+      });
+      if (next) next.focus({ preventScroll: true });
+    }
+  };
+
   // --- the toolbar, with its tiers: labels, icons only, then the ⋯ menu -----------
   function buildToolbar() {
     var top = els.top = el("div");

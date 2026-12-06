@@ -18,7 +18,6 @@ from urllib.error import HTTPError
 from urllib.request import Request
 
 from data import auth
-import providers.nssl as nssl
 from providers.nssl.archive.fofs_known_corrections import KNOWN_CORRECTIONS
 from archive.vehicle_obs import (
     _MAX_SPEED_KMS, PHYSICAL_LIMITS, SAME_TRACK_KM as _SAME_TRACK_KM, clean_value,

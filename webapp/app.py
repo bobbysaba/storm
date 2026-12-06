@@ -3,7 +3,6 @@ settings store (D7) and the local tiles, behind ``web.server.make_server``."""
 import logging
 import os
 import platform
-import sys
 import threading
 import time
 from pathlib import Path

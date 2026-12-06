@@ -372,10 +372,6 @@ class Shell:
         """The crash log, which the launch page offers before there is a shell."""
         return tail(Path(root) / CRASH_LOG)
 
-    def crash_log(self) -> str:
-        return tail(self.root / CRASH_LOG)
-
-
 def _first(shortcut) -> str:
     return shortcut["keys"][0] if shortcut else ""
 

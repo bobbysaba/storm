@@ -77,7 +77,7 @@ def build_map_html(base: str = _STORM_BASE, head: str = QT_HEAD,
     tile_path = Path(TILES_PATH) if tiles_dir is None else tiles_dir / "storm.mbtiles"
     local = not online_basemap and basemap_source(tile_path) == "local"
     if local:
-        notice = "Local map tiles could not be loaded from tiles/storm.mbtiles."
+        notice = "Some local map tiles could not be loaded from tiles/storm.mbtiles."
         tile_source = f'tiles: ["{base}/tiles/{{z}}/{{x}}/{{y}}.pbf"],'
     else:
         notice = "The online basemap could not be loaded."

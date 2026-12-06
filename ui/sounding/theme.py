@@ -1,9 +1,6 @@
 
 import math
 
-from config import ACCENT_COLOR as _STORM_CYAN
-
-
 _FIG_BG    = "#0a0a0f"
 _AX_BG     = "#0f0f1a"
 _BORDER    = "#2a2a40"

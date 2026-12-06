@@ -49,10 +49,6 @@ def match_dates(by_site, chosen=(), require_all: bool = True, years=None, months
     )
 
 
-def sites_on(day: date, by_site) -> list[str]:
-    return sorted(s for s, dates in by_site.items() if day in dates)
-
-
 def finder_schema(platforms=None) -> dict:
     """Static campaign & grouped site/family metadata for the case finder UI."""
     sites = platforms_by_site(platforms)

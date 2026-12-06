@@ -2,7 +2,6 @@
 SATELLITE is on, days with no imagery, and the leaner band 2 path (raw
 counts, range reads of the map's window)."""
 import io
-import os
 import re
 from datetime import datetime, timezone
 from types import SimpleNamespace

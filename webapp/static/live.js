@@ -537,7 +537,7 @@
         trailsBtn.classList.toggle("active", next);
         cmd("trails", { enabled: next });
       });
-      var list = el("div", "st-row");
+      var list = el("div", "st-vehicle-list");
       row.append(plotsBtn, trailsBtn);
       var myScanBtn = null;
       if (Shell.config.mode === "vehicle" && Shell.config.vehicleId) {
@@ -555,30 +555,22 @@
 
   function renderVehicles() {
     if (!ui.vehicles) return;
-    var list = ui.vehicles.list;
-    list.innerHTML = "";
-    if (!state.vehicles.length) {
-      list.appendChild(el("span", "st-muted", "No vehicles reporting yet."));
-      return;
-    }
-    state.vehicles.forEach(function (v) {
-      var chip = el("span", "st-chip-row");
-      chip.appendChild(el("strong", "", v.id + " "));
-      if (v.speed) chip.appendChild(el("span", "st-muted", v.speed + " "));
-      chip.appendChild(btn(v.following ? "UNFOLLOW" : "FOLLOW", "st-toggle" + (v.following ? " active" : ""), function () {
-        cmd("vehicles", { action: "follow", id: v.id, value: !v.following });
-      }));
-      chip.appendChild(btn("FOCUS", "", function () { cmd("vehicles", { action: "focus", id: v.id }); }));
-      chip.appendChild(btn(v.hidden ? "SHOW" : "HIDE", "", function () {
+    Shell.renderVehicleRows(ui.vehicles.list, state.vehicles, function (v, actions) {
+      actions.append(
+        btn(v.following ? "UNFOLLOW" : "FOLLOW", "st-toggle" + (v.following ? " active" : ""), function () {
+          cmd("vehicles", { action: "follow", id: v.id, value: !v.following });
+        }),
+        btn("SERIES", "", function () { openTimeseries(v.id); })
+      );
+      actions.appendChild(btn(v.hidden ? "SHOW" : "HIDE", "", function () {
         cmd("vehicles", { action: "hide", id: v.id, value: !v.hidden });
       }));
-      chip.appendChild(btn("SERIES", "", function () { openTimeseries(v.id); }));
       if (Shell.config.admin || (Shell.config.vehicleId && v.id === Shell.config.vehicleId)) {
-        chip.appendChild(btn(v.scanActive ? "SCAN ON" : "SCAN",
-          "st-toggle" + (v.scanActive ? " active" : ""),
-          function () { openScanSectorDialog(v.id, v.lat, v.lon); }));
+        actions.appendChild(btn(v.scanActive ? "SCAN ON" : "SCAN",
+          "st-toggle" + (v.scanActive ? " active" : ""), function () {
+            openScanSectorDialog(v.id, v.lat, v.lon);
+          }));
       }
-      list.appendChild(chip);
     });
   }
 

@@ -1,6 +1,5 @@
 """MeasureSession, the annotate tools' prompts, and moving shared items."""
 import json
-from types import SimpleNamespace
 
 from core.annotation import Annotation
 from core.drawing import DrawingAnnotation

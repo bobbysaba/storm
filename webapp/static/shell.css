@@ -473,3 +473,15 @@ dialog.st-dialog.st-lidar-plot {
 .st-app-menu-items > button[aria-pressed="true"] { color: $accent; }
 .st-speed-select { height: 26px; padding: 0 4px; border: 1px solid $border; border-radius: 6px;
   background: $bg_panel; color: $text_secondary; font: inherit; font-size: 11px; cursor: pointer; color-scheme: dark; }
+
+.st-vehicle-list { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: start; }
+.st-vehicle-group { min-width: 180px; max-width: 100%; }
+.st-vehicle-group h3 { margin: 4px; color: #a2afc2; font-size: 11px; }
+.st-vehicle-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center; gap: 4px 6px; padding: 5px 4px; border-bottom: 1px solid #2e2e4e; }
+.st-vehicle-row.selected { background: rgba(114, 167, 237, .1); }
+.st-vehicle-dot { color: #8e9aaf; font-size: 12px; }
+.st-vehicle-name { border: 0; background: transparent; color: inherit; cursor: pointer;
+  padding: 0; text-align: left; font: inherit; font-weight: 600; overflow-wrap: anywhere; }
+.st-vehicle-name:hover { color: #8bbcff; }
+.st-vehicle-actions { grid-column: 2 / -1; }

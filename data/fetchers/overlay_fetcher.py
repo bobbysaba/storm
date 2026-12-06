@@ -1,24 +1,11 @@
-"""
-GeoJSON overlays from storm.toml: the ``[[sources]]`` of kind ``overlay``
-(data/sources.py), and a code provider's overlay sources. Each is fetched when turned on and then every refresh_min
-while it's on; the map draws it (ui/map/widget.py set_source_overlay).
-"""
+"""Fetch and normalize GeoJSON from configured overlay sources."""
 from __future__ import annotations
 
 import json
-import logging
-import threading
-from datetime import datetime, timezone
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
-from core.events import Event
-from core.timers import RepeatingTimer
-
-import settings
 from data.sources import Source
-
-log = logging.getLogger(__name__)
 
 _HEADERS = {"User-Agent": "Mozilla/5.0 STORM/1.0", "Accept": "application/geo+json, application/json"}
 _GEOMETRIES = {"Point", "MultiPoint", "LineString", "MultiLineString", "Polygon",
@@ -63,65 +50,3 @@ def fetch_overlay(source: Source) -> dict:
     except ValueError:
         raise OverlayError(f"{source.url} is not JSON") from None
     return feature_collection(data)
-
-
-class OverlayFeed:
-    """Fetches the overlay sources that are on, each every refresh_min."""
-
-    EVENTS = ("overlay_ready", "error",)
-
-    def __init__(self, sources: tuple[Source, ...] | None = None):
-        self.overlay_ready = Event()
-        self.error = Event()
-        if sources is None:
-            sources = settings.SETTINGS.sources_of("overlay")
-        self.sources: dict[str, Source] = {s.id: s for s in sources}
-        self._enabled: set[str] = set()
-        self._last: dict[str, datetime] = {}
-        self._busy: set[str] = set()
-        self._lock = threading.Lock()
-        self._timer = RepeatingTimer(self._fetch_due, 60_000)
-
-    def set_enabled(self, key: str, on: bool) -> None:
-        if key not in self.sources:
-            return
-        if on:
-            self._enabled.add(key)
-            self._fetch(key)
-        else:
-            self._enabled.discard(key)
-        if self._enabled:
-            self._timer.start()
-        else:
-            self._timer.stop()
-
-    def _fetch_due(self) -> None:
-        now = datetime.now(timezone.utc)
-        for key in list(self._enabled):
-            last = self._last.get(key)
-            if last is None or (now - last).total_seconds() >= self.sources[key].refresh_min * 60 - 10:
-                self._fetch(key)
-
-    def _fetch(self, key: str) -> None:
-        with self._lock:
-            if key in self._busy:
-                return
-            self._busy.add(key)
-        threading.Thread(target=self._worker, args=(key,), daemon=True,
-                         name=f"overlay-{key}").start()
-
-    def _worker(self, key: str) -> None:
-        source = self.sources[key]
-        try:
-            data = fetch_overlay(source)
-            self._last[key] = datetime.now(timezone.utc)
-            if key in self._enabled:
-                self.overlay_ready.emit(key, data)
-        except Exception as exc:  # noqa: BLE001 - a bad overlay mustn't stop the app
-            log.warning("overlay %s: %s", key, exc)
-            # try again on the next due tick, not every minute
-            self._last[key] = datetime.now(timezone.utc)
-            self.error.emit(key, f"{source.short}: {exc}")
-        finally:
-            with self._lock:
-                self._busy.discard(key)

@@ -168,8 +168,7 @@ def test_the_same_track_is_left_alone(tmp_path):
     assert h.asked == [] and h.changed == 0 and not track.can_undo()
 
 
-def test_without_a_track_the_package_track_is_not_imported(tmp_path):
-    path = _make_package(tmp_path, track_points=[TrackPoint(1, T0, 35.0, -98.0)])
+def test_without_a_track_the_package_track_is_not_imported():
     h = Host()
     h.session._track = lambda: None
     assert h.session.import_track({"a.csv": b"x"}) == 0

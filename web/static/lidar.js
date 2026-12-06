@@ -512,7 +512,7 @@
       x.push(xs);
       y.push(ys);
     }
-    s.corners = { x: x, y: y, outer: outer, along: along };
+    s.corners = { x: x, y: y, outer: outer };
     return s.corners;
   }
 
@@ -647,7 +647,7 @@
 
   // what's under the pointer, as the desktop words it
   function readout(x, y) {
-    var s = shown, cells = plot.cells, along = cells.along, gates = s.range.length;
+    var s = shown, cells = plot.cells, gates = s.range.length;
     var best = null, near = Infinity;
     for (var r = 0; r < s.az.length; r++) {
       for (var g = 0; g < gates; g++) {

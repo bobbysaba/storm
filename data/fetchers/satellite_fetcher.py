@@ -32,7 +32,6 @@ BANDS = {"vis": ("02", "goes_visible_imagery"), "ir": ("13", "goes_longwave_imag
 CAPS_POLL_MS = 5 * 60 * 1000   # 5 min — matches CONUS scan cadence
 MESO_POLL_MS =      60 * 1000  # 1 min — matches MESO scan cadence
 
-MAX_FRAMES      = 10
 REQUEST_TIMEOUT = 20
 
 # fixed CONUS image extent — used as nominal bbox for time-only SatFrames.

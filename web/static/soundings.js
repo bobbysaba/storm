@@ -8,7 +8,6 @@
   var PROMPT = "observed sounding — click a station  ·  Esc to exit";   // as the desktop's
 
   var hand = null;              // the viewer's: prompt(text)
-  var data = null;              // {map: GeoJSON text, stations: {id: [launch]}}
   var asked = null;
   var active = false;           // SOUNDING is open
   var els = null;
@@ -32,7 +31,7 @@
       asked = fetch(cfg.base + "/archive/soundings").then(function (r) {
         if (!r.ok) throw new Error(r.status);
         return r.json();
-      }).then(function (found) { data = found; return found; });
+      });
       asked.catch(function () { asked = null; });
     }
     return asked;

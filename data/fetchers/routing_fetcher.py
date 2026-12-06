@@ -143,14 +143,6 @@ def _geocode_address(address: str) -> tuple[str, float, float]:
     return hit.get("display_name", address), float(hit["lat"]), float(hit["lon"])
 
 
-def search_places(query: str, limit: int = 5) -> list[tuple[str, float, float]]:
-    """Up to ``limit`` Nominatim matches for ``query`` as (name, lat, lon). Blocks."""
-    params = urlencode({"format": "json", "q": query, "limit": limit})
-    data = _get_json(f"{_NOMINATIM_BASE}?{params}")
-    return [(hit.get("display_name", query), float(hit["lat"]), float(hit["lon"]))
-            for hit in (data or [])]
-
-
 def _fetch_route(
     olat: float, olon: float, dlat: float, dlon: float
 ) -> RouteResult:

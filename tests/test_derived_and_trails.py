@@ -126,25 +126,6 @@ def test_storm_relative_barbs_subtract_the_storm_motion():
     assert {b["img"] for b in relative} == {"barb-0"} and all(b["sr"] for b in relative)
 
 
-def _oklab(hex_color):
-    r, g, b = (int(hex_color[i:i + 2], 16) / 255 for i in (1, 3, 5))
-    lin = lambda c: c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
-    r, g, b = lin(r), lin(g), lin(b)
-    l = (0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b) ** (1 / 3)
-    m = (0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b) ** (1 / 3)
-    s = (0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b) ** (1 / 3)
-    return (0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
-            1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
-            0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s)
-
-
-def _drawn(color, opacity, background):
-    """`color` at `opacity` over `background`, as the map shows it."""
-    mix = [round(opacity * int(color[i:i + 2], 16) + (1 - opacity) * int(background[i:i + 2], 16))
-           for i in (1, 3, 5)]
-    return "#" + "".join(f"{c:02x}" for c in mix)
-
-
 def test_trail_colors_are_readable_on_the_map_and_outlined():
     """Every band color keeps 3:1 contrast with the dark map, and a dark
     outline is drawn under the trails (so their hues needn't avoid roads)."""

@@ -87,7 +87,6 @@
   var scanCount = 0;        // scan sectors on the map
   var measuring = false;    // the MEASURE button
   var measured = 0;         // points placed so far
-  var textScale = 100;      // this visitor's text size, %
 
   // what time it is for the data on screen: the server's clock in a replay
   function now() {
@@ -1187,7 +1186,6 @@
   var SCALE_KEY = "storm.textScale";
 
   function setScale(pct) {
-    textScale = pct;
     document.documentElement.style.setProperty("--text-scale", pct / 100);
     try { localStorage.setItem(SCALE_KEY, pct); } catch (e) { /* until the page closes */ }
     Object.keys(els.scales).forEach(function (k) { press(els.scales[k], Number(k) === pct); });

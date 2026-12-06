@@ -5,10 +5,8 @@ plot/hazard assets."""
 from __future__ import annotations
 
 import csv
-import io
 import json
 import logging
-import math
 import threading
 from collections import OrderedDict
 from datetime import datetime, timezone
@@ -44,7 +42,6 @@ from data.ingest.gps_reader import GPSFeed
 from data.ingest.obs_file_watcher import ObsFileFeed
 from data.radar.feed import RadarFeed, normalize_site
 from data.radar.stations import NEXRAD_SITES, NOT_NEAREST_SITES
-from data.sources import layer_key
 from data.stations.sounding_stations import STATIONS as RAOB_STATIONS, build_stations_geojson
 from network import shared_items as net_shared_items
 from network.annotation_sync import AnnotationSync
@@ -1006,10 +1003,14 @@ class LiveRuntime:
         following = self.vehicles.follow_target() if self.vehicles.follow_mode else None
         for vid, v in list(self.live_vehicles.vehicles.items()):
             obs = v.latest_obs
+            age_tier = self.vehicles.age_tier(obs) if obs else 4
             scan = self.vehicles.scans.get(vid)
             rows.append({
                 "id": vid, "lat": v.lat, "lon": v.lon,
                 "time": obs.timestamp.isoformat() if obs and obs.timestamp else "",
+                "icon": v.icon_type,
+                "ageTier": age_tier,
+                "ageColor": AGE_COLORS[age_tier] if obs else "",
                 "age": self.vehicles.age_label(obs) if obs else "",
                 "speed": self._vehicle_speed_label(vid),
                 "scanActive": bool(scan and scan.active),
@@ -1986,9 +1987,13 @@ class LiveRuntime:
             self.vehicles.recenter()
         elif action == "plots":
             self.hub.publish("stormSetStationPlotsVisible", [bool(value)], key="vehicles:plots_vis")
-        elif action == "select":
+        elif action in ("select", "select_focus"):
             if bool(value) != (id in self.vehicles.selected):
                 self.vehicles.toggle_selected(id)
+            if action == "select_focus":
+                vehicle = self.live_vehicles.vehicles.get(id)
+                if vehicle:
+                    self.hub.publish("stormFlyTo", [vehicle.lat, vehicle.lon, 13])
         self._push_vehicle_list()
         return True
 

@@ -247,6 +247,17 @@ def test_archive_runtime_radar_hazards_surface_lidar_vad_trails_track_and_case(t
     app.commands.run("archive", {"action": "step_forward"})
     assert _status(hub, "archive_clock")["time"] == int((T0 + timedelta(seconds=11)).timestamp() * 1000)
 
+    # The shared vehicle rows report age and icon, and clicking a name
+    # selects the vehicle for trails while centering the archive map.
+    rt.vehicles.update(Observation(
+        vehicle_id="Truck", timestamp=T0, lat=35.4, lon=-97.5, icon_type="truck",
+    ))
+    assert app.commands.run("vehicles", {"action": "select_focus", "id": "Truck", "value": True})
+    vehicle, = _status(hub, "vehicles_list")
+    assert (vehicle["id"], vehicle["icon"], vehicle["ageTier"], vehicle["selected"]) == (
+        "Truck", "truck", 0, True,
+    )
+
     # Radar scan GL payload & HTTP texture + dealias/product/tilt/GL-fallback
     app.commands.run("bridge", {"slot": "on_radar_station_click", "args": ["KTLX"]})
     scan0 = _l2_scan("KTLX", "reflectivity", 0, T0)

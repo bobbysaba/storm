@@ -175,10 +175,8 @@
   }
 
   function setArchiveDateIso(isoDate) {
-    var cur = els.when.value || "2025-05-20T20:00:00";
-    var timePart = cur.indexOf("T") >= 0 ? cur.slice(cur.indexOf("T") + 1) : "20:00:00";
-    if (timePart.length === 5) timePart += ":00";
-    els.when.value = isoDate + "T" + timePart;
+    var timePart = els.when.value.slice(11) || "20:00:00";
+    els.when.value = isoDate + " " + timePart;
     checkCaseDateSync();
   }
 
@@ -189,7 +187,7 @@
       els.caseText.textContent = "";
       return;
     }
-    els.when.value = info.archive_time;
+    els.when.value = info.archive_time.replace("T", " ");
     els.caseText.textContent = info.summary;
     els.caseBox.classList.remove("la-hidden");
   }
@@ -517,9 +515,13 @@
     var box = el("div", "la-field");
     els.archive = box;
     els.when = el("input");
-    els.when.type = "datetime-local";
-    els.when.step = 1;
-    els.when.value = form.archive_time;
+    els.when.type = "text";
+    els.when.id = "la-archive-time";
+    els.when.required = true;
+    els.when.pattern = "[0-9]{4}-[0-9]{2}-[0-9]{2}[ T]([01][0-9]|2[0-3]):[0-5][0-9](:[0-5][0-9])?";
+    els.when.placeholder = "YYYY-MM-DD HH:MM:SS";
+    els.when.setAttribute("aria-describedby", "la-archive-time-hint");
+    els.when.value = form.archive_time.replace("T", " ");
     els.when.addEventListener("change", checkCaseDateSync);
     var calBtn = el("button", "la-small la-fixed", "📅");
     calBtn.type = "button";
@@ -561,9 +563,12 @@
     caseClear.addEventListener("click", function () { setCasePackage(null); });
     els.caseBox.append(els.caseText, caseClear);
 
-    box.append(el("label", "la-label", "ARCHIVE START TIME (UTC)"), row,
-               el("p", "la-hint", "All data products will replay from this UTC time. Shaded calendar days have data."),
-               meta, els.caseBox);
+    var label = el("label", "la-label", "ARCHIVE START TIME (UTC)");
+    label.htmlFor = els.when.id;
+    var hint = el("p", "la-hint", "Enter YYYY-MM-DD HH:MM in 24-hour UTC. Seconds are optional.");
+    hint.id = "la-archive-time-hint";
+    els.when.title = hint.textContent;
+    box.append(label, row, hint, meta, els.caseBox);
     return box;
   }
 
@@ -651,6 +656,7 @@
   }
 
   function launch() {
+    if (form.mode === "archive" && !els.when.reportValidity()) return;
     var go = els.go;
     go.disabled = true;
     var data = els.data(), request = {
@@ -661,7 +667,7 @@
       layers: data.layers, satellite: data.satellite, obs: data.obs,
       radar_resolution: parseInt(els.res.value, 10),
       admin: els.admin.checked, passphrase: els.pass.value,
-      archive_time: els.when.value,
+      archive_time: form.mode === "archive" ? els.when.value.replace(" ", "T") + "Z" : "",
       case_package: casePkg ? casePkg.path : ""
     };
     command("launch_start", { request: request }).then(function (result) {
