@@ -2542,6 +2542,12 @@
           return;
         }
       }
+      // A lidar marker can sit inside the cone's fill.
+      const lidarLocation = _lidarLocationAt(e.point);
+      if (lidarLocation && lidarLocation.key) {
+        if (bridge) bridge.on_lidar_location_click(lidarLocation.key);
+        return;
+      }
       // intercept storm cone clicks before firing map_clicked
       const coneIds = Object.keys(window._stormCones || {});
       const fillLayers = coneIds.map(id => 'storm-cone-fill-' + id).filter(l => map.getLayer(l));
@@ -2551,11 +2557,6 @@
           if (bridge) bridge.on_storm_cone_click(hits[0].properties.cone_id);
           return;
         }
-      }
-      const lidarLocation = _lidarLocationAt(e.point);
-      if (lidarLocation && lidarLocation.key) {
-        if (bridge) bridge.on_lidar_location_click(lidarLocation.key);
-        return;
       }
       const radarStationLayers = ['radar-stations-circle', 'radar-stations-label'].filter(function(l) {
         return map.getLayer(l) && map.getLayoutProperty(l, 'visibility') === 'visible';

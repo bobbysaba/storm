@@ -409,7 +409,8 @@ dialog.st-sounding .st-sounding-meta { margin: 0; }
 .st-sounding-slots input { width: 100%; margin: 8px 0 0; }
 .st-sounding-ticks { display: flex; justify-content: space-between; gap: 6px; font-size: 10px; color: $text_muted; }
 .st-sounding-ticks b { color: $text_bright; text-align: center; }
-.st-sounding-primary { padding: 4px 8px; border: 1px solid $accent; border-radius: 6px; color: $accent; }
+.st-sounding-primary { display: inline-flex; align-items: center; height: 24px; padding: 3px 8px;
+  border: 1px solid $accent; border-radius: 6px; color: $accent; font-size: 11px; font-weight: 600; }
 .st-sounding-params { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 8px 12px;
   border-top: 1px solid $border_2; padding-top: 10px; font-variant-numeric: tabular-nums; }
 .st-sounding-params table { width: 100%; border-collapse: collapse; font-size: 11px; text-align: center; }
@@ -486,6 +487,6 @@ dialog.st-dialog.st-lidar-plot {
 .st-vehicle-row.selected { background: rgba(114, 167, 237, .1); }
 .st-vehicle-dot { color: #8e9aaf; font-size: 12px; }
 .st-vehicle-name { border: 0; background: transparent; color: inherit; cursor: pointer;
-  padding: 0; text-align: left; font: inherit; font-weight: 600; overflow-wrap: anywhere; }
+  padding: 0; text-align: left; font: inherit; font-size: 11px; font-weight: 600; overflow-wrap: anywhere; }
 .st-vehicle-name:hover { color: #8bbcff; }
 .st-vehicle-actions { grid-column: 2 / -1; }

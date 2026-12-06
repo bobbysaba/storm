@@ -421,12 +421,21 @@
   function fit() {
     if (!els.bar) return;
     var bar = els.bar;
-    var room = els.toolbarSlot.clientWidth;
+    var slot = els.toolbarSlot.getBoundingClientRect();
+    var windowCenter = document.documentElement.clientWidth / 2;
+    var centeredRoom = 2 * Math.min(windowCenter - slot.left, slot.right - windowCenter);
+    var room = slot.width;
     els.buttons.forEach(function (e) { e.moved = false; e.button.hidden = !e.available; });
     els.more.hidden = true;
     showToolbarGroups();
     bar.className = "st-pill";
-    if (bar.getBoundingClientRect().width > room) bar.classList.add("icons");
+    if (bar.getBoundingClientRect().width > centeredRoom) {
+      bar.classList.add("icons");
+      if (bar.getBoundingClientRect().width > centeredRoom) {
+        bar.classList.remove("icons");
+        if (bar.getBoundingClientRect().width > room) bar.classList.add("icons");
+      }
+    }
     if (bar.getBoundingClientRect().width > room) {
       var candidates = els.buttons.filter(function (entry) { return entry.available; });
       var overflow = candidates.filter(function (entry) { return entry.overflow; });
@@ -442,6 +451,9 @@
       }
     }
     if (els.more.hidden) closeMore();
+    var spare = Math.max(0, (slot.width - bar.getBoundingClientRect().width) / 2);
+    var shift = windowCenter - (slot.left + slot.width / 2);
+    bar.style.left = Math.max(-spare, Math.min(spare, shift)) + "px";
     fitDrawers();
   }
 
