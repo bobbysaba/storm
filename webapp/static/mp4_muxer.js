@@ -91,6 +91,7 @@
     this.height = height | 0;
     this.fps = Math.max(1, Number(fps) || 30);
     this.avcC = null;
+    this.avccInput = false;
     this.samples = []; // { data: Uint8Array, durationTicks: number, key: boolean }
     this._sps = null;
     this._pps = null;
@@ -102,13 +103,14 @@
     // Some browsers pass full avcC record directly; keep if >= 7 bytes starting with version 1
     if (u8.byteLength >= 7 && u8[0] === 1) {
       this.avcC = u8;
+      this.avccInput = true;
     }
   };
 
   Mp4Muxer.prototype.addSample = function (rawBytes, isKey, durationSeconds, description) {
     if (description) this.setAvcC(description);
     var data = rawBytes instanceof Uint8Array ? rawBytes : new Uint8Array(rawBytes);
-    if (hasAnnexBStartCode(data)) {
+    if (!this.avccInput && hasAnnexBStartCode(data)) {
       var nalus = splitAnnexB(data);
       var avccParts = [];
       for (var i = 0; i < nalus.length; i++) {
@@ -216,13 +218,19 @@
   // Pick a supported H.264 encoder configuration across Chrome, Safari, Firefox
   // for up to 4K (3840x2160) at the given fps.
   async function pickH264Config(width, height, fps) {
-    if (typeof VideoEncoder === "undefined") {
-      throw new Error("WebCodecs VideoEncoder is not available in this browser — export as GIF or PNG instead.");
+    if (typeof VideoEncoder === "undefined" || typeof VideoFrame === "undefined") {
+      throw new Error("This browser does not expose WebCodecs video encoding.");
     }
     var area = width * height;
     var codecs = area > 1920 * 1080
-      ? ["avc1.640033", "avc1.4d0033", "avc1.420033", "avc1.640034", "avc1.64002a"]
-      : ["avc1.640028", "avc1.4d0028", "avc1.420028", "avc1.42001f", "avc1.64001f"];
+      ? ["avc1.640033", "avc1.4d0033", "avc1.420033", "avc1.640034", "avc1.4d0034"]
+      : ["avc1.640028", "avc1.4d0028", "avc1.420028", "avc1.64002a", "avc1.4d002a", "avc1.42001f"];
+    if (fps > 30) {
+      codecs.unshift(...(area > 1920 * 1080
+        ? ["avc1.640034", "avc1.4d0034"]
+        : ["avc1.64002a", "avc1.4d002a"]));
+      codecs = Array.from(new Set(codecs));
+    }
     var bitrate = area > 1920 * 1080 ? 28000000 : (area > 1280 * 720 ? 12000000 : 6000000);
     var accel = ["prefer-hardware", "no-preference"];
     for (var a = 0; a < accel.length; a++) {
@@ -242,7 +250,7 @@
         } catch (_err) { /* try next */ }
       }
     }
-    throw new Error("This browser does not support H.264 encoding at " + width + "x" + height + " — export as GIF or PNG instead.");
+    throw new Error("This browser cannot encode H.264 at " + width + "×" + height + " and " + fps + " fps.");
   }
 
   root.StormMp4Muxer = {

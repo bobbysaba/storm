@@ -529,6 +529,83 @@ def test_the_shells_commands_wait_for_a_launch(running):
     assert cmd(port, "layout_reset")[1]["result"]["textScale"] == 100
 
 
+def test_the_palette_searches_and_runs_live_map_commands(running, tmp_path, monkeypatch):
+    points = tmp_path / "deploy.csv"
+    points.write_text("lat,lon,rank_abi\n35,-97,1\n")
+    app, port = running(FakeSettings(tmp_path, deployment=str(points)))
+    cmd(port, "launch_start", {"request": {"mode": "viewer"}})
+    rt = app.runtime
+    rt.live_vehicles.vehicles["test-truck"] = SimpleNamespace(lat=35, lon=-97)
+    monkeypatch.setattr(rt, "_meso_available", {1: True, 2: False})
+    calls = []
+    for name in ("radar", "satellite", "hazards", "vehicles", "deploy_locs"):
+        monkeypatch.setattr(rt, f"cmd_{name}", lambda *args, name=name: calls.append((name, *args)))
+
+    def find(query):
+        return {row["id"] for row in cmd(port, "palette_search", {"query": query, "opened": True})[1]["result"]}
+
+    assert "satellite:meso2" not in find("meso2")
+    assert "spc_product:prob" not in find("probability")
+    for query, ident, expected in (
+        ("KTLX", "site:KTLX", ("radar", "site", "KTLX")),
+        ("N0U", "product:N0U", ("radar", "product", "N0U")),
+        ("meso1", "satellite:meso1", ("satellite", "mode", "meso1")),
+        ("infrared", "satellite_band:ir", ("satellite", "band", "ir")),
+        ("day 8", "spc_day:8", ("hazards", "spc_day", 8)),
+        ("tornado", "spc_product:tor", ("hazards", "spc_mode", "tor")),
+        ("warnings", "hazard:nws", ("hazards", "nws", not rt.hazards.feed._nws_enabled)),
+        ("center on test-truck", "vehicle_center:test-truck", ("vehicles", "focus", "test-truck")),
+        ("follow test-truck", "vehicle_follow:test-truck", ("vehicles", "follow", "test-truck", True)),
+        ("prev locs", "deploy:35.0000,-97.0000", ("deploy_locs", "visible", True)),
+    ):
+        assert ident in find(query)
+        assert cmd(port, "palette_run", {"id": ident})[0] == 200
+        assert calls[-1] == expected
+    rt.live_vehicles.vehicles.pop("test-truck")
+    assert cmd(port, "palette_run", {"id": "vehicle_follow:test-truck"})[0] == 400
+
+
+def test_palette_place_search_is_explicit_and_works_only_online(running, monkeypatch):
+    app, port = running()
+    cmd(port, "launch_start", {"request": {"mode": "viewer"}})
+    calls = []
+
+    def search(query):
+        calls.append(query)
+        return [("Norman, Oklahoma", 35.2, -97.4)]
+
+    monkeypatch.setattr("data.fetchers.routing_fetcher.search_places", search)
+    cmd(port, "palette_search", {"query": "Norman"})
+    assert cmd(port, "palette_places", {"query": "No"})[1]["result"] == []
+    assert calls == []
+    assert cmd(port, "palette_places", {"query": " Norman "})[1]["result"] == [
+        {"title": "Norman, Oklahoma", "category": "Place", "location": [35.2, -97.4]},
+    ]
+    assert calls == ["Norman"]
+    app.status.receive_net("none")
+    assert cmd(port, "palette_places", {"query": "Norman"})[0] == 400
+    assert calls == ["Norman"]
+
+
+def test_the_archive_palette_respects_radar_and_satellite_availability(running, monkeypatch):
+    from webapp.archive import ARCHIVE_UNAVAILABLE_STATIONS
+
+    app, port = running()
+    cmd(port, "launch_start", {"request": {"mode": "archive", "archive_time": "2025-05-20T20:00"}})
+    rt = app.runtime
+    site = next(row["site_id"] for row in rt.radar_sites if row["site_id"] in ARCHIVE_UNAVAILABLE_STATIONS)
+    monkeypatch.setattr(rt, "_radar_products_list", [{"code": "velocity", "label": "Velocity"}])
+    monkeypatch.setattr(rt, "_sat_unavailable", "No imagery for this date")
+
+    def find(query):
+        return {row["id"] for row in cmd(port, "palette_search", {"query": query, "opened": True})[1]["result"]}
+
+    assert f"site:{site}" not in find(site)
+    assert "product:velocity" in find("velocity")
+    assert "satellite:conus" not in find("conus")
+    assert "spc_day:8" in find("day 8")
+
+
 def test_the_debug_panel_reads_status_and_new_log_lines(running):
     app, port = running()
     cmd(port, "launch_start", {"request": {"mode": "viewer"}})

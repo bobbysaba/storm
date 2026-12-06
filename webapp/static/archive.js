@@ -576,6 +576,7 @@
       var left = Math.max(0, Math.min(window.innerWidth - bounds.width, event.clientX - grab.x));
       var top = Math.max(0, Math.min(window.innerHeight - header.offsetHeight, event.clientY - grab.y));
       dialog.style.inset = top + "px auto auto " + left + "px";
+      dialog.style.margin = "0";
     });
     header.addEventListener("lostpointercapture", function () { grab = null; });
     return { row: row, remember: remember, clear: function () {
@@ -594,13 +595,13 @@
       return;
     }
     if (scanWindow) scanWindow.close();
-    var dlg = scanWindow = el("dialog", "st-dialog wide st-lidar-plot");
+    var dlg = scanWindow = el("dialog", "st-dialog wide st-lidar-plot st-ppi");
     var title = el("h2", "", info.place), header = el("header", "st-profile-header");
     title.id = "st-scans-title";
     dlg.setAttribute("aria-labelledby", title.id);
     header.append(title, btn("Close", "", function () { dlg.close(); }));
     var sub = el("p", "st-muted", info.heading || "");
-    var bar = el("div", "st-row");
+    var bar = el("div", "st-row st-ppi-controls");
     var prevB = btn("◀", "", function () { pickScan(index - 1); });
     prevB.setAttribute("aria-label", "Previous lidar sweep");
     var sel = el("select", "st-select");
@@ -614,16 +615,18 @@
     follow.type = draw.type = "checkbox";
     follow.checked = true;
     draw.checked = !!info.drawOnMap;
-    var followLabel = el("label", "st-chip"), drawLabel = el("label", "st-chip");
+    var followLabel = el("label", "st-check"), drawLabel = el("label", "st-check");
     followLabel.append(follow, "Follow archive clock");
     drawLabel.append(draw, "Draw on map");
-    bar.append(prevB, sel, nextB, fldSel, followLabel, drawLabel);
+    var scanPicker = el("div", "st-ppi-picker");
+    scanPicker.append(prevB, sel, nextB);
+    bar.append(scanPicker, followLabel, drawLabel);
 
-    var controls = el("div", "st-row");
+    var controls = el("div", "st-row st-ppi-controls");
     var intSl = el("input", "st-slider");
     intSl.type = "range"; intSl.min = 0; intSl.max = 60;
     intSl.value = info.minIntensity != null ? Math.round((info.minIntensity - 1) * 1000) : 0;
-    var intLabel = el("label", "st-chip", "Min intensity");
+    var intLabel = el("label", "st-ppi-field", "Min intensity");
     var intValue = el("span", "st-muted");
     intLabel.append(intSl, intValue);
     function minIntensity() { return +intSl.value ? 1 + intSl.value / 1000 : null; }
@@ -637,36 +640,66 @@
     low.type = high.type = "number"; low.step = high.step = "any";
     low.setAttribute("aria-label", "Color min");
     high.setAttribute("aria-label", "Color max");
-    var colorMin = el("label", "st-chip", "Color min"), colorMax = el("label", "st-chip", "Color max");
+    var colorMin = el("label", "st-ppi-field", "Color min"), colorMax = el("label", "st-ppi-field", "Color max");
     colorMin.append(low); colorMax.append(high);
-    controls.append(intLabel, colorMin, colorMax, btn("AUTO COLORS", "", function () {
+    controls.append(fldSel, intLabel, colorMin, colorMax, btn("Auto colors", "", function () {
       limits = null;
       paint();
-    }), btn("RESET VIEW", "", resetView));
+    }));
 
     var wrap = el("div", "st-canvas-wrap"), cv = el("canvas");
-    cv.width = 760; cv.height = 420;
-    cv.setAttribute("aria-label", "Lidar sweep. Scroll to zoom or drag to pan.");
-    wrap.appendChild(cv);
+    cv.width = 760; cv.height = 480;
+    cv.setAttribute("aria-label", "Lidar sweep");
+    var selection = el("div", "st-stare-selection");
+    selection.hidden = true;
+    wrap.append(cv, selection);
     var readout = el("output", "st-stare-readout");
     var hint = "Move cursor over sweep for gate readout";
     readout.textContent = hint;
-    function readView() { return [cx, cy, zoom]; }
+    function readView() { return [cx, cy, pixels]; }
     var tools = plotTools(dlg, header, cv, "lidar-ppi.png", readView, function (view) {
-      [cx, cy, zoom] = view;
+      [cx, cy, pixels] = view;
       paint();
     });
-    dlg.append(header, sub, bar, controls, tools.row, wrap, readout);
+    var panButton = btn("Pan", "", function () { setMode(false); });
+    var boxButton = btn("Box zoom", "", function () { setMode(true); });
+    var gestureHint = el("span", "st-muted st-ppi-gesture");
+    gestureHint.id = "st-ppi-gesture";
+    cv.setAttribute("aria-describedby", gestureHint.id);
+    var boxZoom = false;
+    function setMode(box) {
+      boxZoom = box;
+      wrap.classList.toggle("st-ppi-pan", !box);
+      panButton.setAttribute("aria-pressed", String(!box));
+      boxButton.setAttribute("aria-pressed", String(box));
+      gestureHint.textContent = (box ? "Drag a box to zoom" : "Drag to pan")
+        + " · Scroll to zoom · Double-click to reset";
+    }
+    setMode(false);
+    tools.row.classList.add("st-ppi-controls");
+    tools.row.prepend(panButton, boxButton, btn("Reset view", "", resetView));
+    tools.row.append(gestureHint);
+    dlg.append(header);
+    if (info.heading) dlg.append(sub);
+    dlg.append(bar, controls, tools.row, wrap, readout);
 
     var index = -1, requestId = 0, intensityTimer;
-    var field = info.field || "velocity", sweep, limits, drag;
-    var cx = cv.width / 2, cy = cv.height / 2, zoom = 1;
-    function scale() {
-      return (cy - 28) * zoom / sweep.radius;
+    var field = info.field || "velocity", sweep, limits, drag, paintFrame;
+    var plotTop = 36;
+    var plotCenter = { x: cv.width / 2, y: (cv.height + plotTop) / 2 };
+    var cx = plotCenter.x, cy = plotCenter.y, pixels;
+    function homeScale() { return (cv.height - plotTop - 36) / (2 * sweep.radius); }
+    function queuePaint() {
+      if (paintFrame) return;
+      paintFrame = requestAnimationFrame(function () {
+        paintFrame = null;
+        paint();
+      });
     }
     function resetView() {
+      if (!sweep) return;
       var previous = readView();
-      cx = cv.width / 2; cy = cv.height / 2; zoom = 1;
+      cx = plotCenter.x; cy = plotCenter.y; pixels = homeScale();
       tools.remember(previous);
       paint();
     }
@@ -690,6 +723,7 @@
         fldSel.replaceChildren(...payload.fields.map(function (name) { return new Option(name, name); }));
         fldSel.value = field;
         sweep = decodeSweep(payload);
+        if (pixels == null) pixels = homeScale();
         readout.textContent = hint;
         paint();
       }).catch(function () {});
@@ -732,7 +766,7 @@
       ctx.fillStyle = "#0f0f1a";
       ctx.fillRect(0, 0, width, height);
       if (!sweep) return;
-      var payload = sweep.payload, pixels = scale();
+      var payload = sweep.payload;
       var colors = limits || [payload.vmin, payload.vmax], span = colors[1] - colors[0] || 1;
       low.value = colors[0]; high.value = colors[1];
       var palette = Array.from({ length: 256 }, function (_, i) {
@@ -756,11 +790,18 @@
         ctx.beginPath(); ctx.arc(cx, cy, km * pixels, 0, 2 * Math.PI); ctx.stroke();
         ctx.fillText(km + " km", cx + 4, cy - km * pixels + 10);
       }
-      ctx.fillStyle = "#e8eaf0"; ctx.font = "11px sans-serif";
-      ctx.fillText(payload.describe + " · " + field + " (" + payload.units + ")", 10, 18);
+      ctx.fillStyle = "#0f0f1a"; ctx.fillRect(0, 0, width, plotTop);
+      ctx.fillStyle = "#e8eaf0"; ctx.font = "12px sans-serif";
+      ctx.fillText(payload.describe + " · " + field + (payload.units ? " (" + payload.units + ")" : ""),
+        10, 21, width - 174);
       var gradient = ctx.createLinearGradient(width - 150, 0, width - 12, 0);
       [0, 0.5, 1].forEach(function (part) { gradient.addColorStop(part, palette[Math.round(part * 255)]); });
-      ctx.fillStyle = gradient; ctx.fillRect(width - 150, 23, 138, 6);
+      ctx.fillStyle = gradient; ctx.fillRect(width - 150, 9, 138, 6);
+      ctx.fillStyle = "#e8eaf0";
+      ctx.fillText(Number(colors[0].toPrecision(4)), width - 150, 29);
+      ctx.textAlign = "right";
+      ctx.fillText(Number(colors[1].toPrecision(4)), width - 12, 29);
+      ctx.textAlign = "left";
     }
     function cursor(event) {
       var bounds = cv.getBoundingClientRect();
@@ -768,7 +809,7 @@
         y: (event.clientY - bounds.top) * cv.height / bounds.height };
     }
     function showGate(point) {
-      var pixels = scale(), x = (point.x - cx) / pixels, y = (cy - point.y) / pixels;
+      var x = (point.x - cx) / pixels, y = (cy - point.y) / pixels;
       var best = -1, distance = Infinity;
       for (var i = 0; i < sweep.x.length; i++) {
         var dx = x - sweep.x[i], dy = y - sweep.y[i], squared = dx * dx + dy * dy;
@@ -820,41 +861,95 @@
         paint();
       });
     });
+    function inPlot(point) {
+      return point.x >= 0 && point.x <= cv.width && point.y >= plotTop && point.y <= cv.height;
+    }
+    function zoomFrom(from, to, factor) {
+      var home = homeScale();
+      var next = Math.max(Math.min(pixels, home / 4), Math.min(Math.max(pixels, home * 64), pixels * factor));
+      cx = to.x + (cx - from.x) * next / pixels;
+      cy = to.y + (cy - from.y) * next / pixels;
+      pixels = next;
+    }
+    function dragBox(point) {
+      var x = Math.max(0, Math.min(cv.width, point.x));
+      var y = Math.max(plotTop, Math.min(cv.height, point.y));
+      return { x: Math.min(drag.point.x, x), y: Math.min(drag.point.y, y),
+        width: Math.abs(drag.point.x - x), height: Math.abs(drag.point.y - y) };
+    }
     cv.addEventListener("wheel", function (event) {
       if (!sweep) return;
+      var at = cursor(event);
+      if (drag || !inPlot(at) || !event.deltaY) return;
       event.preventDefault();
-      var at = cursor(event), previous = readView();
-      var next = Math.max(0.25, Math.min(64, zoom * (event.deltaY < 0 ? 1.25 : 0.8)));
-      cx = at.x + (cx - at.x) * next / zoom;
-      cy = at.y + (cy - at.y) * next / zoom;
-      zoom = next;
+      var previous = readView();
+      var delta = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? cv.height : 1);
+      zoomFrom(at, at, Math.exp(-Math.max(-100, Math.min(100, delta)) * Math.log(1.25) / 100));
       tools.remember(previous, true);
-      paint();
+      queuePaint();
       showGate(at);
     }, { passive: false });
     cv.addEventListener("pointerdown", function (event) {
-      if (!sweep || event.button !== 0) return;
-      drag = { point: cursor(event), view: readView() };
+      if (!sweep || drag || event.button !== 0) return;
+      var point = cursor(event);
+      if (!inPlot(point)) return;
+      drag = { point: point, view: readView(), box: boxZoom };
+      wrap.classList.add("st-ppi-dragging");
       cv.setPointerCapture(event.pointerId);
     });
     cv.addEventListener("pointermove", function (event) {
       if (!sweep) return;
       var at = cursor(event);
       if (drag && cv.hasPointerCapture(event.pointerId)) {
-        cx += at.x - drag.point.x; cy += at.y - drag.point.y;
-        drag.point = at;
-        paint();
+        if (drag.box) {
+          var box = dragBox(at);
+          selection.style.left = 100 * box.x / cv.width + "%";
+          selection.style.top = 100 * box.y / cv.height + "%";
+          selection.style.width = 100 * box.width / cv.width + "%";
+          selection.style.height = 100 * box.height / cv.height + "%";
+          selection.hidden = false;
+        } else {
+          cx = drag.view[0] + at.x - drag.point.x;
+          cy = drag.view[1] + at.y - drag.point.y;
+          queuePaint();
+        }
+        return;
       }
-      showGate(at);
+      if (inPlot(at)) showGate(at);
+      else readout.textContent = hint;
+    });
+    cv.addEventListener("pointerup", function (event) {
+      if (!drag || !cv.hasPointerCapture(event.pointerId)) return;
+      var at = cursor(event);
+      if (drag.box && sweep) {
+        var box = dragBox(at), bounds = cv.getBoundingClientRect();
+        if (box.width * bounds.width / cv.width >= 5 && box.height * bounds.height / cv.height >= 5) {
+          zoomFrom({ x: box.x + box.width / 2, y: box.y + box.height / 2 }, plotCenter,
+            Math.min(cv.width / box.width, (cv.height - plotTop) / box.height));
+          queuePaint();
+        }
+      }
+      tools.remember(drag.view);
+      drag = null;
+      if (sweep && inPlot(at)) showGate(at);
+      else readout.textContent = hint;
     });
     cv.addEventListener("lostpointercapture", function () {
-      if (drag) tools.remember(drag.view);
+      if (drag) {
+        [cx, cy, pixels] = drag.view;
+        queuePaint();
+      }
       drag = null;
+      selection.hidden = true;
+      wrap.classList.remove("st-ppi-dragging");
     });
     cv.addEventListener("pointerleave", function () { readout.textContent = hint; });
-    cv.addEventListener("dblclick", resetView);
+    cv.addEventListener("dblclick", function (event) {
+      if (inPlot(cursor(event))) resetView();
+    });
     dlg.addEventListener("close", function () {
       clearTimeout(intensityTimer);
+      cancelAnimationFrame(paintFrame);
       if (scanWindow === dlg) {
         scanWindow = null;
         ui.followLidarScan = null;

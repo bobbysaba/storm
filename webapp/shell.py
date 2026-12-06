@@ -200,6 +200,7 @@ class Shell:
             load_recent=lambda: store.get(RECENT_KEY, []),
             save_recent=lambda ids: store.set(RECENT_KEY, ids))
         self.palette.add_provider("actions", self._action_commands)
+        self._palette_lock = threading.Lock()
         self.log = LogRing()
         self.log.setLevel(logging.INFO)
         self.menu = ContextMenuSession(MenuInputs(self.mode))
@@ -335,19 +336,20 @@ class Shell:
         return commands
 
     def palette_search(self, query: str, opened: bool = False) -> list[dict]:
-        if opened or not self.palette.commands:
-            self.palette.refresh()
+        with self._palette_lock:
+            if opened or not self.palette.commands:
+                self.palette.refresh()
+            results = self.palette.search(str(query)[:200], limit=50)
         return [{"id": c.id, "title": c.title, "category": c.category, "keys": c.keys, "hint": c.hint}
-                for c in self.palette.search(str(query)[:200], limit=50)]
+                for c in results]
 
     def palette_run(self, command_id: str) -> dict:
         """Record the use; a command the page runs comes back as ``{"action": name}``."""
-        if not self.palette.commands:
-            self.palette.refresh()
-        found = next((c for c in self.palette.commands if c.id == command_id), None)
-        if found is None:
-            raise ValueError(f"no command {command_id!r}")
-        self.palette.record_use(found.id)
+        with self._palette_lock:
+            found = next((c for c in self.palette.refresh() if c.id == command_id), None)
+            if found is None:
+                raise ValueError(f"no command {command_id!r}")
+            self.palette.record_use(found.id)
         if found.id.startswith("action:"):
             return {"action": found.id[len("action:"):]}
         found.run()

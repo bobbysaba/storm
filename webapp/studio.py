@@ -10,6 +10,7 @@ import base64
 import io
 import json
 import logging
+import tempfile
 import threading
 import uuid
 from dataclasses import asdict
@@ -720,7 +721,7 @@ class StudioController:
             "clock_was": self._rt.clock.current_time,
             "radar_was": self._rt.studio_radar_state(),
             "last_png": None,
-            "bytes_written": 0,
+            "mp4_pending": None,
         }
         return {"exportId": eid, "path": str(dest), "filename": dest.name}
 
@@ -736,21 +737,25 @@ class StudioController:
         if job is None:
             raise ValueError("unknown export job")
         try:
+            slow = int(kw.get("slow_frames", 0))
             if job["fmt"] in ("gif", "png"):
                 msg = job["writer"].finish()
             else:
                 path: Path = job["path"]
-                if not path.is_file() or path.stat().st_size == 0:
+                pending = job["mp4_pending"]
+                if pending is None:
                     raise ValueError("no MP4 data received")
                 count = int(kw.get("frames", 0))
+                pending.replace(path)
+                job["mp4_pending"] = None
                 msg = f"{count} frames → {path.name}" if count else f"Saved {path.name}"
-            slow = int(kw.get("slow_frames", 0))
             if slow:
                 msg += f" ({slow} slow frame{'s' if slow != 1 else ''})"
             perf_log.event("studio.export", format=job["fmt"], size=list(job["size"]), fps=job["fps"], message=msg)
             self._rt._notice(f"Video saved: {msg}")
             return {"ok": True, "message": msg, "path": str(job["path"])}
         finally:
+            self._discard_pending_mp4(job)
             self._restore_after_export(job)
 
     def _cmd_export_cancel(self, kw: dict):
@@ -761,14 +766,28 @@ class StudioController:
         try:
             if job["writer"] is not None:
                 job["writer"].cancel()
-            elif job["fmt"] == "mp4":
-                try:
-                    job["path"].unlink(missing_ok=True)
-                except OSError:
-                    pass
+            else:
+                self._discard_pending_mp4(job)
             return {"canceled": True}
         finally:
             self._restore_after_export(job)
+
+    @staticmethod
+    def _discard_pending_mp4(job: dict) -> None:
+        pending = job["mp4_pending"]
+        if pending is not None:
+            try:
+                pending.unlink(missing_ok=True)
+            except OSError:
+                log.warning("Could not remove Studio export %s", pending, exc_info=True)
+
+    def discard_mp4_exports(self) -> None:
+        """Remove staged videos when the archive session closes."""
+        with self._lock:
+            for export_id, job in list(self._exports.items()):
+                if job["fmt"] == "mp4":
+                    self._discard_pending_mp4(job)
+                    del self._exports[export_id]
 
     def handle_upload(self, query, body: bytes) -> dict:
         kind = query("kind")
@@ -788,6 +807,21 @@ class StudioController:
             job = self._exports.get(eid)
             if job is None:
                 raise ValueError("unknown or canceled export job")
+            if kind == "mp4":
+                if job["fmt"] != "mp4" or not body:
+                    raise ValueError("expected MP4 data for an MP4 export job")
+                dest = job["path"]
+                pending = job["mp4_pending"]
+                if pending is None:
+                    with tempfile.NamedTemporaryFile(dir=dest.parent, prefix=".storm-mp4-", delete=False) as temp:
+                        pending = job["mp4_pending"] = Path(temp.name)
+                try:
+                    pending.write_bytes(body)
+                except OSError:
+                    self._discard_pending_mp4(job)
+                    job["mp4_pending"] = None
+                    raise
+                return {"path": str(dest), "bytes": len(body)}
 
         if kind == "frame":
             repeat = max(1, int(query("repeat") or 1))
@@ -798,13 +832,5 @@ class StudioController:
                 raise ValueError("empty PNG frame upload")
             job["writer"].write_png_bytes(png, repeat=repeat)
             return {"count": job["writer"].count}
-
-        if kind == "mp4":
-            if job["fmt"] != "mp4":
-                raise ValueError("export job is not MP4")
-            dest = job["path"]
-            dest.write_bytes(body)
-            job["bytes_written"] = len(body)
-            return {"path": str(dest), "bytes": len(body)}
 
         raise ValueError(f"unknown upload kind {kind!r}")

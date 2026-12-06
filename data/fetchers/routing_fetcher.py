@@ -133,14 +133,19 @@ def _get_json(url: str, headers: dict | None = None) -> dict | list:
     return json.loads(raw)
 
 
+def search_places(query: str, limit: int = 5) -> list[tuple[str, float, float]]:
+    """Return up to `limit` Nominatim matches for an explicit place search."""
+    params = urlencode({"format": "json", "q": query, "limit": limit})
+    hits = _get_json(f"{_NOMINATIM_BASE}?{params}")
+    return [(hit.get("display_name", query), float(hit["lat"]), float(hit["lon"]))
+            for hit in hits or []]
+
+
 def _geocode_address(address: str) -> tuple[str, float, float]:
-    params = urlencode({"format": "json", "q": address, "limit": 1})
-    url    = f"{_NOMINATIM_BASE}?{params}"
-    data   = _get_json(url)
-    if not data:
+    results = search_places(address, limit=1)
+    if not results:
         raise ValueError(f"No results found for \"{address}\"")
-    hit = data[0]
-    return hit.get("display_name", address), float(hit["lat"]), float(hit["lon"])
+    return results[0]
 
 
 def _fetch_route(

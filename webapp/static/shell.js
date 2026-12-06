@@ -1020,7 +1020,7 @@
   }
 
   // --- the command palette (server ranks: session ui/command_registry.py) ----------------------
-  var pal = { items: [], at: 0, seq: 0 };
+  var pal = { items: [], at: 0, seq: 0, searchingCommands: false };
   function buildPalette() {
     var shade = els.palette = el("div");
     shade.id = "st-palette";
@@ -1028,15 +1028,20 @@
     var box = el("div", "st-pill");
     box.setAttribute("role", "dialog");
     box.setAttribute("aria-label", "Command palette");
+    var searchRow = el("div", "st-palette-search");
     els.paletteInput = el("input");
     els.paletteInput.type = "text";
-    els.paletteInput.placeholder = "Type a command…";
+    els.paletteInput.placeholder = "Search commands, radar sites, places…";
     els.paletteInput.autocomplete = "off";
-    els.paletteInput.setAttribute("aria-label", "Command");
+    els.paletteInput.setAttribute("aria-label", "Search commands, radar sites, or places");
+    els.palettePlaces = el("button", "st-btn", "Search places");
+    els.palettePlaces.type = "button";
+    els.palettePlaces.addEventListener("click", searchPlaces);
+    searchRow.append(els.paletteInput, els.palettePlaces);
     els.paletteList = el("ul");
     els.paletteList.id = "st-palette-list";
     els.paletteList.setAttribute("role", "listbox");
-    box.append(els.paletteInput, els.paletteList);
+    box.append(searchRow, els.paletteList);
     shade.appendChild(box);
     shade.addEventListener("click", function (e) { if (e.target === shade) showPalette(false); });
     els.paletteInput.addEventListener("input", function () { search(false); });
@@ -1048,33 +1053,67 @@
       } else if (e.key === "Enter") {
         e.preventDefault();
         if (pal.items[pal.at]) runPalette(pal.items[pal.at]);
+        else if (!pal.searchingCommands && !els.palettePlaces.disabled) searchPlaces();
       } else if (e.key === "Escape") { e.preventDefault(); showPalette(false); }
     });
     document.body.appendChild(shade);
   }
   function showPalette(open) {
     els.palette.hidden = !open;
-    if (!open) return;
+    if (!open) {
+      pal.seq++;
+      return;
+    }
     els.paletteInput.value = "";
     search(true);
     els.paletteInput.focus();
   }
   function search(opened) {
     var seq = ++pal.seq;
+    pal.searchingCommands = true;
+    els.palettePlaces.disabled = els.paletteInput.value.trim().length < 3;
+    pal.items = [];
+    pal.at = 0;
+    els.paletteList.textContent = "";
     command("palette_search", { query: els.paletteInput.value, opened: opened }).then(function (items) {
       if (seq !== pal.seq) return;           // a newer keystroke is already asked
       pal.items = items;
       pal.at = 0;
       drawPalette();
     }).catch(function (e) {
-      els.paletteList.textContent = "";
-      els.paletteList.appendChild(el("li", "none", e.message));
+      if (seq === pal.seq) paletteMessage(e.message);
+    }).finally(function () {
+      if (seq === pal.seq) pal.searchingCommands = false;
+    });
+  }
+  function paletteMessage(message) {
+    var row = el("li", "none", message);
+    row.setAttribute("role", "status");
+    els.paletteList.replaceChildren(row);
+  }
+  function searchPlaces() {
+    var seq = ++pal.seq;
+    pal.searchingCommands = false;
+    pal.items = [];
+    pal.at = 0;
+    els.palettePlaces.disabled = true;
+    els.paletteInput.focus();
+    paletteMessage("Searching places…");
+    command("palette_places", { query: els.paletteInput.value }).then(function (items) {
+      if (seq !== pal.seq) return;
+      pal.items = items;
+      if (items.length) drawPalette();
+      else paletteMessage("No matching places");
+    }).catch(function (e) {
+      if (seq === pal.seq) paletteMessage(e.message);
+    }).finally(function () {
+      if (seq === pal.seq) els.palettePlaces.disabled = false;
     });
   }
   function drawPalette() {
     var list = els.paletteList;
     list.textContent = "";
-    if (!pal.items.length) { list.appendChild(el("li", "none", "No matching command")); return; }
+    if (!pal.items.length) { paletteMessage("No matching command"); return; }
     pal.items.forEach(function (c, i) {
       var li = el("li", i === pal.at ? "on" : "");
       li.setAttribute("role", "option");
@@ -1091,6 +1130,10 @@
   }
   function runPalette(c) {
     showPalette(false);
+    if (c.location) {
+      window.stormFlyTo(c.location[0], c.location[1], 11);
+      return;
+    }
     command("palette_run", { id: c.id }).then(function (r) { if (r.action) run(r.action); })
       .catch(function (e) { Shell.dialog.error("Command palette", e.message); });
   }

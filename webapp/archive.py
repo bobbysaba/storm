@@ -757,6 +757,7 @@ class ArchiveRuntime:
             self._stopped = True
             self._started = False
             radar_feed, self._radar_feed = self._radar_feed, None
+        self.studio.discard_mp4_exports()
         self._sharp_timer.stop()
         if self._case_export_timer is not None:
             self._case_export_timer.stop()

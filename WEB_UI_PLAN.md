@@ -249,6 +249,7 @@ checked side by side.
 | **PROVIDERS** | Display-only provider drawers | Render configured `ui_drawer` items (toggles/actions) | Built | |
 | **CHROME** | Context menu & Shortcuts | Right-click menu (`MenuInputs`); `Ctrl+S` screenshot, `Esc` | Built | `LiveMenuInputs` + `live.js` actions |
 | **CHROME** | File, Edit, View, Help | Mode-specific commands grouped in menus and discoverable in the command palette | Built | Browser menu bar in `shell.js`; Edit is available in ARCHIVE |
+| **CHROME** | Command palette map actions | Search radar sites and products, satellite settings, SPC and hazard layers, vehicles, nearby deployments, and places | Built | `webapp/palette.py` uses the existing layer and map commands. Place lookup starts with **Search places** or Enter when there is no matching command. |
 
 ### MONITOR
 
@@ -296,7 +297,7 @@ checked side by side.
 |---|---|---|---|---|
 | **STUDIO** | Video Studio panel, timelines & inspector | `CaseStrip`, `MovieTimeline`, keyframe add/retake/delete/drag/duplicate/edit, undo/redo, JSON save/open | Built | `webapp/studio.py` (`StudioController`), `webapp/static/studio.js`, `Ctrl+Shift+V` / `K` / `[` / `]` |
 | **STUDIO** | Frame capture & overlays (D9) | `MapCapture` offscreen render (`720p`/`1080p`/`4K`), settle wait, UTC/data/legend burn-in, `Save Frame…` | Built | Browser `#map` resize + `preserveDrawingBuffer` + 2D compositor (`studio.js`) |
-| **STUDIO** | Movie export (MP4, GIF, PNG) | H.264 MP4 + Pillow GIF + numbered PNG sequence | Built | WebCodecs + `webapp/static/mp4_muxer.js` + `/studio/upload`; `/studio/trial` D9 check; Pillow GIF/PNG in `WebFrameWriter` |
+| **STUDIO** | Movie export (MP4, GIF, PNG) | H.264 MP4 + Pillow GIF + numbered PNG sequence | Built | Studio checks H.264 support for the selected size and frame rate before opening the save picker. It offers 1080p when supported for a larger unavailable size. The `/studio/trial` page exercises the encoder and muxer. Pillow handles GIF and PNG in `WebFrameWriter`. |
 | **Debug** | Debug pill & CLI profiles (`--debug-run`) | Floating `DEBUG` STATUS/LOG tabs (`Ctrl+D`), `--debug`, `--debug-run 0..6`, `--lite`, `--gpu-radar`, `--render-grid-size` | Built | `webapp/__main__.py`, `App._debug_status`, `LiveRuntime`/`ArchiveRuntime.debug_status_lines()` |
 | **Debug** | Perf log (`--perf-log`) & No-WebGL | `core/perf_log.py` JSONL logging; QtWebEngine flags folded into `--no-webgl` / `NO WEBGL` setting | Built | `runtime_flags.no_webgl`, `no_webgl_set` (`map/no_webgl`), `perf_event` (`gpu`, `screen`) |
 

@@ -8,6 +8,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ## [Unreleased]
 
 ### Fixed
+- Video Studio checks MP4 encoder support before opening the save picker, offers 1080p when a higher resolution is unavailable, and preserves existing MP4 files when an export is canceled.
+- The browser command palette restores direct radar, satellite, SPC, hazard, vehicle, and nearby deployment actions, plus an explicit place search.
 - The live loop previews its seek position during a drag. Live and ARCHIVE playback offer direct speed selection.
 - The browser app groups desktop commands under File, Edit, View, and Help. Lidar plots can be moved, resized, saved as PNGs, and revisited with view history.
 - ARCHIVE radar loading no longer deadlocks when the clock is moved. Lidar PPI scans follow the archive clock and support zoom, pan, adjustable color limits, and per-gate readings.

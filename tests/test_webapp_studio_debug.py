@@ -260,6 +260,8 @@ def test_studio_lifecycle_files_pending_and_exports_with_upload_guard(tmp_path, 
             assert total_ms == 200
 
         # Server-side MP4 binary upload save
+        clip = studio_root / "clip.mp4"
+        clip.write_bytes(b"previous export")
         mp4_job = app.commands.run("studio", {
             "action": "export_begin", "dir": str(studio_root), "filename": "clip.mp4",
             "format": "mp4", "width": 64, "height": 36, "fps": 30, "total": 2,
@@ -269,12 +271,13 @@ def test_studio_lifecycle_files_pending_and_exports_with_upload_guard(tmp_path, 
             **{"Content-Type": "application/octet-stream", "X-Storm-Token": "tok"},
         )
         assert cm == 200
+        assert clip.read_bytes() == b"previous export"
         fin_m = app.commands.run("studio", {"action": "export_finish", "export_id": mp4_job["exportId"], "frames": 2})
         assert fin_m["ok"] is True and Path(fin_m["path"]).read_bytes().startswith(b"\x00\x00\x00\x18ftyp")
 
         # Cancel cleans up partial MP4
         cancel_job = app.commands.run("studio", {
-            "action": "export_begin", "dir": str(studio_root), "filename": "canceled.mp4",
+            "action": "export_begin", "dir": str(studio_root), "filename": clip.name,
             "format": "mp4", "width": 64, "height": 36, "fps": 30, "total": 1,
         })
         _http_raw(
@@ -282,7 +285,8 @@ def test_studio_lifecycle_files_pending_and_exports_with_upload_guard(tmp_path, 
             **{"Content-Type": "application/octet-stream", "X-Storm-Token": "tok"},
         )
         app.commands.run("studio", {"action": "export_cancel", "export_id": cancel_job["exportId"]})
-        assert not (studio_root / "canceled.mp4").exists()
+        assert clip.read_bytes() == b"\x00\x00\x00\x18ftypisom"
+        assert not list(studio_root.glob(".storm-mp4-*"))
     finally:
         if server is not None:
             server.shutdown()

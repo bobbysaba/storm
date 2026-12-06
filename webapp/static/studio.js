@@ -243,11 +243,14 @@
 
     var out = el("div", "st-stu-box st-stu-out");
     var fmtSel = ui.fmtSel = el("select", "st-select");
+    fmtSel.setAttribute("aria-label", "Export format");
     [["MP4", "mp4"], ["GIF", "gif"], ["PNG", "png"]].forEach(function (p) {
       var o = el("option", "", p[0]); o.value = p[1]; fmtSel.appendChild(o);
     });
     var resSel = ui.resSel = el("select", "st-select");
+    resSel.setAttribute("aria-label", "Export resolution");
     var fpsSel = ui.fpsSel = el("select", "st-select");
+    fpsSel.setAttribute("aria-label", "Export frame rate");
     [24, 30, 60].forEach(function (f) { var o = el("option", "", f + " fps"); o.value = String(f); fpsSel.appendChild(o); });
     var stepSel = ui.stepSel = el("select", "st-select");
     [["smooth", "clock: smooth"], ["1 min", "clock: 1 min"], ["5 min", "clock: 5 min"], ["radar scans", "clock: scans"]].forEach(function (p) {
@@ -365,7 +368,7 @@
     ui.movieTime.textContent = movieClock(st.playhead) + " / " + movieClock(st.duration);
     if (document.activeElement !== ui.lenIn) ui.lenIn.value = String(Math.max(0.5, st.duration).toFixed(1));
     ui.lenIn.disabled = n < 2;
-    ui.exportB.disabled = n < 2;
+    ui.exportB.disabled = n < 2 || !!ui.checkingExport;
     ui.playB.disabled = n < 2;
 
     if (!ui.resSel.options.length && st.resolutions) {
@@ -705,13 +708,13 @@
   // ---- Frame capture, legend/caption burn-in, D9 WebCodecs & upload -------
   function sleep(ms) { return new Promise(function (res) { setTimeout(res, ms); }); }
 
-  function waitMapReady(timeoutMs) {
+  function waitMapReady(timeoutMs, cancelToken) {
     var m = window._stormMap;
     if (!m) return Promise.resolve();
     return new Promise(function (resolve) {
       var t0 = performance.now(), armed = false;
       function tick() {
-        if (performance.now() - t0 > timeoutMs) { resolve(); return; }
+        if ((cancelToken && cancelToken.canceled) || performance.now() - t0 > timeoutMs) { resolve(); return; }
         if (m.loaded() && m.areTilesLoaded() && !m.isMoving() && !(window.stormRadarGLLoading && window.stormRadarGLLoading())) {
           requestAnimationFrame(function () { requestAnimationFrame(resolve); });
         } else {
@@ -733,7 +736,7 @@
       if (performance.now() - t0 > 25000) { slow = true; break; }
       await sleep(40);
     }
-    await waitMapReady(Math.max(1000, 25000 - (performance.now() - t0)));
+    await waitMapReady(Math.max(1000, 25000 - (performance.now() - t0)), cancelToken);
     return { slow: slow, dataLine: st.dataLine || "", timeLabel: st.timeLabel || "" };
   }
 
@@ -769,26 +772,75 @@
     });
   }
 
+  function exportSize(size) {
+    var canvas = window._stormMap.getCanvas();
+    var width = size ? size[0] : canvas.clientWidth || 1280;
+    var height = size ? size[1] : canvas.clientHeight || 720;
+    return [Math.max(2, width - width % 2), Math.max(2, height - height % 2)];
+  }
+
   async function exportMovie() {
+    if (ui.checkingExport) return;
+    ui.checkingExport = true;
+    ui.exportB.disabled = true;
     stopPlay();
-    var plan;
-    try { plan = await cmd("plan"); }
-    catch (err) { Shell.dialog.error("Export Video", err.message); return; }
+    var plan, size, encCfg;
+    try {
+      plan = await cmd("plan");
+      size = exportSize(plan.size);
+      if (plan.format === "mp4") {
+        ui.exportB.textContent = "Checking MP4…";
+        var pickConfig = window.StormMp4Muxer.pickH264Config;
+        try {
+          encCfg = await pickConfig(size[0], size[1], plan.fps);
+        } catch (err) {
+          var fallback = size[0] * size[1] > 1920 * 1080 && ui.state.resolutions.find(function (r) {
+            return r.size && r.size[0] === 1920 && r.size[1] === 1080;
+          });
+          if (fallback) {
+            encCfg = await pickConfig(1920, 1080, plan.fps).catch(function () { return null; });
+          }
+          if (!encCfg) {
+            await Shell.dialog.error("MP4 unavailable", err.message + " Choose GIF or PNG and try again.");
+            return;
+          }
+          var use1080p = await Shell.dialog.confirm("MP4 resolution unavailable",
+            err.message + " You can export MP4 at 1080p and " + plan.fps + " fps, or choose GIF or PNG.",
+            "Use 1080p");
+          if (!use1080p) return;
+          applyState(await cmd("settings", { resolution: fallback.key }));
+          plan = Object.assign({}, plan, { size: fallback.size });
+          size = exportSize(plan.size);
+        }
+      }
+    } catch (err) {
+      Shell.dialog.error("Export Video", err.message);
+      return;
+    } finally {
+      ui.checkingExport = false;
+      ui.exportB.disabled = ui.state.keyframes.length < 2;
+      ui.exportB.textContent = "Export Movie…";
+    }
 
     withPicker(function (picker) {
       var opts = plan.format === "png"
         ? { title: "Folder for PNG Frames", mode: "dir", startPath: plan.defaultDir }
         : { title: "Export Movie", mode: "save", startPath: plan.defaultDir, saveName: plan.fileStem + "." + plan.format, ext: "." + plan.format };
       picker.open(Object.assign({}, opts, {
-        onPick: function (picked) { if (picked && (picked.path || (picked.dir && picked.filename))) runExport(plan, picked); }
+        onPick: function (picked) {
+          if (picked && (picked.path || (picked.dir && picked.filename))) {
+            runExport(plan, picked, size, encCfg).catch(function (err) {
+              Shell.dialog.error("Export Video", err.message);
+            });
+          }
+        }
       }));
     });
   }
 
-  async function runExport(plan, picked) {
-    var m = window._stormMap, origW = m.getCanvas().clientWidth || 1280, origH = m.getCanvas().clientHeight || 720;
-    var W = plan.size ? plan.size[0] : origW, H = plan.size ? plan.size[1] : origH;
-    W -= W % 2; H -= H % 2;
+  async function runExport(plan, picked, size, encCfg) {
+    var m = window._stormMap, origW = m.getCanvas().clientWidth || 1280;
+    var W = size[0], H = size[1];
     var zoomOffset = plan.size ? Math.log2(W / Math.max(1, origW)) : 0;
     var mapEl = document.getElementById("map"), prevStyle = mapEl ? mapEl.getAttribute("style") : "";
     var savedView = readMapView(), cancelToken = { canceled: false };
@@ -801,15 +853,12 @@
       onCancel: function () { cancelToken.canceled = true; }
     });
 
+    var muxer = null, encoder = null, encErr = null;
+    function checkCanceled() {
+      if (cancelToken.canceled) throw new Error("Export canceled");
+    }
     try {
-      if (plan.size && mapEl) {
-        mapEl.style.cssText = "position:fixed;top:0;left:0;width:" + W + "px;height:" + H + "px;z-index:-1;";
-        m.resize();
-        await sleep(200);
-      }
-      var muxer = null, encoder = null, encErr = null;
       if (plan.format === "mp4") {
-        var encCfg = await window.StormMp4Muxer.pickH264Config(W, H, plan.fps);
         muxer = new window.StormMp4Muxer.Mp4Muxer(W, H, plan.fps);
         encoder = new VideoEncoder({
           output: function (ch, meta) {
@@ -820,10 +869,15 @@
         });
         encoder.configure(encCfg);
       }
+      if (plan.size && mapEl) {
+        mapEl.style.cssText = "position:fixed;top:0;left:0;width:" + W + "px;height:" + H + "px;z-index:-1;";
+        m.resize();
+        await sleep(200);
+      }
 
       var lastCanvas = null, slowCount = 0;
       for (var i = 0; i < plan.frames.length; i++) {
-        if (cancelToken.canceled) throw new Error("Export canceled");
+        checkCanceled();
         var f = plan.frames[i];
         Shell.dialog.progress("studio_export", {
           title: "Export Video",
@@ -835,6 +889,7 @@
           await cmd("prepare_frame", { time_iso: f.timeIso, radar: f.radar });
           applyMapView(f.view, zoomOffset);
           var ready = await waitFrameComplete(plan.overlays, cancelToken);
+          checkCanceled();
           if (ready.slow) slowCount += 1;
           lastCanvas = compositeFrame(W, H, f.timeLabel, ready.dataLine, plan.overlays);
           if (plan.format !== "mp4") {
@@ -857,15 +912,21 @@
             timestamp: Math.round(i * 1e6 / plan.fps),
             duration: Math.round(1e6 / plan.fps)
           });
-          encoder.encode(vf, { keyFrame: i % plan.fps === 0 });
-          vf.close();
+          try {
+            encoder.encode(vf, { keyFrame: i % plan.fps === 0 });
+          } finally {
+            vf.close();
+          }
           if (encoder.encodeQueueSize > 4) await encoder.flush();
         }
       }
 
+      checkCanceled();
       if (plan.format === "mp4") {
-        await encoder.flush(); encoder.close();
+        await encoder.flush();
+        checkCanceled();
         if (encErr) throw encErr;
+        encoder.close();
         var mp4Bytes = muxer.finalize();
         var qMp4 = new URLSearchParams({ kind: "mp4", id: job.exportId });
         var up = await fetch("/studio/upload?" + qMp4.toString(), {
@@ -875,6 +936,7 @@
         if (!upJson.ok) throw new Error(upJson.error || "MP4 upload failed");
       }
 
+      checkCanceled();
       var doneRes = await cmd("export_finish", { export_id: job.exportId, frames: plan.total, slow_frames: slowCount });
       Shell.dialog.progressDone("studio_export");
       flash("Saved " + doneRes.message);
@@ -884,6 +946,7 @@
       if (err && err.message === "Export canceled") flash("Export canceled");
       else Shell.dialog.error("Export Video", (err && err.message) || String(err));
     } finally {
+      if (encoder && encoder.state !== "closed") encoder.close();
       if (plan.size && mapEl) {
         if (prevStyle) mapEl.setAttribute("style", prevStyle);
         else mapEl.removeAttribute("style");

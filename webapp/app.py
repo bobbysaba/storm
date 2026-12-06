@@ -19,7 +19,7 @@ from session.status import StatusSession, probe_network
 from web.hub import Hub
 from web.server import say_loading_first
 from webapp import files as file_browser
-from webapp import page
+from webapp import page, palette
 from webapp.commands import CommandError, Commands
 from webapp.guard import Guard
 from webapp.shell import Shell, menu_json
@@ -248,6 +248,7 @@ class App:
                 rt.start()
                 self._tell("gps", None)
                 self._tell("broker", None)
+            palette.register(self.shell, self.runtime, hosted=self.hosted)
             self._map_page = self._build_map_page()
             self.status.start_net_check()
         log.info("launched in %s mode", launch.mode)
@@ -375,6 +376,22 @@ class App:
         except ValueError as error:
             raise CommandError(str(error)) from None
 
+    def _palette_places(self, query: str) -> list[dict]:
+        from data.fetchers.routing_fetcher import search_places
+
+        self._need_shell()
+        query = str(query).strip()[:200]
+        if len(query) < 3:
+            return []
+        if not self.status.online:
+            raise CommandError("Place search requires an internet connection.")
+        try:
+            matches = search_places(query)
+        except (OSError, ValueError) as error:
+            raise CommandError("Place search is unavailable. Try again in a moment.") from error
+        return [{"title": name, "category": "Place", "location": [lat, lon]}
+                for name, lat, lon in matches if -90 <= lat <= 90 and -180 <= lon <= 180]
+
     def _context_menu(self, lat, lon, feature=""):
         if self.runtime is not None and self.runtime.track.editing:
             marker = self.runtime.track.marker_pos
@@ -484,6 +501,7 @@ class App:
         add("about", case_package.storm_version)
         add("palette_search", lambda query="", opened=False: self._shell_call("palette_search", query, opened))
         add("palette_run", lambda id: self._shell_call("palette_run", id))
+        add("palette_places", self._palette_places)
         add("context_menu", self._context_menu)
         add("text_scale_set", lambda percent: self._shell_call("set_text_scale", percent))
         add("pins_set", lambda keys: self._shell_call("set_pins", keys))

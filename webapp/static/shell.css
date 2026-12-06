@@ -146,6 +146,8 @@ button.st-badge:disabled { cursor: default; }
 #st-palette { position: fixed; inset: 0; z-index: 9; display: flex; justify-content: center; align-items: flex-start; padding-top: 12vh;
   background: rgba(0, 0, 0, 0.35); }
 #st-palette > div { width: min(560px, calc(100% - 16px)); overflow: hidden; }
+#st-palette .st-palette-search { display: flex; align-items: center; padding-right: 8px; }
+#st-palette .st-palette-search button { flex: none; }
 #st-palette input { box-sizing: border-box; width: 100%; height: 40px; padding: 0 14px; background: transparent; border: 0;
   border-bottom: 1px solid $border_subtle; color: $text_bright; font-size: 14px; }
 #st-palette input:focus-visible { outline: none; }
@@ -452,6 +454,26 @@ dialog.st-dialog.st-lidar-plot {
 .st-lidar-plot .st-canvas-wrap { margin-top: 6px; }
 .st-lidar-plot canvas { cursor: crosshair; touch-action: none; }
 .st-lidar-plot [aria-pressed="true"] { border-color: $accent; }
+dialog.st-dialog.st-ppi {
+  inset: 0; margin: auto; width: min(820px, calc(100% - 20px));
+  max-height: calc(100dvh - 20px); padding-inline: 14px; color-scheme: dark;
+}
+.st-ppi .st-profile-header { flex-wrap: nowrap; }
+.st-ppi .st-profile-header h2 { overflow-wrap: anywhere; }
+dialog.st-ppi p { margin: 7px 0; }
+.st-ppi .st-ppi-controls { gap: 6px 8px; padding: 6px 0; }
+.st-ppi-controls + .st-ppi-controls { border-top: 1px solid $border_subtle; }
+.st-ppi-picker { display: flex; align-items: center; gap: 4px; flex: 1 1 275px; min-width: 0; }
+.st-ppi-picker .st-select { flex: 1; min-width: 0; }
+.st-ppi .st-select { max-width: 100%; }
+.st-ppi-field { display: inline-flex; align-items: center; gap: 6px; color: $text_secondary;
+  font-size: 11px; white-space: nowrap; }
+.st-ppi-field .st-muted { min-width: 4ch; font-variant-numeric: tabular-nums; }
+.st-ppi-gesture { flex: 1 1 260px; }
+.st-ppi [aria-pressed="true"] { background: $accent@0.16; color: $text_bright; }
+.st-ppi .st-ppi-pan canvas { cursor: grab; }
+.st-ppi .st-ppi-pan.st-ppi-dragging canvas { cursor: grabbing; }
+.st-ppi .st-stare-readout { overflow-wrap: anywhere; }
 .st-stare-marker { position: absolute; top: 5.79%; bottom: 8.95%; width: 1px;
   border-left: 1px dashed $accent; pointer-events: none; }
 .st-stare-selection { position: absolute; box-sizing: border-box; border: 1px solid $accent;

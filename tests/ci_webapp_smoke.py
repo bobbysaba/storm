@@ -69,7 +69,38 @@ def run_chromium(url):
             page.get_by_text("File", exact=True).click()
             page.get_by_role("button", name="Video Studio", exact=True).click()
             expect(page.get_by_role("button", name="Add Keyframe")).to_be_visible()
-            expect(page.get_by_role("button", name="Export Movie…")).to_be_disabled()
+            export = page.get_by_role("button", name="Export Movie…")
+            expect(export).to_be_disabled()
+            page.evaluate("""async () => {
+                const studio = (action, args) => StormShell.command("studio", {action, ...args});
+                const view = {lon: -97.5, lat: 35.2, zoom: 8, bearing: 0, pitch: 0};
+                await studio("add_keyframe", {view});
+                await studio("add_keyframe", {view: {...view, lon: -97.4}});
+                StormStudio.onState(await studio("settings", {resolution: "4K (3840×2160)"}));
+                StormMp4Muxer.pickH264Config = async (width, height, fps) => {
+                    if (width > 1920) throw new Error("Simulated 4K encoder limit");
+                    return {width, height, framerate: fps};
+                };
+            }""")
+            expect(export).to_be_enabled()
+            export.click()
+            fallback = page.get_by_role("dialog", name="MP4 resolution unavailable")
+            expect(fallback).to_be_visible()
+            expect(page.get_by_role("dialog", name="Export Movie", exact=True)).to_be_hidden()
+            fallback.get_by_role("button", name="Use 1080p").click()
+            picker = page.get_by_role("dialog", name="Export Movie", exact=True)
+            expect(picker).to_be_visible()
+            expect(page.get_by_role("combobox", name="Export resolution")).to_have_value("1080p (1920×1080)")
+            picker.get_by_role("button", name="Cancel").click()
+
+            page.evaluate("""() => {
+                StormMp4Muxer.pickH264Config = async () => { throw new Error("Simulated missing encoder"); };
+            }""")
+            export.click()
+            unavailable = page.get_by_role("dialog", name="MP4 unavailable")
+            expect(unavailable).to_contain_text("Choose GIF or PNG")
+            expect(picker).to_be_hidden()
+            unavailable.get_by_role("button", name="OK").click()
         finally:
             browser.close()
 
