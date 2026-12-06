@@ -163,14 +163,17 @@ class SatelliteFeed:
         loop = backfill(scans)
         return [s for s in loop[:-1] if not self._held(sector, band, s.timestamp)] + loop[-1:]
 
-    def poll(self, now: datetime) -> None:
-        for sector in SECTORS:
-            for band in BANDS:
-                try:
-                    for scan in self.list_new(sector, band, now):
-                        self._pending[scan.key] = (scan, 0)
-                except Exception as exc:
-                    log.warning("satellite: listing %s %s failed: %s", sector, band, exc)
+    def poll(self, now: datetime, pairs=None, *, raise_errors: bool = False) -> None:
+        if pairs is None:
+            pairs = ((sector, band) for sector in SECTORS for band in BANDS)
+        for sector, band in pairs:
+            try:
+                for scan in self.list_new(sector, band, now):
+                    self._pending[scan.key] = (scan, 0)
+            except Exception as exc:
+                if raise_errors:
+                    raise
+                log.warning("satellite: listing %s %s failed: %s", sector, band, exc)
         # never work on something already too old to be kept
         oldest = now - timedelta(seconds=MESO_KEEP_S + 300)
         self._pending = {k: v for k, v in self._pending.items() if v[0].timestamp >= oldest}

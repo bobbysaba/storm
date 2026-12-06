@@ -258,9 +258,9 @@ class LiveRuntime:
         self._sat_opacity = 0.75
         self._sat_dimmed = False
         self._sat_shown_time = ""
-        self._sat_frames: OrderedDict[str, bytes] = OrderedDict()
+        self._sat_frames: OrderedDict[str, tuple[bytes, str]] = OrderedDict()
         self._meso_available: dict[int, bool] = {1: False, 2: False}
-        self.satellite = SatelliteSession(feed=SatelliteFeed())
+        self.satellite = SatelliteSession(feed=SatelliteFeed(aws_meso=True))
         self._sat_timer = RepeatingTimer(self._advance_satellite, self._sat_speed_ms)
 
         # Hazards
@@ -682,12 +682,13 @@ class LiveRuntime:
         data = frame.png
         if data:
             with self._lock:
-                self._sat_frames[token] = data
+                self._sat_frames[token] = (data, frame.content_type)
                 while len(self._sat_frames) > MAX_SAT_FRAMES:
                     self._sat_frames.popitem(last=False)
             west, south, east, north = frame.bbox
+            extension = "webp" if frame.content_type == "image/webp" else "png"
             self.hub.publish("stormSetSatelliteFrame",
-                             [f"/satellite/frame.png?t={token}", west, south, east, north],
+                             [f"/satellite/frame.{extension}?t={token}", west, south, east, north],
                              key="sat:frame")
         else:
             self.hub.publish("stormSetSatelliteTime", [frame.time_iso, band], key="sat:frame")
@@ -1408,10 +1409,10 @@ class LiveRuntime:
         if path in ("/satellite/frame.png", "/satellite/frame.webp"):
             token = query("t")
             with self._lock:
-                data = self._sat_frames.get(token)
-            if data is None:
+                image = self._sat_frames.get(token)
+            if image is None:
                 return 404, b"not found", "text/plain", "no-store"
-            return 200, data, "image/png", "public, max-age=31536000, immutable"
+            return 200, image[0], image[1], "public, max-age=31536000, immutable"
         if path.startswith("/plots/") and path.endswith(".png"):
             token = query("t")
             data = (self.surface_plots.image(token) or self.vehicle_plots.image(token)) if token else None

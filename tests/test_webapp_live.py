@@ -482,3 +482,52 @@ def test_live_pickers_and_satellite_scrub(tmp_path, monkeypatch):
         assert json.loads(hub._state["sat:frame"])["args"] == [ir_frame.time_iso, "ir"]
     finally:
         app.stop()
+
+
+def test_local_meso_uses_aws_for_the_selected_sector_and_band(tmp_path, monkeypatch):
+    from data.satellite import feed as aws
+
+    app, hub = _make_app(tmp_path)
+    for target in ("data.radar.feed.RadarFeed.start", "data.radar.feed.RadarFeed.fetch_now",
+                   "data.hazards.feed.HazardFeed.start", "data.hazards.feed.HazardFeed.fetch_now",
+                   "data.fetchers.satellite_fetcher.SatelliteFeed.start"):
+        monkeypatch.setattr(target, lambda *_: None)
+
+    def list_new(_feed, sector, band, now):
+        requested.append((sector, band))
+        return [aws.Scan(sector, band, now.replace(microsecond=0), f"{sector}-{band}")]
+
+    requested = []
+    bbox = [-104, 30, -90, 42]
+    image = b"mock WebP"
+    monkeypatch.setattr(aws.SatelliteFeed, "list_new", list_new)
+    monkeypatch.setattr(aws, "render", lambda _scan: (image, bbox))
+
+    app.commands.run("launch_start", {"request": {"mode": "viewer"}})
+    try:
+        rt = app.runtime
+        feed = rt.satellite.feed
+        monkeypatch.setattr(feed, "_spawn", lambda _key, worker: worker())
+
+        assert app.commands.run("satellite", {"action": "mode", "value": "meso1"})
+        assert app.commands.run("satellite", {"action": "band", "value": "ir"})
+        old_reader = feed._aws_feed
+        assert app.commands.run("satellite", {"action": "mode", "value": "meso2"})
+        assert requested == [("meso1", "vis"), ("meso1", "ir"), ("meso2", "ir")]
+
+        [frame] = rt.satellite.frames()
+        feed._on_aws_frame(old_reader, "meso1", "ir", frame.timestamp + timedelta(minutes=1),
+                           image, bbox)
+        message = json.loads(hub._state["sat:frame"])
+        assert message["fn"] == "stormSetSatelliteFrame"
+        url, *bounds = message["args"]
+        assert bounds == bbox
+        path, token = url.split("?t=")
+        assert path == "/satellite/frame.webp"
+        assert token == f"meso2-ir-{frame.frame_id}"
+        assert rt.get(path, lambda _: token)[:3] == (200, image, "image/webp")
+        assert app.commands.run("satellite", {"action": "mode", "value": ""})
+        feed._poll_meso()
+        assert len(requested) == 3
+    finally:
+        app.stop()

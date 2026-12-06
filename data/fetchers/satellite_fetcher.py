@@ -2,6 +2,7 @@
 import logging
 import math
 import threading
+import time
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -13,6 +14,7 @@ from core.timers import RepeatingTimer, call_later
 import runtime_flags
 
 from data import endpoints
+from data.satellite import feed as aws
 from data.satellite.frames import (
     MAX_FRAMES, MESO_KEEP_S, MESO_THIN_STRIDE_S,  # noqa: F401 -- used here and by tests
     parse_nowcoast_times as _parse_nowcoast_times, parse_time as _parse_time,
@@ -44,9 +46,10 @@ MESO_W, MESO_H = 2048, 2048
 @dataclass
 class SatFrame:
     timestamp: datetime
-    png:       bytes        # empty for CONUS (tile-based); PNG for MESO
+    png:       bytes        # empty for CONUS (tile-based); image bytes for MESO
     bbox:      list         # [west, south, east, north]
     band:      str = "vis"
+    content_type: str = "image/png"
 
     @property
     def frame_id(self) -> str:
@@ -81,7 +84,7 @@ class SatelliteFeed:
 
     EVENTS = ("band_changed", "meso_sectors_updated", "frames_updated", "fetch_error")
 
-    def __init__(self):
+    def __init__(self, *, aws_meso: bool = False):
         self.band_changed = Event()
         self.meso_sectors_updated = Event()
         self.frames_updated = Event()
@@ -90,15 +93,17 @@ class SatelliteFeed:
         self._meso_bboxes: dict[int, dict | None] = {1: None, 2: None}
         self._frames:      dict[str, list]         = {"conus": [], "meso1": [], "meso2": []}
         self._active_mode = ""
+        self._aws_meso = aws_meso
+        self._aws_feed = None
         self._lock = threading.RLock()
         self.band = "vis"
         self._band_generation = 0
 
         # per-key inflight guard so parallel polls don't stack up
-        self._inflight: set[str | tuple[str, int]] = set()
+        self._inflight: set[str | tuple[str, int | aws.SatelliteFeed]] = set()
 
         self._caps_timer = RepeatingTimer(self._poll_caps, CAPS_POLL_MS)
-        self._meso_timer = RepeatingTimer(self._poll_meso, MESO_POLL_MS)
+        self._meso_timer = RepeatingTimer(self._poll_meso, aws.POLL_S * 1000 if aws_meso else MESO_POLL_MS)
 
 
     def start(self):
@@ -110,13 +115,20 @@ class SatelliteFeed:
         log.info("SatelliteFeed: started")
 
     def stop(self):
+        with self._lock:
+            self._aws_feed = None
         for t in (self._caps_timer, self._meso_timer):
             t.stop()
 
     def set_active_mode(self, mode: str):
         """Mode currently shown on the map ("" when the layer is off). MESO
         polling only runs for the active sector; caps polling always runs."""
-        self._active_mode = (mode or "").strip().lower()
+        mode = (mode or "").strip().lower()
+        with self._lock:
+            if self._aws_meso and mode != self._active_mode:
+                # Selecting a sector again backfills the time spent away.
+                self._aws_feed = self._new_aws_feed()
+            self._active_mode = mode
 
     def set_band(self, band: str) -> bool:
         if not isinstance(band, str) or band not in BANDS:
@@ -126,6 +138,8 @@ class SatelliteFeed:
                 return True
             self.band = band
             self._band_generation += 1
+            if self._aws_meso:
+                self._aws_feed = self._new_aws_feed()
             for mode in self._frames:
                 self._frames[mode] = []
             self.band_changed.emit()
@@ -151,13 +165,16 @@ class SatelliteFeed:
     def fetch_history(self, mode: str, count: int = MAX_FRAMES):
         """Backfill recent frames for a mode.
         CONUS: triggers a caps refresh (nowCOAST TIME list is the history).
-        MESO:  fetches recent frames from IEM."""
+        MESO: fetches recent AWS scans or the current IEM frame."""
         mode = (mode or "").strip().lower()
         if mode not in ("conus", "meso1", "meso2"):
             return
         if mode == "conus":
             # conus history comes from nowCOAST caps TIME dimension
             self._spawn_for_band("caps", self._worker_caps)
+            return
+        if self._aws_meso:
+            self._poll_meso()
             return
         key = f"{mode}_hist"
         self._spawn_for_band(key, self._worker_history, mode)
@@ -177,29 +194,37 @@ class SatelliteFeed:
             return
         idx = int(mode[-1])
         with self._lock:
-            if self._meso_bboxes.get(idx):
+            if self._aws_meso:
+                if mode == self._active_mode and self._aws_feed is not None:
+                    reader = self._aws_feed
+                    self._spawn((mode, reader),
+                                lambda: self._worker_aws(mode, reader))
+            elif self._meso_bboxes.get(idx):
                 self._spawn_for_band(mode, self._worker_meso, idx)
             else:
                 self.fetch_history(mode)
 
-    def _spawn(self, key: str | tuple[str, int], fn):
+    def _spawn(self, key: str | tuple[str, int | aws.SatelliteFeed], fn):
         with self._lock:
             if key in self._inflight:
                 return
             self._inflight.add(key)
         threading.Thread(target=self._guarded(key, fn), daemon=True).start()
 
-    def _guarded(self, key: str | tuple[str, int], fn):
+    def _guarded(self, key: str | tuple[str, int | aws.SatelliteFeed], fn):
         def _run():
             try:
                 fn()
             except Exception as exc:
                 log.warning("SatelliteFeed[%s]: %s", key, exc)
-                mode = self._active_mode
                 request = key[0] if isinstance(key, tuple) else key
-                if ((request == "caps" and mode == "conus")
-                        or (mode.startswith("meso") and request in (mode, f"{mode}_hist"))):
-                    self.fetch_error.emit(str(exc))
+                with self._lock:
+                    mode = self._active_mode
+                    current = not isinstance(key, tuple) or key[1] in (
+                        self._band_generation, self._aws_feed)
+                    if current and ((request == "caps" and mode == "conus")
+                                    or (mode.startswith("meso") and request in (mode, f"{mode}_hist"))):
+                        self.fetch_error.emit(str(exc))
             finally:
                 with self._lock:
                     self._inflight.remove(key)
@@ -207,7 +232,8 @@ class SatelliteFeed:
 
 
     def _worker_caps(self, band: str, generation: int):
-        self._spawn("meso_caps", self._worker_meso_caps)
+        if not self._aws_meso:
+            self._spawn("meso_caps", self._worker_meso_caps)
         with urlopen(NOWCOAST_CAPS_URL, timeout=REQUEST_TIMEOUT) as resp:
             root = ET.fromstring(resp.read())
         times = _parse_nowcoast_times(root, BANDS[band][1])
@@ -221,6 +247,48 @@ class SatelliteFeed:
                 return
             self._frames["conus"] = frames
             self.frames_updated.emit("conus", frames)
+
+    def _new_aws_feed(self):
+        reader = aws.SatelliteFeed(
+            held=lambda mode, band, when: any(
+                frame.band == band and frame.timestamp == when for frame in self.frames(mode)
+            )
+        )
+        reader.new_frame.connect(
+            lambda mode, band, when, image, bbox: self._on_aws_frame(
+                reader, mode, band, when, image, bbox)
+        )
+        return reader
+
+    def _worker_aws(self, mode: str, reader: aws.SatelliteFeed):
+        with self._lock:
+            if reader is not self._aws_feed:
+                return
+            band = self.band
+        next_poll = float("-inf")
+        while True:
+            with self._lock:
+                if reader is not self._aws_feed or mode != self._active_mode:
+                    return
+            now = time.monotonic()
+            if now >= next_poll:
+                next_poll = now + aws.POLL_S
+                reader.poll(datetime.now(timezone.utc), pairs=((mode, band),), raise_errors=True)
+            if not reader.work():
+                return
+
+    def _on_aws_frame(self, reader, mode, band, when, image, bbox):
+        with self._lock:
+            if reader is not self._aws_feed or mode != self._active_mode or band != self.band:
+                return
+            idx = int(mode[-1])
+            if not self._frames[mode] or when >= self._frames[mode][-1].timestamp:
+                bounds = dict(zip(("west", "south", "east", "north"), bbox))
+                if self._meso_bboxes[idx] != bounds:
+                    self._meso_bboxes[idx] = bounds
+                    self.meso_sectors_updated.emit(dict(self._meso_bboxes))
+            self._push_frame(mode, SatFrame(when, image, bbox, band, "image/webp"),
+                             self._band_generation)
 
     def _worker_meso_caps(self):
         with urlopen(IEM_CAPS_URL, timeout=REQUEST_TIMEOUT) as resp:
@@ -285,7 +353,10 @@ class SatelliteFeed:
             if generation != self._band_generation:
                 return
             cache = self._frames.setdefault(mode, [])
-            if cache and cache[-1].bbox == frame.bbox and cache[-1].png == frame.png:
+            if self._aws_meso:
+                if any(old.timestamp == frame.timestamp for old in cache):
+                    return
+            elif cache and cache[-1].bbox == frame.bbox and cache[-1].png == frame.png:
                 return
             cache.append(frame)
             cache.sort(key=lambda item: item.timestamp)
