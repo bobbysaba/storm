@@ -484,9 +484,13 @@ def test_the_shell_config_in_the_page_is_the_modes(running):
 
 
 def test_a_config_cant_close_the_script_it_is_in():
-    head = page.shell_head("http://x", "tok", {"note": "</script><b>"})
-    assert head.count("</script>") == 3                    # the config, the shim and the shell: no more
-    assert page.launch_page("a</script><b>x").decode().count("</script>") == 2
+    payload = "</script><b>"
+    head = page.shell_head("http://x", "tok", {"note": payload})
+    assert head.count("</script>") == page.shell_head("http://x", "tok", {}).count("</script>")
+    assert payload not in head
+    launch = page.launch_page(payload).decode()
+    assert launch.count("</script>") == page.launch_page("tok").decode().count("</script>")
+    assert payload not in launch
 
 
 def test_a_refused_launch_is_an_answer_not_an_error(running, tmp_path):

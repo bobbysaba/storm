@@ -172,8 +172,6 @@ def test_studio_lifecycle_files_pending_and_exports_with_upload_guard(tmp_path, 
         })
         assert res1["added"] is True
         turl = res1["state"]["keyframes"][0]["thumbUrl"]
-        code, tdata, ttype, _ = app.get("/studio/thumb", lambda k: turl.split("k=")[1] if k == "k" else "")
-        assert code == 200 and ttype == "image/png" and tdata.startswith(b"\x89PNG")
 
         app.commands.run("studio", {"action": "prepare_frame", "time_iso": "2025-05-20T20:10:00Z"})
         res2 = app.commands.run("studio", {
@@ -207,6 +205,11 @@ def test_studio_lifecycle_files_pending_and_exports_with_upload_guard(tmp_path, 
         import threading
         t = threading.Thread(target=server.serve_forever, daemon=True)
         t.start()
+
+        # Fetch the encoded thumbnail URL through the same query parser a browser uses.
+        code, thumbnail = _http_raw(port, "GET", turl, b"", Cookie=f"{app.guard.cookie_name}=tok")
+        assert code == 200 and thumbnail == base64.b64decode(thumb_b64)
+
         # Trial page served
         code, body, ctype, _ = app.get("/studio/trial", lambda _k: "")
         assert code == 200 and b"StormMp4Muxer" in body
