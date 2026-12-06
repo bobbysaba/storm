@@ -122,6 +122,11 @@ class TimeControllerFeed:
         self._accum_ms = 0.0
         self.time_changed.emit(self._current_time)
 
+    @_locked
+    def renudge(self) -> None:
+        """Reapply the current time without racing a concurrent seek."""
+        self.set_time(self._current_time)
+
     def step_forward(self) -> None:
         """Advance by STEP_SECONDS and pause."""
         self.step(STEP_SECONDS)

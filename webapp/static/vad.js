@@ -29,8 +29,14 @@
     ctx.lineTo(x1, y1);
     ctx.stroke();
   }
+  var hodoArea = { x: 380, y: 171, radius: 144 };
+  var timeArea = { left: 65, right: 735, top: 24, bottom: 292 };
+  function heightBounds(heights) {
+    var step = heights.length > 1 ? (heights[1] - heights[0]) / 2 : 125;
+    return [Math.max(0, heights[0] - step), heights[heights.length - 1] + step];
+  }
   function hodograph(ctx, profile, bound, grid, label) {
-    var x = 380, y = 171, radius = 144;
+    var x = hodoArea.x, y = hodoArea.y, radius = hodoArea.radius;
     function u(kt) { return x + kt / bound * radius; }
     function v(kt) { return y - kt / bound * radius; }
 
@@ -74,10 +80,9 @@
   }
   function timeHeight(ctx, data, profile, grid, label) {
     var edges = data.edges, heights = data.heightsM;
-    var left = 65, right = 735, top = 24, bottom = 292;
+    var left = timeArea.left, right = timeArea.right, top = timeArea.top, bottom = timeArea.bottom;
     var start = edges[0], end = edges[edges.length - 1];
-    var step = heights.length > 1 ? (heights[1] - heights[0]) / 2 : 125;
-    var low = Math.max(0, heights[0] - step), high = heights[heights.length - 1] + step;
+    var bounds = heightBounds(heights), low = bounds[0], high = bounds[1];
     function x(ts) { return left + (ts - start) / (end - start) * (right - left); }
     function y(m) { return bottom - (m - low) / (high - low) * (bottom - top); }
 
@@ -178,6 +183,10 @@
     canvas.height = 672;
     canvas.setAttribute("role", "img");
     frame.appendChild(canvas);
+    var dot = el("span", "st-vad-cursor");
+    dot.hidden = true;
+    frame.appendChild(dot);
+    var readout = el("output", "st-vad-readout");
     var status = el("p", "st-profile-status");
     status.setAttribute("role", "status");
     var legend = el("div", "st-vad-legend");
@@ -189,10 +198,11 @@
     var scrub = el("div", "st-vad-scrub");
     scrub.append(slider, time);
     var table = diagnosticTable();
-    box.append(header, controls, status, frame, legend, scrub, table.node);
+    box.append(header, controls, status, frame, readout, legend, scrub, table.node);
 
     var current;
     function draw() {
+      clearCursor();
       var profile = current && current.profiles && current.profiles[Number(slider.value)];
       var isHodo = view === "hodograph";
       hodo.setAttribute("aria-pressed", String(isHodo));
@@ -201,7 +211,7 @@
       timeline.disabled = !profile || !current.timeHeight;
       scrub.hidden = table.node.hidden = !profile;
       var chartReady = !!profile && (isHodo || !!current.timeHeight);
-      frame.hidden = legend.hidden = !chartReady;
+      frame.hidden = readout.hidden = legend.hidden = !chartReady;
       status.hidden = chartReady;
       status.textContent = !current ? "Fetching wind profiles…" : !profile
         ? "No wind profiles available." : "Time–height data unavailable.";
@@ -235,6 +245,78 @@
         legend.append(el("span", "", "Wind speed"), el("span", "", "0"), ramp, el("span", "", "70+ kt"));
       }
     }
+    function clearCursor() {
+      dot.hidden = true;
+      readout.textContent = "";
+    }
+    function chartPoint(event) {
+      var rect = canvas.getBoundingClientRect();
+      return [(event.clientX - rect.left) * 760 / rect.width,
+        (event.clientY - rect.top) * 336 / rect.height];
+    }
+    function timePosition(event) {
+      var point = chartPoint(event), area = timeArea, data = current && current.timeHeight;
+      if (!data || point[0] < area.left || point[0] > area.right ||
+          point[1] < area.top || point[1] > area.bottom) return null;
+      var start = data.edges[0], end = data.edges[data.edges.length - 1];
+      var bounds = heightBounds(data.heightsM);
+      return {
+        ts: start + (end - start) * (point[0] - area.left) / (area.right - area.left),
+        height: bounds[0] + (bounds[1] - bounds[0]) * (area.bottom - point[1]) / (area.bottom - area.top)
+      };
+    }
+    function wind(u, v) {
+      if (!Number.isFinite(u) || !Number.isFinite(v)) return "No wind";
+      var direction = (Math.round(Math.atan2(-u, -v) * 180 / Math.PI) + 360) % 360;
+      return "Wind " + direction + "° @ " + Math.round(Math.hypot(u, v)) + " kt";
+    }
+    canvas.addEventListener("pointermove", function (event) {
+      clearCursor();
+      if (view === "time_height") {
+        var pos = timePosition(event);
+        if (!pos) return;
+        var data = current.timeHeight;
+        var edge = data.edges.findIndex(function (ts) { return ts > pos.ts; });
+        var col = data.columns[edge < 0 ? data.columns.length - 1 : edge - 1];
+        var row = data.heightsM.reduce(function (nearest, height, i) {
+          return Math.abs(height - pos.height) < Math.abs(data.heightsM[nearest] - pos.height) ? i : nearest;
+        }, 0);
+        readout.textContent = utc(pos.ts) + " · " + Math.round(data.heightsM[row]) + " m AGL · " +
+          wind(data.uKt[row][col], data.vKt[row][col]);
+        return;
+      }
+      var profile = current && current.profiles[Number(slider.value)];
+      if (!profile) return;
+      var point = chartPoint(event), area = hodoArea, bound = current.boundKt || 60;
+      if (Math.abs(point[0] - area.x) > area.radius || Math.abs(point[1] - area.y) > area.radius) return;
+      var u = (point[0] - area.x) * bound / area.radius;
+      var v = (area.y - point[1]) * bound / area.radius;
+      var nearest = -1, distance = Infinity;
+      profile.heightsM.forEach(function (_, i) {
+        if (!Number.isFinite(profile.uKt[i]) || !Number.isFinite(profile.vKt[i])) return;
+        var d = (profile.uKt[i] - u) ** 2 + (profile.vKt[i] - v) ** 2;
+        if (d < distance) { nearest = i; distance = d; }
+      });
+      if (nearest < 0) return;
+      u = profile.uKt[nearest];
+      v = profile.vKt[nearest];
+      dot.style.left = 100 * (area.x + u / bound * area.radius) / 760 + "%";
+      dot.style.top = 100 * (area.y - v / bound * area.radius) / 336 + "%";
+      dot.hidden = false;
+      var m = profile.heightsM[nearest];
+      readout.textContent = Math.round(m) + " m (" + (m / 304.8).toFixed(1) + " kft) · " +
+        wind(u, v) + " · U " + Math.round(u) + " · V " + Math.round(v);
+    });
+    canvas.addEventListener("pointerleave", clearCursor);
+    canvas.addEventListener("click", function (event) {
+      if (view !== "time_height") return;
+      var pos = timePosition(event);
+      if (!pos || !current.profiles.length) return;
+      slider.value = current.profiles.reduce(function (nearest, profile, i) {
+        return Math.abs(profile.ts - pos.ts) < Math.abs(current.profiles[nearest].ts - pos.ts) ? i : nearest;
+      }, 0);
+      draw();
+    });
     function update(next) {
       current = next;
       title.textContent = next.title || initialTitle;

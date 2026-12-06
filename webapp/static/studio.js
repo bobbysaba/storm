@@ -14,14 +14,11 @@
   var exportAbort = null;
 
   function tokenHeaders(extra) {
-    var m = document.querySelector('meta[name="storm-token"]');
-    var h = extra ? Object.assign({}, extra) : {};
-    if (m && m.content) h["X-Storm-Token"] = m.content;
-    return h;
+    return Object.assign({ "X-Storm-Token": window.STORM_WEB.token }, extra);
   }
 
   function cmd(action, extra) {
-    return window.stormCommand("studio", Object.assign({ action: action }, extra || {}));
+    return Shell.command("studio", Object.assign({ action: action }, extra));
   }
 
   function el(tag, cls, text) {
@@ -320,7 +317,7 @@
   function onExtraKey(e) {
     if (!ui.open || e.defaultPrevented) return;
     if (e.target && e.target.matches && e.target.matches("input, select, textarea")) return;
-    if (document.querySelector("dialog[open]")) return;
+    if (document.querySelector("dialog:modal")) return;
     if (e.key === "[") { e.preventDefault(); stepKeyframe(-1); }
     else if (e.key === "]") { e.preventDefault(); stepKeyframe(1); }
     else if (e.key === ",") { e.preventDefault(); window.stormCommand("archive", { action: "scan_prev" }); }

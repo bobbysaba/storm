@@ -15,6 +15,7 @@ import uuid
 from dataclasses import asdict
 from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import urlencode
 
 from PIL import Image
 
@@ -230,7 +231,7 @@ class StudioController:
                     "easing": kf.easing,
                     "radar": kf.radar,
                     "radarText": self._radar_text(kf.radar),
-                    "thumbUrl": f"/studio/thumb?k={tkey}" if tkey in self._thumbs else "",
+                    "thumbUrl": "/studio/thumb?" + urlencode({"k": tkey}) if tkey in self._thumbs else "",
                     "hasMove": i + 1 < len(ks),
                     "segCaseSeconds": seg_case_s,
                     "segLength": round(seg_len, 3),

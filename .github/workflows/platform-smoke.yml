@@ -1,0 +1,46 @@
+name: platform smoke
+
+on:
+  push:
+    branches: [main]
+    paths: &runtime_paths
+      - '**/*.py'
+      - 'envs/storm.yml'
+      - 'webapp/static/launch.*'
+      - '.github/workflows/platform-smoke.yml'
+  pull_request:
+    paths: *runtime_paths
+  schedule:
+    - cron: '23 8 * * 1'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  startup:
+    name: startup (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    defaults:
+      run:
+        shell: bash -el {0}
+    env:
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: conda-incubator/setup-miniconda@v3
+        with:
+          miniforge-version: latest
+          environment-file: envs/storm.yml
+          activate-environment: storm
+          conda-remove-defaults: true
+
+      - name: Start STORM and check the local server
+        run: python tests/ci_webapp_smoke.py

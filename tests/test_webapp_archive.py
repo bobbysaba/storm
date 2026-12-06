@@ -2,6 +2,7 @@
 browsing, availability / case finder, Level 2 radar (GL/PNG/dealias/tilts),
 hazards + damage paths, ASOS replay, Doppler lidar scans & stares, VAD,
 provider drawers, trails + storm track, and case export/open."""
+import base64
 import json
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -23,6 +24,7 @@ from session.availability import (
 )
 from web.hub import Hub
 from webapp.app import App
+from webapp.archive import ArchiveRuntime
 from webapp.commands import CommandError
 from webapp.store import SettingsStore
 
@@ -181,6 +183,31 @@ def test_availability_and_date_finder_filtering_and_snapshot():
     assert "2025-05-20" in seen[0][1]["dates"]
 
 
+def test_stare_zoom_resolves_individual_rays():
+    start = T0.timestamp()
+    end = T0 + timedelta(hours=1)
+    stare = SimpleNamespace(
+        time_epoch=start + np.arange(4),
+        height_m=np.array([100.0]),
+        fields={"velocity": {"data": np.array([[1.0], [2.0], [3.0], [4.0]]), "units": "m/s"}},
+    )
+    runtime = SimpleNamespace(
+        _lidar_stare_cache={"lidar": stare},
+        _lidar_session_span=lambda: (T0, end),
+    )
+
+    overview = ArchiveRuntime._stare_data_payload(runtime, "lidar", "velocity", None)
+    zoom = ArchiveRuntime._stare_data_payload(runtime, "lidar", "velocity", None, start, start + 4)
+
+    assert overview["width"] > 1
+    assert zoom["view"] == [start, start + 4]
+    assert zoom["width"] == 1
+    np.testing.assert_array_equal(
+        np.frombuffer(base64.b64decode(zoom["meansB64"]), dtype=np.float32),
+        [1, 2, 3, 4],
+    )
+
+
 def test_archive_runtime_radar_hazards_surface_lidar_vad_trails_track_and_case(tmp_path, monkeypatch):
     # Prevent network fetches during test
     monkeypatch.setattr("archive.fetchers.mqtt_reader.ArchiveMQTTFeed.load", lambda self: self.loaded.emit())
@@ -310,3 +337,53 @@ def test_archive_runtime_radar_hazards_surface_lidar_vad_trails_track_and_case(t
         time.sleep(0.05)
     assert Path(started["path"]).is_file()
     app.stop()
+
+
+def test_lidar_sweep_keeps_per_ray_geometry_and_masked_gate_intensity():
+    rays = SimpleNamespace(
+        distance_m=[[100, 200], [150, 250]],
+        azimuth_deg=[0, 90],
+        elevation_deg=[1, 2],
+        latitude=[35, 35.001],
+        longitude=[-97, -97],
+        fields={
+            "velocity": {"data": np.ma.array([[1, 2], [3, 4]], mask=[[False, False], [True, False]]),
+                         "units": "m/s"},
+            "intensity": {"data": [[1.01, 1.03], [1.03, 1.04]]},
+        },
+    )
+    scan = SimpleNamespace(source=rays, indices=[0, 1], describe=lambda: "PPI")
+    runtime = ArchiveRuntime.__new__(ArchiveRuntime)
+    runtime.lidar_session = SimpleNamespace(location=object(), scans=[scan])
+
+    payload = runtime._lidar_sweep_payload(0, "velocity", 1.02)
+
+    def unpack(key):
+        return np.frombuffer(base64.b64decode(payload[key]), dtype="<f4")
+
+    assert payload["rangePerRay"]
+    np.testing.assert_array_equal(unpack("rangeB64"), [100, 200, 150, 250])
+    np.testing.assert_array_equal(unpack("elB64"), [1, 2])
+    np.testing.assert_allclose(unpack("intensityB64"), [1.01, 1.03, 1.03, 1.04])
+    np.testing.assert_array_equal(unpack("valB64"), [np.nan, 2, np.nan, 4])
+    assert (payload["vmin"], payload["vmax"]) == (-30, 30)
+
+
+def test_completing_archive_load_defers_clock_notification(monkeypatch):
+    from webapp import archive
+
+    runtime = ArchiveRuntime.__new__(ArchiveRuntime)
+    runtime.hub = Hub()
+    runtime._loading = {"radar": "pending"}
+    runtime._activities = {}
+    runtime._stopped = False
+    called, scheduled = [], []
+    runtime.clock_session = SimpleNamespace(renudge=lambda: called.append("clock"))
+    monkeypatch.setattr(archive, "call_later", lambda delay, callback: scheduled.append(callback))
+
+    runtime._set_task("radar", "done")
+
+    assert not called
+    assert len(scheduled) == 1
+    scheduled[0]()
+    assert called == ["clock"]

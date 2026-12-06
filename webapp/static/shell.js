@@ -131,7 +131,7 @@
     els.busy.hidden = !text;
     els.busy.textContent = text || "";
   };
-  function modalOpen() { return !!document.querySelector("dialog.st-dialog[open]"); }
+  function modalOpen() { return !!document.querySelector("dialog.st-dialog:modal"); }
 
   // --- drawers: one at a time, except pinned ones (ui/app/drawer_manager.py) ----------
   var pins = new Set(cfg.pins), entries = {}, openOrder = [];
@@ -563,45 +563,90 @@
     session.append(
       button(cfg.archive ? "CHANGE DAY…" : "CHANGE MODE", "st-chip", changeMode),
       button("QUIT STORM", "st-chip danger", quit));
-    if (cfg.archive) {
-      var caseRow = el("div", "st-set-row st-wrap");
-      caseRow.append(
-        button("OPEN CASE…", "st-chip", function () { setSettings(false); run("case_open"); }),
-        button("EXPORT CASE…", "st-chip", function () { setSettings(false); run("case_export"); }),
-        button("PACKAGES FOLDER", "st-chip", function () { setSettings(false); run("case_folder"); }),
-        button("VIDEO STUDIO", "st-chip", function () { setSettings(false); run("studio"); })
-      );
-      pill.append(scale, loop, renderRow, caseRow, actions, session);
-    } else {
-      pill.append(scale, loop, renderRow);
-      if (cfg.mode === "monitor" && web.live) {
-        var recordingRow = el("div", "st-set-row st-wrap");
-        var recordBtn = button("", "st-chip", function () {
-          recordBtn.disabled = true;
-          command("recording").then(updateRecording).catch(function (e) {
-            Shell.dialog.error("Record Broker Traffic", e.message);
-          }).finally(function () { recordBtn.disabled = false; });
-        });
-        function updateRecording(state) {
-          recordBtn.textContent = state.enabled ? "Stop Recording Broker Traffic" : "Record Broker Traffic";
-          recordBtn.classList.toggle("on", !!state.enabled);
-        }
-        updateRecording({ enabled: web.live.recording });
-        recordBtn.title = "Save team MQTT data for replay in ARCHIVE";
-        Shell.on("event", function (msg) {
-          if (msg.recording_state) updateRecording(msg.recording_state);
-        });
-        recordingRow.appendChild(recordBtn);
-        pill.appendChild(recordingRow);
-      }
-      pill.append(actions, session);
-    }
+    pill.append(scale, loop, renderRow, actions, session);
 
     gear.addEventListener("click", function (e) { e.stopPropagation(); setSettings(pill.hidden); });
     pill.addEventListener("click", function (e) { e.stopPropagation(); });
     document.addEventListener("click", function () { setSettings(false); });
     document.body.append(gear, pill);
   }
+  function buildAppMenus() {
+    var nav = els.appMenus = el("nav", "st-pill");
+    nav.id = "st-app-menus";
+    nav.setAttribute("aria-label", "STORM menus");
+    function closeMenus(except) {
+      nav.querySelectorAll("details[open]").forEach(function (menu) {
+        if (menu !== except) menu.open = false;
+      });
+    }
+    function menu(title) {
+      var group = el("details", "st-app-menu"), label = el("summary", "", title);
+      var list = el("div", "st-pill st-app-menu-items");
+      group.append(label, list);
+      label.addEventListener("click", function () { closeMenus(group); setSettings(false); });
+      nav.appendChild(group);
+      return list;
+    }
+    function item(list, label, action) {
+      var control = button(label, "", function () { closeMenus(); action(); });
+      list.appendChild(control);
+      return control;
+    }
+    var file = menu("File");
+    if (cfg.archive) {
+      item(file, "Open Case Package…", function () { run("case_open"); });
+      item(file, "Export Case Package…", function () { run("case_export"); });
+      item(file, "Show Case Packages Folder", function () { run("case_folder"); });
+      item(file, "Video Studio", function () { run("studio"); });
+      item(file, "Change Day…", changeMode);
+    }
+    if (cfg.mode === "monitor" && web.live) {
+      function toggleRecording() {
+        record.disabled = true;
+        command("recording").then(updateRecording).catch(function (e) {
+          Shell.dialog.error("Record Broker Traffic", e.message);
+        }).finally(function () { record.disabled = false; });
+      }
+      var record = item(file, "", toggleRecording);
+      Shell.actions.register("record_broker", toggleRecording);
+      function updateRecording(state) {
+        record.textContent = state.enabled ? "Stop Recording Broker Traffic" : "Record Broker Traffic";
+        record.setAttribute("aria-pressed", String(!!state.enabled));
+      }
+      updateRecording({ enabled: web.live.recording });
+      Shell.on("event", function (msg) {
+        if (msg.recording_state) updateRecording(msg.recording_state);
+      });
+    }
+    item(file, "Save Map Screenshot…", function () { run("screenshot"); });
+    if (cfg.archive) {
+      var edit = menu("Edit");
+      item(edit, "Undo Track Edit", function () { run("track_undo"); });
+      item(edit, "Redo Track Edit", function () { run("track_redo"); });
+    }
+    var view = menu("View");
+    item(view, "Error Log", function () { run("error_log"); });
+    item(view, "Debug Panel", function () { run("debug"); });
+    var help = menu("Help");
+    function openGuide() { window.open(web.docsUrl, "_blank", "noopener"); }
+    function showAbout() {
+      command("about").catch(function () { return {}; }).then(function (info) {
+        var revision = info.commit ? "\nCommit " + info.commit.slice(0, 10) : "";
+        if (revision && info.uncommitted_changes) revision += " (with local changes)";
+        Shell.dialog.message("About STORM", "STORM " + (info.version || web.version)
+          + "\nSevere Thunderstorm Observation and Reconnaissance Monitor" + revision);
+      });
+    }
+    item(help, "STORM User Guide", openGuide);
+    item(help, "About STORM", showAbout);
+    Shell.actions.register("user_guide", openGuide);
+    Shell.actions.register("about", showAbout);
+    document.addEventListener("click", function (event) {
+      if (!nav.contains(event.target)) closeMenus();
+    }, true);
+    els.top.prepend(nav);
+  }
+
   function setSettings(open) {
     els.settings.hidden = !open;
     els.gear.classList.toggle("on", open);
@@ -653,6 +698,24 @@
   var tl = { state: null, listeners: {} };
   Shell.timeline.on = function (name, fn) { (tl.listeners[name] = tl.listeners[name] || []).push(fn); };
   function tlFire(name, arg) { (tl.listeners[name] || []).forEach(function (fn) { fn(arg); }); }
+  Shell.speedPicker = function (label, onChange) {
+    var select = el("select", "st-speed-select");
+    select.setAttribute("aria-label", label);
+    select.title = label;
+    select.disabled = true;
+    select.addEventListener("change", function () { onChange(Number(select.value)); });
+    return select;
+  };
+  Shell.setSpeedOptions = function (select, labels, index) {
+    labels = labels || [];
+    var key = labels.join("|");
+    if (select.dataset.options !== key) {
+      select.replaceChildren(...labels.map(function (label, i) { return new Option(label, i); }));
+      select.dataset.options = key;
+    }
+    select.disabled = !labels.length;
+    select.value = String(index);
+  };
   function buildTimeline() {
     var bar = els.timeline = el("div", "st-pill");
     bar.id = "st-timeline";
@@ -672,11 +735,7 @@
     els.loopTime.id = "st-loop-time";
     els.live = button("LIVE", "", function () { tlFire("live"); });
     els.live.title = "Back to the latest";
-    els.speed = button("", "", function () {
-      var s = tl.state;
-      if (s && s.speeds && s.speeds.length) tlFire("speed", (s.speedIndex + 1) % s.speeds.length);
-    });
-    els.speed.title = "Loop speed";
+    els.speed = Shell.speedPicker("Loop speed", function (index) { tlFire("speed", index); });
     bar.append(els.back, els.play, els.fwd, els.strip, els.loopTime, els.live, els.speed);
     document.body.appendChild(bar);
     function at(e) {
@@ -685,15 +744,27 @@
       var f = Math.max(0, Math.min(1, (e.clientX - r.left - 4) / Math.max(1, r.width - 8)));
       return s.span[0] + f * (s.span[1] - s.span[0]);
     }
-    var dragging = false;
-    els.strip.addEventListener("pointerdown", function (e) { dragging = true; els.strip.setPointerCapture(e.pointerId); });
+    function preview(e) {
+      tl.previewTime = at(e);
+      drawStrip();
+    }
+    els.strip.addEventListener("pointerdown", function (e) {
+      if (e.button !== 0 || at(e) == null) return;
+      els.strip.setPointerCapture(e.pointerId);
+      preview(e);
+    });
+    els.strip.addEventListener("pointermove", function (e) {
+      if (els.strip.hasPointerCapture(e.pointerId)) preview(e);
+    });
     els.strip.addEventListener("pointerup", function (e) {
-      if (!dragging) return;
-      dragging = false;
+      if (!els.strip.hasPointerCapture(e.pointerId)) return;
       var t = at(e);
       if (t != null) tlFire("scrub", t);
     });
-    els.strip.addEventListener("lostpointercapture", function () { dragging = false; });
+    els.strip.addEventListener("lostpointercapture", function () {
+      tl.previewTime = null;
+      drawStrip();
+    });
     window.addEventListener("resize", drawStrip);
   }
   // state: {frameTime, now, looping, live, span: [ms, ms], radar: [ms], satellite: [ms], hollow: [bool],
@@ -712,8 +783,7 @@
     els.play.classList.toggle("on", !!state.looping);
     els.live.classList.toggle("on", !!state.live);
     els.loopTime.textContent = state.frameTime ? new Date(state.frameTime).toISOString().slice(11, 19) + "Z" : "";
-    els.speed.hidden = !(state.speeds && state.speeds.length);
-    if (!els.speed.hidden) els.speed.textContent = state.speeds[state.speedIndex];
+    Shell.setSpeedOptions(els.speed, state.speeds, state.speedIndex);
     drawStrip();
   };
   function drawStrip() {
@@ -732,9 +802,10 @@
       if (s.hollow && s.hollow[i]) { g.strokeStyle = "#9BA3B2"; g.strokeRect(px - 0.5, h - 9.5, 3, 7); }
       else { g.fillStyle = "#9BA3B2"; g.fillRect(px, h - 9, 2, 7); }
     });
-    if (s.frameTime != null) {
+    var cursor = tl.previewTime ?? s.frameTime;
+    if (cursor != null) {
       g.fillStyle = "#EFF3FF";
-      g.fillRect(Math.round(x(s.frameTime)) - 1, 0, 3, h);
+      g.fillRect(Math.round(x(cursor)) - 1, 0, 3, h);
     }
     if (s.now != null) { g.fillStyle = css.getPropertyValue("--mode") || cfg.accent; g.fillRect(Math.round(x(s.now)) - 1, h - 3, 3, 3); }
   }
@@ -1089,6 +1160,12 @@
   Shell.run = run;
 
   function escape() {
+    var appMenu = els.appMenus.querySelector("details[open]");
+    if (appMenu) {
+      appMenu.open = false;
+      appMenu.querySelector("summary").focus();
+      return true;
+    }
     if (closeMore(true)) return true;
     if (els.menu) { closeMenu(); return true; }
     if (!els.palette.hidden) { showPalette(false); return true; }
@@ -1348,12 +1425,16 @@
     placeLiveTimeline();
     if (window.ResizeObserver) new ResizeObserver(placeLiveTimeline).observe(els.statusPill);
   });
-  Shell.on("start", function () {
+  var shellStarted = false, mapReady = false;
+  function onMapReady() {
+    if (!shellStarted || mapReady) return;
+    mapReady = true;
     flushMapEvents();
     if (window._stormMap) window._stormMap.on("styledata", Shell.layerOrder.changed);
     Shell.layerOrder.changed();
     fire("ready", []);
-  });
+  }
+  Shell.on("start", onMapReady);
 
   function reportPerfMeta() {
     if (!cfg.perfLog) return;
@@ -1415,6 +1496,7 @@
     buildToolbar();
     buildStatus();
     buildSettings();
+    buildAppMenus();
     buildScreenshot();
     buildTimeline();
     Shell.layerOrder.build();
@@ -1435,13 +1517,9 @@
     Shell.on("ready", reportPerfMeta);
     Shell.on("layoutReset", Shell.layerOrder.reset);
     document.title = "STORM · " + cfg.mode.toUpperCase();
+    shellStarted = true;
     // the map page may have finished before this ran
-    if (window._stormMapReady) {
-      flushMapEvents();
-      if (window._stormMap) window._stormMap.on("styledata", Shell.layerOrder.changed);
-      Shell.layerOrder.changed();
-      fire("ready", []);
-    }
+    if (window._stormMapReady) onMapReady();
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start); else start();
 })();

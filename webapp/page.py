@@ -9,6 +9,7 @@ import json
 from pathlib import Path
 
 import config
+from data.endpoints import DOCS_URL
 from ui import palette as P
 from web.server import CONTENT_TYPES, _file_under, stylesheet
 
@@ -53,7 +54,7 @@ def shell_head(base: str, token: str, shell_config: dict,
     bridge's stand-in (web/static/shim.js), which sends the page's calls to the
     server when it has the token."""
     cfg = {"token": token, "base": base, "version": config.VERSION, "accent": P.ACCENT,
-           "shell": shell_config, "live": live_config, "archive": archive_config}
+           "shell": shell_config, "live": live_config, "archive": archive_config, "docsUrl": DOCS_URL}
     extra = ""
     if live_config is not None:
         extra += f'\n  <script src="{base}{PREFIX}live.js"></script>'

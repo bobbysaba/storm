@@ -294,19 +294,19 @@ dialog.st-dialog button.primary { background: $accent; border-color: $accent; co
 /* ARCHIVE playback bar, status, loading indicator, lidar/VAD/case dialogs */
 #ar-controls { position: absolute; left: 50%; bottom: 42px; transform: translateX(-50%); width: min(860px, calc(100% - 20px));
   display: flex; flex-direction: column; gap: 4px; padding: 6px 10px; z-index: 6; }
-.ar-top-row { display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; }
+.ar-top-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .ar-top-row button { height: 26px; min-width: 26px; padding: 0 7px; background: transparent; border: 1px solid $border;
   border-radius: 6px; color: $text_secondary; font-size: 11px; font-weight: 600; cursor: pointer; }
 .ar-top-row button:hover { background: $bg_hover; border-color: $border_strong; color: $text_bright; }
 .ar-top-row button.on { background: $accent; border-color: $accent; color: $bg_base; }
-#ar-timeline { flex: 1; min-width: 120px; height: 34px; display: block; cursor: pointer; touch-action: none; }
-#ar-clock { font: 11px/1.25 ui-monospace, Menlo, Consolas, monospace; color: $text_bright; white-space: nowrap; text-align: right; min-width: 128px; }
+#ar-timeline { width: 100%; height: 34px; display: block; cursor: pointer; touch-action: none; }
+#ar-clock { font: 11px/1.25 ui-monospace, Menlo, Consolas, monospace; color: $text_bright; text-align: right; min-width: 128px; margin-left: auto; }
 #ar-clock small { display: block; font-size: 9px; color: $text_muted; font-weight: 500; }
-.ar-status-row { display: flex; align-items: center; gap: 10px; font-size: 10px; color: $text_muted; padding: 0 2px; }
+.ar-status-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-size: 10px; color: $text_muted; padding: 0 2px; }
 .ar-status-row span.err { color: $error_soft; }
 .ar-status-row span.ok { color: $ok; }
 .ar-status-spacer { flex: 1; }
-#ar-loading { position: absolute; left: 10px; top: 52px; padding: 6px 10px; font-size: 11px; color: $text_secondary;
+#ar-loading { position: absolute; left: 10px; top: 82px; padding: 6px 10px; font-size: 11px; color: $text_secondary;
   z-index: 5; max-width: 280px; }
 #ar-loading b { display: block; font-size: 10px; letter-spacing: 0.6px; color: $text_label; margin-bottom: 3px; }
 .ar-load-item { display: flex; align-items: center; gap: 6px; font-size: 11px; line-height: 1.4; }
@@ -378,7 +378,7 @@ dialog.st-profile .st-profile-header h2 { margin: 0; font-size: 16px; letter-spa
 .st-profile-controls select { max-width: 100%; }
 dialog.st-profile .st-profile-status { margin: 12px 0; text-align: center; }
 dialog.st-dialog.st-vad { width: min(810px, calc(100% - 24px)); }
-.st-vad-chart { --vad-grid: $border_soft; background: $bg_hover_3; color: $text_secondary;
+.st-vad-chart { position: relative; --vad-grid: $border_soft; background: $bg_hover_3; color: $text_secondary;
   border: 1px solid $border_2; border-radius: 8px; overflow: hidden; }
 .st-vad-chart canvas { display: block; width: 100%; height: auto; }
 .st-vad-legend, .st-vad-scrub { display: flex; align-items: center; gap: 10px;
@@ -434,3 +434,41 @@ dialog.st-sounding .st-sounding-meta { margin: 0; }
 .st-deploy-legend { flex-wrap: wrap; padding: 4px 0; }
 .st-deploy-legend span { display: inline-flex; align-items: center; gap: 4px; }
 .st-deploy-legend i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; }
+
+/* Instrument readouts and the modeless archive lidar panels */
+dialog.st-dialog.st-lidar-plot {
+  position: fixed; inset: 82px 10px auto auto; margin: 0; z-index: 7;
+  width: min(740px, calc(100% - 20px)); min-width: min(300px, calc(100% - 20px));
+  min-height: 120px; max-height: calc(100dvh - 180px);
+  overflow: auto; resize: both; overscroll-behavior: contain; padding: 0 12px 8px;
+}
+.st-lidar-plot .st-profile-header { cursor: grab; touch-action: none; }
+.st-lidar-plot .st-profile-header h2 { margin: 0; font-size: 16px; }
+.st-lidar-plot .st-row { flex-wrap: wrap; }
+.st-lidar-plot .st-input[type="number"] { width: 5.5em; }
+.st-lidar-plot .st-canvas-wrap { margin-top: 6px; }
+.st-lidar-plot canvas { cursor: crosshair; touch-action: none; }
+.st-lidar-plot [aria-pressed="true"] { border-color: $accent; }
+.st-stare-marker { position: absolute; top: 5.79%; bottom: 8.95%; width: 1px;
+  border-left: 1px dashed $accent; pointer-events: none; }
+.st-stare-selection { position: absolute; box-sizing: border-box; border: 1px solid $accent;
+  background: $accent@0.2; pointer-events: none; }
+.st-vad-cursor { position: absolute; width: 8px; height: 8px; border-radius: 50%;
+  transform: translate(-50%, -50%); background: $text_bright; pointer-events: none; }
+.st-stare-readout, .st-vad-readout { display: block; min-height: 1.5em;
+  color: $text_secondary; font: 11px/1.5 ui-monospace, Menlo, monospace; }
+
+#st-app-menus { position: relative; z-index: 2; pointer-events: auto; align-self: flex-start;
+  display: flex; align-items: center; gap: 2px; padding: 2px 4px; margin-left: 36px; }
+.st-app-menu { position: relative; }
+.st-app-menu > summary { list-style: none; padding: 3px 8px; border-radius: 5px; cursor: pointer;
+  font-size: calc(11px * var(--text-scale, 1)); line-height: 1.4; }
+.st-app-menu > summary::-webkit-details-marker { display: none; }
+.st-app-menu > summary:hover, .st-app-menu[open] > summary { background: $bg_hover; color: $text_bright; }
+.st-app-menu-items { position: absolute; top: calc(100% + 4px); left: 0; min-width: max-content; padding: 4px; }
+.st-app-menu-items > button { display: block; width: 100%; padding: 5px 9px; border: 0; border-radius: 4px;
+  text-align: start; background: transparent; color: $text_secondary; font-size: calc(11px * var(--text-scale, 1)); }
+.st-app-menu-items > button:hover, .st-app-menu-items > button:focus-visible { background: $bg_hover; color: $text_bright; }
+.st-app-menu-items > button[aria-pressed="true"] { color: $accent; }
+.st-speed-select { height: 26px; padding: 0 4px; border: 1px solid $border; border-radius: 6px;
+  background: $bg_panel; color: $text_secondary; font: inherit; font-size: 11px; cursor: pointer; color-scheme: dark; }

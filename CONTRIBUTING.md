@@ -29,8 +29,11 @@ has every setting.
   <https://bobbysaba.com/docs/storm/>, not in this repository, so describe in
   the pull request what a user sees and any settings, topics and file formats
   that changed, and the maintainer updates the site.
-- Add or update tests under `tests/`. The suite runs in CI on macOS, Linux
-  and Windows.
+- Add or update tests under `tests/`. CI runs the full suite and a Chromium
+  ARCHIVE smoke test on Linux. The macOS and Windows jobs check environment
+  installation, application startup, the platform settings path, instance
+  locking, and clean shutdown when runtime files change and on a weekly
+  schedule. The Raspberry Pi publisher keeps its Python 3.11 job.
 - Never commit secrets: keys and passwords go in `.env`, certificates in
   `certs/` (both git-ignored). The NSSL viewer certificate in
   `providers/nssl/certs/viewer/` is read-only and public on purpose.

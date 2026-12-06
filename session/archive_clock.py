@@ -57,7 +57,7 @@ class ArchiveClockSession:
     def renudge(self) -> None:
         """Tell every subscriber the time again: some may have been wired up
         after the first time_changed."""
-        self._clock.set_time(self._clock.current_time)
+        self._clock.renudge()
 
     # navigation
 

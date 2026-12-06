@@ -20,7 +20,7 @@ from pathlib import Path
 import runtime_flags
 from core import perf_log, shortcut_table
 from core.goes_ir import IR_MAX_K, IR_MIN_K, IR_STOPS
-from core.modes import ARCHIVE, MODES, VIEWER
+from core.modes import ARCHIVE, MODES, MONITOR, VIEWER
 from session.context_menu import ContextMenuSession, Item
 from session.launch import Launch
 from ui import palette as P
@@ -326,6 +326,10 @@ class Shell:
                                     keywords="launch date"))
             commands.append(Command("action:case_folder", "Show case packages folder", "Action", lambda: None,
                                     keywords="case zip folder"))
+        if self.mode == MONITOR:
+            commands.append(Command("action:record_broker", "Record broker traffic", "Action", lambda: None))
+        commands.append(Command("action:user_guide", "STORM User Guide", "App", lambda: None))
+        commands.append(Command("action:about", "About STORM", "App", lambda: None))
         commands.append(Command("action:help", "Keyboard shortcuts", "App", lambda: None, keys="?",
                                 keywords="keys help"))
         return commands

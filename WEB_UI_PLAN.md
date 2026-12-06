@@ -228,7 +228,7 @@ checked side by side.
 | **RADAR** | Site selector & STATIONS button | Pick site or click NEXRAD marker on map | Built | `data/radar/stations.py` (Qt-free) + `on_radar_station_click` |
 | **RADAR** | Product selector (`N0B`, `N0U`, `N0C`, `N0K`) | Switch product; show availability | Built | |
 | **RADAR** | Opacity slider (0.1–1.0) | Adjust radar layer opacity | Built | |
-| **RADAR** | Loop controls & timeline | Play/pause, step, jump, slider, speed, sync vehicles | Built | `Space`, `[`, `]`, `StormShell.timeline` |
+| **RADAR** | Loop controls & timeline | Play/pause, step, jump, drag preview, direct speed selection, sync vehicles | Built | `Space`, `[`, `]`, `StormShell.timeline` |
 | **RADAR** | WebGL + PNG fallback, super-res, lite | WebGL primary; PNG fallback on GL fail / lite | Built | `/radar/png` + `stormSetRadarPNG` |
 | **RADAR** | Radar overlays / contours | Range rings, site marker, contours | Built | |
 | **SATELLITE** | On/Off & mode (CONUS, MESO 1, MESO 2) | Toggle satellite; switch sector; meso boxes | Built | `S`, `satellite` command |
@@ -248,6 +248,7 @@ checked side by side.
 | **MAP** | Layer order pill | Reorder map layers, reset, persist to settings | Built | Bottom-right `LAYERS` pill + `layer_order_set` |
 | **PROVIDERS** | Display-only provider drawers | Render configured `ui_drawer` items (toggles/actions) | Built | |
 | **CHROME** | Context menu & Shortcuts | Right-click menu (`MenuInputs`); `Ctrl+S` screenshot, `Esc` | Built | `LiveMenuInputs` + `live.js` actions |
+| **CHROME** | File, Edit, View, Help | Mode-specific commands grouped in menus and discoverable in the command palette | Built | Browser menu bar in `shell.js`; Edit is available in ARCHIVE |
 
 ### MONITOR
 
@@ -280,9 +281,9 @@ checked side by side.
 | **Server** | Archive runtime & clock | `ArchiveSession`, `TimeController`, `ArchiveClockSession`, background loading & status | Built | `webapp/archive.py` (`ArchiveRuntime`), direct source readers (no prebuilt replay folder) |
 | **Launch** | Date finder, availability & file picker | Availability calendar, `FindDatesDialog` case browser, Open Case ZIP, `DATA DIRECTORY` folder browse | Built | `session/availability.py`, `webapp/files.py` (enforced Home/`storm.toml`/packages roots), `file_picker.js`, `launch.js` |
 | **Case** | Open, export, packages folder, Change Day | `File > Open/Export Case Package…` (progress + Cancel), `CaseSession` cross-day relaunch | Built | `case_pkg` command, `StormFilePicker` + progress bar modal, `Ctrl+O`/`Ctrl+Shift+E` |
-| **Playback** | Archive controls, timeline & keys | Play/pause, step (`10s`/`1s`), skip (`1m`/`10s`), scan jump, scrubber, hour/scan ticks, speed, TZ clocks | Built | `#ar-controls` bar, `Space`, `Left`/`[`/`A`, `Right`/`]`/`D`, `Home`/`End`, `#ar-loading` |
+| **Playback** | Archive controls, timeline & keys | Play/pause, step (`10s`/`1s`), skip (`1m`/`10s`), scan and exact UTC jumps, scrub preview, hour/scan ticks, direct speed selection, configured local clocks | Built | `#ar-controls` bar, `Space`, `Left`/`[`/`A`, `Right`/`]`/`D`, `Home`/`End`, `#ar-loading` |
 | **RADAR** | Level 2 radar, tilts, dealias, sharp super-res | `ArchiveRadarFeed`, all products/tilts, `DEALIAS`, WebGL + sharp PNG render & GL fallback | Built | `ArchiveRadarSession` + `RadarSuperresCache` + `/radar/gl/*` + `/radar/png` |
-| **LIDAR** | Lidar scans (`SCANS`), vertical stares (`STARES`), `WINDS` | Location markers, map sweep PNG, interactive PPI scan canvas, vertical stare canvas, VAD hodograph/TH | Built | `LidarSession`, `CombinedLidar`/`CombinedWinds`, `lidar` & `vad` commands & modals |
+| **LIDAR** | Lidar scans (`SCANS`), vertical stares (`STARES`), `WINDS` | Location markers, map sweep PNG, modeless PPI scans with clock following, zoom/pan, color limits and gate readouts, modeless vertical stare with zoom/pan and hover, move/resize/view history/PNG save for both lidar plots, VAD hodograph and time–height readouts with click-to-select | Built | `LidarSession`, `CombinedLidar`/`CombinedWinds`, `lidar` & `vad` commands & modals |
 | **PROVIDERS** | Provider archive drawers (e.g. NSSL) | Per-provider `VEHICLES`/`LIDAR`/`SOUNDING`/`UAS`/`RETRIEVALS` items, availability grey-out, guest feeds | Built | `ProviderDrawerSession` + guest `ArchiveMQTTFeed`/`ArchiveVehicleObsFeed` + `provider_drawer` |
 | **HAZARDS** | SPC/NWS hazards & `DAMAGE PATHS` | Archive SPC days/modes, watches, MDs, warnings, hazard text, box-drawn NWS/DAT damage paths | Built | `ArchiveHazardFeed` + `ArchiveDamagePathsFeed` + `stormSetDamagePaths` |
 | **SURFACE** | ASOS replay & station plots | Box-drawn ASOS history aged to clock, new ASOS box, show/hide plots | Built | `ArchiveAsosSession` + `RenderedPlots` (`/plots/<id>.png`) |

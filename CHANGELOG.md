@@ -8,6 +8,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ## [Unreleased]
 
 ### Fixed
+- The live loop previews its seek position during a drag. Live and ARCHIVE playback offer direct speed selection.
+- The browser app groups desktop commands under File, Edit, View, and Help. Lidar plots can be moved, resized, saved as PNGs, and revisited with view history.
+- ARCHIVE radar loading no longer deadlocks when the clock is moved. Lidar PPI scans follow the archive clock and support zoom, pan, adjustable color limits, and per-gate readings.
+- Video Studio reads command results, loads keyframe thumbnails, and sends authenticated video and frame uploads.
+- Initialize the browser shell once per map load and honor `--disable-radar` in ARCHIVE.
+- ARCHIVE restores exact UTC jumps, scrub previews, configured local clocks, and playback step labels.
+- Vertical lidar stares stay open during playback and support zoom and pan, hover readings, and adjustable color limits. VAD charts restore hover readings and click-to-select profiles.
+- The browser app's settings menu links to the error log, debug panel, user guide, and About STORM.
 - Hazard clicks in the local browser app open one scrollable side panel with tabs for overlapping products. ARCHIVE uses the playback time for text and exposes SPC Days 4–8.
 - The browser toolbar scales with text size, preserves drawer pins and state in the overflow menu, and keeps pinned drawers above the playback controls. Configured station and overlay sources can appear on the toolbar.
 - Live and archive soundings use the desktop's MetPy Skew-T/log-p renderer with a hodograph, parcel traces, and wind barbs. Live comparison soundings overlay on the same diagram.

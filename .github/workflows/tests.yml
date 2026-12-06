@@ -12,12 +12,8 @@ concurrency:
 
 jobs:
   app:
-    name: app (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-latest, ubuntu-latest, windows-latest]
+    name: app (ubuntu-latest)
+    runs-on: ubuntu-latest
     defaults:
       run:
         # login shell so the conda env is active in every step
@@ -43,6 +39,14 @@ jobs:
 
       - name: Tests
         run: python -m pytest -q -rxs -p no:cacheprovider
+
+      - name: Install Chromium for the browser smoke test
+        run: |
+          python -m pip install playwright==1.65.2
+          python -m playwright install --with-deps --only-shell chromium
+
+      - name: Browser smoke test
+        run: python tests/ci_webapp_smoke.py --chromium
 
   # the vehicle publisher runs on Raspberry Pi OS Bookworm, which ships 3.11
   headless:

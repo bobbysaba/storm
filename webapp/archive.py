@@ -234,7 +234,10 @@ class ArchiveRuntime:
             or store.get("map/no_webgl", False)
         )
         self._radar_opacity = 0.75
-        self._radar_on = True
+        self._radar_on = not runtime_flags.FLAGS.disable_radar
+        if not self._radar_on:
+            self._status["radar"] = "Radar: off"
+            self._loading["radar"] = "done"
         self._radar_product = "reflectivity"
         self._radar_tilt_idx = 0
         self._radar_dealias = False
@@ -541,6 +544,12 @@ class ArchiveRuntime:
         self._push_loading()
         now_done = all(v != "pending" for v in self._loading.values())
         if was_pending and now_done:
+            # Radar delivers callbacks under its signal lock. A clock seek in
+            # that callback would invert the clock-to-radar lock order.
+            call_later(0, self._renudge_after_loading)
+
+    def _renudge_after_loading(self) -> None:
+        if not self._stopped:
             self.clock_session.renudge()
 
     # -- event wiring ---------------------------------------------------------
@@ -1084,6 +1093,8 @@ class ArchiveRuntime:
         self._start_archive_radar(site)
 
     def _start_archive_radar(self, station: str) -> None:
+        if runtime_flags.FLAGS.disable_radar:
+            return
         with self._lock:
             if self._stopped:
                 return
@@ -1662,42 +1673,59 @@ class ArchiveRuntime:
         fields = [f for f in ("velocity", "intensity", "backscatter", "spectral_width") if f in rays.fields]
         if not fields:
             fields = list(rays.fields.keys())
+        if not fields or not len(scan.indices):
+            return None
         use_field = field if field in rays.fields else fields[0]
         arr_idx = np.asarray(scan.indices, dtype=int)
         ranges = np.asarray(rays.distance_m, dtype=np.float32)
         if ranges.ndim > 1:
-            ranges = ranges[arr_idx][0]
+            ranges = ranges[arr_idx]
         az = np.asarray(rays.azimuth_deg, dtype=np.float32)[arr_idx]
-        el = float(np.median(np.asarray(rays.elevation_deg, dtype=float)[arr_idx]))
-        data = np.asarray(rays.fields[use_field]["data"], dtype=np.float32)[arr_idx]
-        if min_intensity is not None and "intensity" in rays.fields:
-            inten = np.asarray(rays.fields["intensity"]["data"], dtype=np.float32)[arr_idx]
-            data = np.where(inten >= float(min_intensity) - 1e-6, data, np.nan)
-        lat = np.asarray(rays.latitude, dtype=np.float32)[arr_idx]
-        lon = np.asarray(rays.longitude, dtype=np.float32)[arr_idx]
-        dy_km = ((lat - lat[0]) * 111.32).astype(np.float32) if len(lat) else np.zeros(0, dtype=np.float32)
-        dx_km = ((lon - lon[0]) * 111.32 * math.cos(math.radians(float(lat[0])))).astype(np.float32) if len(lat) else np.zeros(0, dtype=np.float32)
+        el = np.asarray(rays.elevation_deg, dtype=np.float32)[arr_idx]
+        data = np.ma.asarray(rays.fields[use_field]["data"], dtype=np.float32)[arr_idx].filled(np.nan)
+        intensity = None
+        if "intensity" in rays.fields:
+            intensity = np.ma.asarray(rays.fields["intensity"]["data"], dtype=np.float32)[arr_idx].filled(np.nan)
+            if min_intensity is not None:
+                data = np.where(intensity >= float(min_intensity) - 1e-6, data, np.nan)
+        lat = np.asarray(rays.latitude, dtype=float)[arr_idx]
+        lon = np.asarray(rays.longitude, dtype=float)[arr_idx]
+        dx_km = dy_km = np.zeros(len(lat))
+        if np.isfinite(lat).all() and np.isfinite(lon).all():
+            dy_km = (lat - lat[0]) * 111.32
+            dx_km = (lon - lon[0]) * 111.32 * math.cos(math.radians(lat[0]))
         finite = data[np.isfinite(data)]
-        vmin, vmax = (float(np.percentile(finite, 2)), float(np.percentile(finite, 98))) if finite.size else (-20.0, 20.0)
-        if use_field == "velocity":
-            m = max(abs(vmin), abs(vmax), 10.0)
-            vmin, vmax = -m, m
+        if "vel" in use_field.lower():
+            vmin, vmax = -30.0, 30.0
+        elif finite.size:
+            vmin, vmax = (round(float(value), 3) for value in np.percentile(finite, [2, 98]))
+            if vmax <= vmin:
+                vmax = vmin + 1.0
+        else:
+            vmin, vmax = 0.0, 1.0
+        def encoded(values):
+            return base64.b64encode(np.asarray(values, dtype="<f4").tobytes()).decode("ascii")
+
         return {
             "index": idx,
             "describe": scan.describe(),
             "field": use_field,
             "fields": fields,
             "units": str(rays.fields[use_field].get("units", "")),
-            "elevationDeg": round(el, 2),
             "vmin": round(vmin, 3),
             "vmax": round(vmax, 3),
             "nRays": int(data.shape[0]),
             "nGates": int(data.shape[1]),
-            "rangeB64": base64.b64encode(ranges.astype(np.float32).tobytes()).decode("ascii"),
-            "azB64": base64.b64encode(az.astype(np.float32).tobytes()).decode("ascii"),
-            "dxB64": base64.b64encode(dx_km.astype(np.float32).tobytes()).decode("ascii"),
-            "dyB64": base64.b64encode(dy_km.astype(np.float32).tobytes()).decode("ascii"),
-            "valB64": base64.b64encode(np.where(np.isfinite(data), data, np.nan).astype(np.float32).tobytes()).decode("ascii"),
+            "rangeB64": encoded(ranges),
+            "rangePerRay": ranges.ndim == 2,
+            "azB64": encoded(az),
+            "elB64": encoded(el),
+            "latB64": encoded(lat),
+            "lonB64": encoded(lon),
+            "dxB64": encoded(dx_km),
+            "dyB64": encoded(dy_km),
+            "valB64": encoded(np.where(np.isfinite(data), data, np.nan)),
+            "intensityB64": encoded(intensity) if intensity is not None else "",
         }
 
     def _on_stare_ready(self, instrument: str, stare) -> None:
@@ -1727,7 +1755,7 @@ class ArchiveRuntime:
         steps = np.diff(stare.time_epoch)
         steps = steps[steps > 0]
         spacing = float(np.median(steps)) if steps.size else 1.0
-        width = max(2.0 * spacing, (hi - lo) / STARE_MAX_COLUMNS)
+        width = max(spacing, (hi - lo) / STARE_MAX_COLUMNS)
         n_cols = max(1, int(math.ceil((hi - lo) / width)))
         edges = lo + width * np.arange(n_cols + 1)
         rays = np.flatnonzero((stare.time_epoch >= lo) & (stare.time_epoch < edges[-1]))
@@ -1751,7 +1779,6 @@ class ArchiveRuntime:
         else:
             vmin, vmax = (float(np.percentile(finite, 2)), float(np.percentile(finite, 98))) if finite.size else (0.0, 2.0)
         cbh = getattr(stare, "cloud_base_m", None)
-        cbh_b64 = ""
         if cbh is not None and len(rays):
             sub_t = np.asarray(stare.time_epoch[rays], dtype=np.float64)
             sub_c = np.asarray(cbh[rays], dtype=np.float32)
@@ -2472,6 +2499,8 @@ class ArchiveRuntime:
         return False
 
     def cmd_radar(self, action: str, value=None) -> bool:
+        if runtime_flags.FLAGS.disable_radar:
+            return False
         if action == "enable":
             self._radar_on = bool(value)
             self.radar_session.data_toggled(self._radar_on)
@@ -2878,7 +2907,9 @@ class ArchiveRuntime:
                 for k in dict.fromkeys(s.instrument for s in stares.sources)
                 if k in ls.stare_assets
             ]
-            picked = ls.location.instrument if ls.location else (lidars[0]["id"] if lidars else "")
+            picked = ls.location.instrument if ls.location else ""
+            if picked not in {lidar["id"] for lidar in lidars}:
+                picked = lidars[0]["id"] if lidars else ""
             if picked and picked not in self._lidar_stare_cache:
                 stares.load(picked)
             return {"available": True, "lidars": lidars, "picked": picked}

@@ -11,7 +11,7 @@ from pathlib import Path
 import config
 import runtime_flags
 import settings as storm_settings
-from core import perf_log
+from core import case_package, perf_log
 from session import state as session_state
 from session.availability import AvailabilityFeed, finder_schema, snapshot_payload
 from session.context_menu import ContextMenuSession
@@ -482,6 +482,7 @@ class App:
         add("update_pull", lambda: (self._deny_hosted(), self.status.request_update())[1])
         add("crash_log", lambda: (self._deny_hosted(), Shell.tail_of(self.root))[1])
         # the shell's chrome
+        add("about", case_package.storm_version)
         add("palette_search", lambda query="", opened=False: self._shell_call("palette_search", query, opened))
         add("palette_run", lambda id: self._shell_call("palette_run", id))
         add("context_menu", self._context_menu)

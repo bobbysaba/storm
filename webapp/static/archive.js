@@ -138,24 +138,41 @@
     var bar = ui.bar = el("div", "st-pill");
     bar.id = "ar-controls";
     var top = el("div", "ar-top-row");
-    var skipB = btn("⏮", "", function () { cmd("archive", { action: "skip_start" }); }); skipB.title = "Skip back (Home)";
-    var stepB = btn("◀", "", function () { cmd("archive", { action: "step_back" }); }); stepB.title = "Step back (Left / [ / A)";
-    var playB = ui.playBtn = btn("▶", "", function () { cmd("archive", { action: "play" }); }); playB.title = "Play / Pause (Space)";
-    var stepF = btn("▶", "", function () { cmd("archive", { action: "step_forward" }); }); stepF.title = "Step forward (Right / ] / D)";
-    var skipF = btn("⏭", "", function () { cmd("archive", { action: "skip_end" }); }); skipF.title = "Skip forward (End)";
+    var navigation = [
+      ["skip_start", "−1m", "−10", "Back", "Home"],
+      ["step_back", "−10", "−1", "Back", "Left / [ / A"],
+      ["step_forward", "+10", "+1", "Forward", "Right / ] / D"],
+      ["skip_end", "+1m", "+10", "Forward", "End"]
+    ];
+    ui.navigation = navigation.map(function (spec) {
+      return btn(spec[1], "", function () { cmd("archive", { action: spec[0] }); });
+    });
+    var playB = ui.playBtn = btn("▶", "", function () { cmd("archive", { action: "play" }); });
+    playB.title = "Play / Pause (Space)";
+    playB.setAttribute("aria-label", playB.title);
+    ui.updateStepLabels = function (precise) {
+      navigation.forEach(function (spec, i) {
+        var label = spec[precise ? 2 : 1], control = ui.navigation[i];
+        control.textContent = label;
+        var amount = label.endsWith("m") ? "1 minute" : label.slice(1) + (label === "−1" || label === "+1" ? " second" : " seconds");
+        control.title = spec[3] + " " + amount + " (" + spec[4] + ")";
+        control.setAttribute("aria-label", control.title);
+      });
+    };
+    ui.updateStepLabels(false);
     var scanP = btn("|◀", "", function () { cmd("archive", { action: "scan_prev" }); }); scanP.title = "Previous radar scan";
     var scanN = btn("▶|", "", function () { cmd("archive", { action: "scan_next" }); }); scanN.title = "Next radar scan";
 
+    scanP.setAttribute("aria-label", scanP.title);
+    scanN.setAttribute("aria-label", scanN.title);
+    ui.scanButtons = [scanP, scanN];
     var strip = ui.strip = el("canvas");
     strip.id = "ar-timeline";
     strip.height = 34;
 
-    var speedB = ui.speedBtn = btn("10x", "", function () {
-      var c = state.clock;
-      if (!c) return;
-      cmd("archive", { action: "speed", value: (c.speedIndex + 1) % c.speeds.length });
+    var speedB = ui.speedSelect = Shell.speedPicker("Archive playback speed", function (index) {
+      cmd("archive", { action: "speed", value: index }).catch(function () {});
     });
-    speedB.title = "Playback speed";
 
     var precB = ui.precBtn = btn("1s", "st-toggle", function () {
       var cur = !!(state.clock && state.clock.precise);
@@ -167,7 +184,10 @@
     clockEl.id = "ar-clock";
     clockEl.textContent = "--:--:--Z";
 
-    top.append(skipB, stepB, playB, stepF, skipF, scanP, scanN, strip, speedB, precB, clockEl);
+    var jump = btn("JUMP", "", openJumpDialog);
+    jump.title = "Jump to a specific UTC time";
+    top.append(ui.navigation[0], ui.navigation[1], playB, ui.navigation[2], ui.navigation[3],
+      scanP, scanN, speedB, precB, jump, clockEl);
 
     var srow = el("div", "ar-status-row");
     ui.stRadar = el("span", "", "Radar: waiting");
@@ -181,40 +201,106 @@
     dayBtn.addEventListener("click", function () { Shell.run("change_day"); });
     srow.append(ui.stRadar, ui.stSat, ui.stObs, el("span", "ar-status-spacer"), openBtn, expBtn, dayBtn);
 
-    bar.append(top, srow);
+    bar.append(strip, top, srow);
     document.body.appendChild(bar);
 
-    var dragging = false;
     function secAt(e) {
       var c = state.clock, r = strip.getBoundingClientRect();
       if (!c || !c.span) return null;
-      var f = Math.max(0, Math.min(1, (e.clientX - r.left) / Math.max(1, r.width)));
+      var f = Math.max(0, Math.min(1, (e.clientX - r.left - 6) / Math.max(1, r.width - 12)));
       return Math.round((f * (c.span[1] - c.span[0])) / 1000);
     }
-    strip.addEventListener("pointerdown", function (e) { dragging = true; strip.setPointerCapture(e.pointerId); });
-    strip.addEventListener("pointerup", function (e) {
-      if (!dragging) return;
-      dragging = false;
+    function preview(e) {
       var sec = secAt(e);
-      if (sec != null) cmd("archive", { action: "scrub", seconds: sec });
+      ui.previewTime = sec == null ? null : state.clock.span[0] + sec * 1000;
+      drawClock();
+      drawTimeline();
+    }
+    strip.addEventListener("pointerdown", function (e) {
+      if (e.button !== 0 || !state.clock || !state.clock.span) return;
+      strip.setPointerCapture(e.pointerId);
+      preview(e);
+    });
+    strip.addEventListener("pointermove", function (e) {
+      if (strip.hasPointerCapture(e.pointerId)) preview(e);
+    });
+    strip.addEventListener("pointerup", function (e) {
+      if (!strip.hasPointerCapture(e.pointerId)) return;
+      var sec = secAt(e);
+      if (sec != null) cmd("archive", { action: "scrub", seconds: sec }).catch(function () {});
+    });
+    strip.addEventListener("lostpointercapture", function () {
+      ui.previewTime = null;
+      drawClock();
+      drawTimeline();
     });
     window.addEventListener("resize", drawTimeline);
+  }
+
+  function openJumpDialog() {
+    var clock = state.clock;
+    if (!clock || !clock.span) return;
+    function utcInput(ms) { return new Date(ms).toISOString().slice(0, 19); }
+    var dialog = el("dialog", "st-dialog");
+    var heading = el("h2", "", "Jump to Time");
+    heading.id = "ar-jump-title";
+    dialog.setAttribute("aria-labelledby", heading.id);
+    var form = el("form"), label = el("label", "st-row", "Date and time (UTC)");
+    var input = el("input", "st-input");
+    input.type = "datetime-local";
+    input.required = true;
+    input.step = "1";
+    input.min = utcInput(clock.span[0]);
+    input.max = utcInput(Math.max(clock.span[0], clock.span[1] - 1000));
+    input.value = utcInput(clock.time);
+    label.appendChild(input);
+    var actions = el("div", "st-actions");
+    var submit = el("button", "primary", "Jump");
+    submit.type = "submit";
+    actions.append(btn("Cancel", "", function () { dialog.close(); }), submit);
+    form.append(label, actions);
+    form.addEventListener("submit", function (event) {
+      event.preventDefault();
+      dialog.close();
+      cmd("archive", { action: "jump", iso: input.value + "Z" }).catch(function (error) {
+        Shell.dialog.error("Jump to Time", error.message);
+      });
+    });
+    dialog.append(heading, form);
+    dialog.addEventListener("close", function () { dialog.remove(); });
+    document.body.appendChild(dialog);
+    dialog.showModal();
+  }
+
+  function drawClock() {
+    var c = state.clock;
+    var dt = new Date(ui.previewTime == null ? c.time : ui.previewTime);
+    var iso = dt.toISOString();
+    var zones = (c.zones || arc.zones || []).filter(function (zone) { return zone.id !== "UTC"; });
+    var local = zones.map(function (zone) {
+      var options = { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZoneName: "short" };
+      if (zone.id !== "LOCAL") options.timeZone = zone.id;
+      return dt.toLocaleTimeString([], options);
+    });
+    ui.clockEl.replaceChildren(document.createTextNode(iso.slice(11, 19) + "Z"),
+      el("small", "", [iso.slice(0, 10)].concat(local).join(" · ")));
   }
 
   function renderClock(c) {
     state.clock = c;
     window.StormTimeseries.setClock(c.time);
+    if (ui.drawStare) ui.drawStare();
+    if (ui.followLidarScan) ui.followLidarScan();
     if (!ui.bar) return;
     ui.playBtn.textContent = c.playing ? "❚❚" : "▶";
     ui.playBtn.classList.toggle("on", !!c.playing);
-    ui.speedBtn.textContent = (c.speeds && c.speeds[c.speedIndex]) || "10x";
+    Shell.setSpeedOptions(ui.speedSelect, c.speeds, c.speedIndex);
+    ui.speedSelect.hidden = !!c.precise;
     ui.precBtn.classList.toggle("active", !!c.precise);
-    var dt = new Date(c.time);
-    var utc = dt.toISOString().slice(11, 19) + "Z";
-    var local = dt.toLocaleTimeString([], { hour12: false });
-    ui.clockEl.innerHTML = "";
-    ui.clockEl.appendChild(document.createTextNode(utc + " "));
-    ui.clockEl.appendChild(el("small", "", dt.toISOString().slice(0, 10) + " · " + local));
+    ui.precBtn.setAttribute("aria-pressed", String(!!c.precise));
+    ui.scanButtons.forEach(function (control) { control.disabled = !(c.scans && c.scans.length); });
+    ui.updateStepLabels(c.precise);
+    drawClock();
     drawTimeline();
   }
 
@@ -264,7 +350,7 @@
     // Groove & progress & thumb
     g.fillStyle = "rgba(128,138,159,0.35)";
     g.fillRect(6, 9, w - 12, 3);
-    var curX = xOf(c.time);
+    var curX = xOf(ui.previewTime == null ? c.time : ui.previewTime);
     g.fillStyle = "#FF9F1C";
     g.fillRect(6, 9, Math.max(0, curX - 6), 3);
     g.beginPath();
@@ -416,7 +502,7 @@
       var locBtn = btn("Pick a lidar on the map", "", function () { cmd("lidar", { action: "center" }); });
       var warn = el("span", "st-chip", "⚠"); warn.hidden = true; warn.title = "Heading estimated from vehicle compass";
       var scansBtn = btn("SCANS", "", openLidarScansModal); scansBtn.disabled = true;
-      var staresBtn = btn("STARES", "", openLidarStaresModal); staresBtn.disabled = true;
+      var staresBtn = btn("STARES", "", openLidarStares); staresBtn.disabled = true;
       var windsBtn = btn("WINDS", "", Shell.openVad);
       r.append(locBtn, warn, scansBtn, staresBtn, windsBtn);
       panel.appendChild(r);
@@ -436,208 +522,673 @@
     ui.lidar.windsBtn.disabled = !s.vadAvailable;
   }
 
-  function openLidarScansModal(initial) {
-    (initial && initial.open ? Promise.resolve(initial) : cmd("lidar", { action: "scans" })).then(function (info) {
-      if (!info || !info.open) { Shell.status.message("Pick a lidar on the map first"); return; }
-      var dlg = el("dialog", "st-dialog wide");
-      dlg.appendChild(el("h2", "", info.place));
-      var sub = el("p", "st-muted", info.heading || "");
-      var bar = el("div", "st-row");
-      var prevB = btn("◀", "", function () { if (idx > 0) loadSweep(idx - 1); });
-      var sel = el("select", "st-select");
-      (info.scans || []).forEach(function (s) { var o = el("option", "", s.label); o.value = s.index; sel.appendChild(o); });
-      var nextB = btn("▶", "", function () { if (idx < (info.scans || []).length - 1) loadSweep(idx + 1); });
-      var fldSel = el("select", "st-select");
-      var drawChk = el("input"); drawChk.type = "checkbox"; drawChk.checked = !!info.drawOnMap;
-      var drawLbl = el("label", "st-chip"); drawLbl.append(drawChk, document.createTextNode("Draw on map"));
-      var intSl = el("input", "st-slider"); intSl.type = "range"; intSl.min = 0; intSl.max = 60;
-      intSl.value = info.minIntensity != null ? Math.round((info.minIntensity - 1.0) * 1000) : 0;
-      var intLbl = el("span", "st-muted", intSl.value > 0 ? (1 + intSl.value / 1000).toFixed(3) : "All");
-      bar.append(prevB, sel, nextB, fldSel, intSl, intLbl, drawLbl);
-
-      var wrap = el("div", "st-canvas-wrap");
-      var cv = el("canvas"); cv.width = 760; cv.height = 420;
-      wrap.appendChild(cv);
-      var readout = el("p", "st-muted", "Move cursor over sweep for gate readout");
-      var foot = el("div", "st-actions");
-      var closeB = btn("Close", "primary", function () { dlg.close(); });
-      foot.appendChild(closeB);
-      dlg.append(sub, bar, wrap, readout, foot);
-
-      var idx = info.index || 0, curField = info.field || "velocity", curSweep = null;
-      function curMinInt() { var v = parseInt(intSl.value, 10); return v > 0 ? (1.0 + v / 1000) : null; }
-
-      function drawSweep(sw) {
-        curSweep = sw;
-        var ctx = cv.getContext("2d"), W = cv.width, H = cv.height;
-        ctx.fillStyle = "#0f0f1a"; ctx.fillRect(0, 0, W, H);
-        if (!sw) return;
-        if (!fldSel.options.length || fldSel.options.length !== sw.fields.length) {
-          fldSel.textContent = "";
-          sw.fields.forEach(function (f) { var o = el("option", "", f); o.value = f; fldSel.appendChild(o); });
-        }
-        fldSel.value = sw.field;
-        curField = sw.field;
-
-        var ranges = decodeF32(sw.rangeB64), az = decodeF32(sw.azB64);
-        var dx = decodeF32(sw.dxB64), dy = decodeF32(sw.dyB64), val = decodeF32(sw.valB64);
-        var maxR = (ranges[ranges.length - 1] || 3000) / 1000.0;
-        var pad = 28, cx = W / 2, cy = H / 2, scale = Math.min(W - pad * 2, H - pad * 2) / (2 * Math.max(0.5, maxR));
-
-        // Range rings
-        ctx.strokeStyle = "#2a2a3a"; ctx.lineWidth = 1;
-        [0.25, 0.5, 0.75, 1.0].forEach(function (fr) {
-          ctx.beginPath(); ctx.arc(cx, cy, maxR * fr * scale, 0, Math.PI * 2); ctx.stroke();
-          ctx.fillStyle = "#9a9ab8"; ctx.font = "10px monospace";
-          ctx.fillText((maxR * fr).toFixed(1) + " km", cx + 4, cy - maxR * fr * scale + 10);
-        });
-
-        var dv = sw.vmax - sw.vmin || 1, div = sw.field === "velocity";
-        var nR = sw.nRays, nG = sw.nGates;
-        for (var r = 0; r < nR; r++) {
-          var aRad = (az[r] * Math.PI) / 180.0;
-          var rx0 = dx[r] || 0, ry0 = dy[r] || 0;
-          var sinA = Math.sin(aRad), cosA = Math.cos(aRad);
-          for (var g = 0; g < nG; g++) {
-            var v = val[r * nG + g];
-            if (!isFinite(v)) continue;
-            var rKm = ranges[g] / 1000.0;
-            var px = cx + (rx0 + rKm * sinA) * scale;
-            var py = cy - (ry0 + rKm * cosA) * scale;
-            var rgb = colorRamp((v - sw.vmin) / dv, div);
-            ctx.fillStyle = "rgb(" + rgb[0] + "," + rgb[1] + "," + rgb[2] + ")";
-            var sz = Math.max(2, ((ranges[1] - ranges[0]) / 1000.0) * scale * 1.4);
-            ctx.fillRect(px - sz / 2, py - sz / 2, sz, sz);
-          }
-        }
-        ctx.fillStyle = "#e8eaf0"; ctx.font = "11px sans-serif";
-        ctx.fillText(sw.describe + " · " + sw.field + " (" + sw.units + ") [" + sw.vmin.toFixed(1) + " .. " + sw.vmax.toFixed(1) + "]", 10, 18);
-      }
-
-      function loadSweep(nextIdx) {
-        idx = nextIdx;
-        sel.value = String(idx);
-        cmd("lidar", { action: "sweep", index: idx, field: curField, min_intensity: curMinInt() }).then(drawSweep);
-      }
-      sel.addEventListener("change", function () { loadSweep(parseInt(sel.value, 10)); });
-      fldSel.addEventListener("change", function () {
-        curField = fldSel.value;
-        cmd("lidar", { action: "field", value: curField });
-        loadSweep(idx);
-      });
-      intSl.addEventListener("input", function () {
-        var m = curMinInt();
-        intLbl.textContent = m != null ? m.toFixed(3) : "All";
-        cmd("lidar", { action: "min_intensity", value: m });
-        loadSweep(idx);
-      });
-      drawChk.addEventListener("change", function () { cmd("lidar", { action: "draw_map", value: drawChk.checked }); });
-      cv.addEventListener("mousemove", function (e) {
-        if (!curSweep) return;
-        var rect = cv.getBoundingClientRect();
-        var sx = ((e.clientX - rect.left) / rect.width) * cv.width - cv.width / 2;
-        var sy = cv.height / 2 - ((e.clientY - rect.top) / rect.height) * cv.height;
-        var ranges = decodeF32(curSweep.rangeB64);
-        var maxR = (ranges[ranges.length - 1] || 3000) / 1000.0;
-        var scale = Math.min(cv.width - 56, cv.height - 56) / (2 * Math.max(0.5, maxR));
-        var xKm = sx / scale, yKm = sy / scale, distKm = Math.hypot(xKm, yKm);
-        var azDeg = ((Math.atan2(xKm, yKm) * 180) / Math.PI + 360) % 360;
-        readout.textContent = "Range " + distKm.toFixed(2) + " km · Az " + azDeg.toFixed(1) + "°";
-      });
-      dlg.addEventListener("close", function () { dlg.remove(); });
-      document.body.appendChild(dlg);
-      dlg.showModal();
-      loadSweep(idx);
+  function plotTools(dialog, header, canvas, filename, readView, restoreView) {
+    var row = el("div", "st-row");
+    var past = [], future = [], lastWheel = 0;
+    var back = btn("Back", "", function () { step(past, future); });
+    var forward = btn("Forward", "", function () { step(future, past); });
+    back.setAttribute("aria-label", "Previous plot view");
+    forward.setAttribute("aria-label", "Next plot view");
+    var save = btn("Save PNG", "", function () {
+      canvas.toBlob(function (blob) {
+        if (!blob) return;
+        var url = URL.createObjectURL(blob), link = el("a");
+        link.href = url;
+        link.download = filename;
+        link.click();
+        setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+      }, "image/png");
     });
+    row.append(back, forward, save);
+    function refresh() {
+      back.disabled = !past.length;
+      forward.disabled = !future.length;
+    }
+    function step(from, to) {
+      to.push(readView());
+      restoreView(from.pop());
+      lastWheel = 0;
+      refresh();
+    }
+    function remember(previous, wheel) {
+      if (JSON.stringify(previous) === JSON.stringify(readView())) return;
+      var now = performance.now();
+      if (!wheel || !lastWheel || now - lastWheel > 200) {
+        past.push(previous);
+        if (past.length > 50) past.shift();
+      }
+      lastWheel = wheel ? now : 0;
+      future.length = 0;
+      refresh();
+    }
+    refresh();
+    var grab;
+    header.addEventListener("pointerdown", function (event) {
+      if (event.button !== 0 || event.target.closest("button")) return;
+      var bounds = dialog.getBoundingClientRect();
+      grab = { x: event.clientX - bounds.left, y: event.clientY - bounds.top };
+      header.setPointerCapture(event.pointerId);
+    });
+    header.addEventListener("pointermove", function (event) {
+      if (!grab || !header.hasPointerCapture(event.pointerId)) return;
+      var bounds = dialog.getBoundingClientRect();
+      var left = Math.max(0, Math.min(window.innerWidth - bounds.width, event.clientX - grab.x));
+      var top = Math.max(0, Math.min(window.innerHeight - header.offsetHeight, event.clientY - grab.y));
+      dialog.style.inset = top + "px auto auto " + left + "px";
+    });
+    header.addEventListener("lostpointercapture", function () { grab = null; });
+    return { row: row, remember: remember, clear: function () {
+      past.length = future.length = lastWheel = 0;
+      refresh();
+    } };
   }
 
-  function openLidarStaresModal() {
-    cmd("lidar", { action: "stares_info" }).then(function (info) {
-      if (!info || !info.available) { Shell.status.message("No lidar stares for this date"); return; }
-      var dlg = el("dialog", "st-dialog wide");
-      dlg.appendChild(el("h2", "", "Doppler Lidar Vertical Stares"));
-      var bar = el("div", "st-row");
-      var instSel = el("select", "st-select");
-      (info.lidars || []).forEach(function (l) { var o = el("option", "", l.label); o.value = l.id; instSel.appendChild(o); });
-      if (info.picked) instSel.value = info.picked;
-      var fldSel = el("select", "st-select");
-      [["velocity", "velocity"], ["intensity", "intensity"], ["backscatter", "backscatter"]].forEach(function (f) {
-        var o = el("option", "", f[1]); o.value = f[0]; fldSel.appendChild(o);
-      });
-      var intSl = el("input", "st-slider"); intSl.type = "range"; intSl.min = 0; intSl.max = 60; intSl.value = 10;
-      var intLbl = el("span", "st-muted", "1.010");
-      var stStatus = el("span", "st-muted", "Loading…");
-      bar.append(instSel, fldSel, intSl, intLbl, stStatus);
-      var wrap = el("div", "st-canvas-wrap");
-      var cv = el("canvas"); cv.width = 760; cv.height = 380;
-      wrap.appendChild(cv);
-      var foot = el("div", "st-actions"); foot.appendChild(btn("Close", "primary", function () { dlg.close(); }));
-      dlg.append(bar, wrap, foot);
+  var scanWindow, scanOpenId = 0;
+  async function openLidarScansModal(initial) {
+    var openId = ++scanOpenId;
+    var info = initial && initial.open ? initial : await cmd("lidar", { action: "scans" }).catch(function () {});
+    if (openId !== scanOpenId) return;
+    if (!info || !info.open || !info.scans.length) {
+      Shell.status.message("Pick a lidar with PPI scans on the map first");
+      return;
+    }
+    if (scanWindow) scanWindow.close();
+    var dlg = scanWindow = el("dialog", "st-dialog wide st-lidar-plot");
+    var title = el("h2", "", info.place), header = el("header", "st-profile-header");
+    title.id = "st-scans-title";
+    dlg.setAttribute("aria-labelledby", title.id);
+    header.append(title, btn("Close", "", function () { dlg.close(); }));
+    var sub = el("p", "st-muted", info.heading || "");
+    var bar = el("div", "st-row");
+    var prevB = btn("◀", "", function () { pickScan(index - 1); });
+    prevB.setAttribute("aria-label", "Previous lidar sweep");
+    var sel = el("select", "st-select");
+    sel.setAttribute("aria-label", "Lidar sweep");
+    info.scans.forEach(function (scan, i) { sel.add(new Option(scan.label, i)); });
+    var nextB = btn("▶", "", function () { pickScan(index + 1); });
+    nextB.setAttribute("aria-label", "Next lidar sweep");
+    var fldSel = el("select", "st-select");
+    fldSel.setAttribute("aria-label", "Lidar field");
+    var follow = el("input"), draw = el("input");
+    follow.type = draw.type = "checkbox";
+    follow.checked = true;
+    draw.checked = !!info.drawOnMap;
+    var followLabel = el("label", "st-chip"), drawLabel = el("label", "st-chip");
+    followLabel.append(follow, "Follow archive clock");
+    drawLabel.append(draw, "Draw on map");
+    bar.append(prevB, sel, nextB, fldSel, followLabel, drawLabel);
 
-      function curMinInt() { var v = parseInt(intSl.value, 10); return v > 0 ? (1.0 + v / 1000) : null; }
-      function fetchAndDraw() {
-        cmd("lidar", { action: "stare_data", instrument: instSel.value, field: fldSel.value, min_intensity: curMinInt() })
-          .then(function (st) {
-            if (!st) { stStatus.textContent = "Loading stare…"; return; }
-            stStatus.textContent = st.field + " (" + st.units + ")";
-            var ctx = cv.getContext("2d"), W = cv.width, H = cv.height;
-            ctx.fillStyle = "#0f0f1a"; ctx.fillRect(0, 0, W, H);
-            var hts = decodeF32(st.heightsB64), means = decodeF32(st.meansB64);
-            var maxH = hts[hts.length - 1] || 3000, minH = hts[0] || 0, padL = 48, padB = 26, padT = 16;
-            var pw = W - padL - 12, ph = H - padT - padB;
-            var dv = st.vmax - st.vmin || 1, div = st.field === "velocity";
-            var colW = pw / Math.max(1, st.nCols);
-            for (var c = 0; c < st.nCols; c++) {
-              for (var g = 0; g < st.nGates; g++) {
-                var val = means[c * st.nGates + g];
-                if (!isFinite(val)) continue;
-                var y = padT + ph * (1 - (hts[g] - minH) / Math.max(1, maxH - minH));
-                var gh = ph / Math.max(1, st.nGates);
-                var rgb = colorRamp((val - st.vmin) / dv, div);
-                ctx.fillStyle = "rgb(" + rgb[0] + "," + rgb[1] + "," + rgb[2] + ")";
-                ctx.fillRect(padL + c * colW, y - gh, colW + 0.6, gh + 0.6);
-              }
-            }
-            if (st.cloudBase && st.cloudBase.length) {
-              ctx.fillStyle = "#39D98A";
-              st.cloudBase.forEach(function (pt) {
-                var x = padL + ((pt.t - st.t0) / (st.nCols * st.width)) * pw;
-                var y = padT + ph * (1 - (pt.h - minH) / Math.max(1, maxH - minH));
-                ctx.fillRect(x, y, 2, 2);
-              });
-            }
-            if (state.clock) {
-              var ct = state.clock.time / 1000;
-              var cx = padL + ((ct - st.t0) / (st.nCols * st.width)) * pw;
-              if (cx >= padL && cx <= padL + pw) {
-                ctx.save(); ctx.setLineDash([4, 4]); ctx.strokeStyle = "#FFD166"; ctx.lineWidth = 1.5;
-                ctx.beginPath(); ctx.moveTo(cx, padT); ctx.lineTo(cx, padT + ph); ctx.stroke(); ctx.restore();
-              }
-            }
-          });
-      }
-      ui.onStareReady = function (msg) {
-        if (msg.instrument === instSel.value) {
-          if (msg.status === "ready") fetchAndDraw();
-          else stStatus.textContent = msg.text || msg.status;
-        }
-      };
-      instSel.addEventListener("change", function () {
-        stStatus.textContent = "Loading…";
-        cmd("lidar", { action: "stare_load", instrument: instSel.value });
-        fetchAndDraw();
-      });
-      fldSel.addEventListener("change", fetchAndDraw);
-      intSl.addEventListener("input", function () {
-        var m = curMinInt();
-        intLbl.textContent = m != null ? m.toFixed(3) : "All";
-        fetchAndDraw();
-      });
-      dlg.addEventListener("close", function () { ui.onStareReady = null; dlg.remove(); });
-      document.body.appendChild(dlg);
-      dlg.showModal();
-      fetchAndDraw();
+    var controls = el("div", "st-row");
+    var intSl = el("input", "st-slider");
+    intSl.type = "range"; intSl.min = 0; intSl.max = 60;
+    intSl.value = info.minIntensity != null ? Math.round((info.minIntensity - 1) * 1000) : 0;
+    var intLabel = el("label", "st-chip", "Min intensity");
+    var intValue = el("span", "st-muted");
+    intLabel.append(intSl, intValue);
+    function minIntensity() { return +intSl.value ? 1 + intSl.value / 1000 : null; }
+    function labelIntensity() {
+      var value = minIntensity();
+      intValue.textContent = value == null ? "All" : value.toFixed(3);
+    }
+    labelIntensity();
+
+    var low = el("input", "st-input"), high = el("input", "st-input");
+    low.type = high.type = "number"; low.step = high.step = "any";
+    low.setAttribute("aria-label", "Color min");
+    high.setAttribute("aria-label", "Color max");
+    var colorMin = el("label", "st-chip", "Color min"), colorMax = el("label", "st-chip", "Color max");
+    colorMin.append(low); colorMax.append(high);
+    controls.append(intLabel, colorMin, colorMax, btn("AUTO COLORS", "", function () {
+      limits = null;
+      paint();
+    }), btn("RESET VIEW", "", resetView));
+
+    var wrap = el("div", "st-canvas-wrap"), cv = el("canvas");
+    cv.width = 760; cv.height = 420;
+    cv.setAttribute("aria-label", "Lidar sweep. Scroll to zoom or drag to pan.");
+    wrap.appendChild(cv);
+    var readout = el("output", "st-stare-readout");
+    var hint = "Move cursor over sweep for gate readout";
+    readout.textContent = hint;
+    function readView() { return [cx, cy, zoom]; }
+    var tools = plotTools(dlg, header, cv, "lidar-ppi.png", readView, function (view) {
+      [cx, cy, zoom] = view;
+      paint();
     });
+    dlg.append(header, sub, bar, controls, tools.row, wrap, readout);
+
+    var index = -1, requestId = 0, intensityTimer;
+    var field = info.field || "velocity", sweep, limits, drag;
+    var cx = cv.width / 2, cy = cv.height / 2, zoom = 1;
+    function scale() {
+      return (cy - 28) * zoom / sweep.radius;
+    }
+    function resetView() {
+      var previous = readView();
+      cx = cv.width / 2; cy = cv.height / 2; zoom = 1;
+      tools.remember(previous);
+      paint();
+    }
+    function loadSweep(next) {
+      index = next;
+      sel.value = String(next);
+      prevB.disabled = next === 0;
+      nextB.disabled = next === info.scans.length - 1;
+      var sequence = ++requestId;
+      cmd("lidar", { action: "sweep", index: info.scans[next].index, field: field,
+        min_intensity: minIntensity() }).then(function (payload) {
+        if (sequence !== requestId || scanWindow !== dlg || !dlg.open) return;
+        if (!payload) {
+          sweep = null;
+          paint();
+          readout.textContent = "No sweep data";
+          return;
+        }
+        if (field !== payload.field) limits = null;
+        field = payload.field;
+        fldSel.replaceChildren(...payload.fields.map(function (name) { return new Option(name, name); }));
+        fldSel.value = field;
+        sweep = decodeSweep(payload);
+        readout.textContent = hint;
+        paint();
+      }).catch(function () {});
+    }
+    function pickScan(next) {
+      if (next < 0 || next >= info.scans.length || next === index) return;
+      follow.checked = false;
+      loadSweep(next);
+    }
+    var starts = info.scans.map(function (scan) { return Date.parse(scan.start); });
+    function followClock() {
+      if (!follow.checked || !state.clock) return;
+      var next = 0;
+      while (next + 1 < starts.length && starts[next + 1] <= state.clock.time) next++;
+      if (next !== index) loadSweep(next);
+    }
+
+    function decodeSweep(payload) {
+      var ranges = decodeF32(payload.rangeB64), az = decodeF32(payload.azB64), el = decodeF32(payload.elB64);
+      var dx = decodeF32(payload.dxB64), dy = decodeF32(payload.dyB64), values = decodeF32(payload.valB64);
+      var x = new Float32Array(values.length), y = new Float32Array(values.length), radius = 0.5;
+      for (var ray = 0; ray < payload.nRays; ray++) {
+        var angle = az[ray] * Math.PI / 180, tilt = el[ray] * Math.PI / 180;
+        var east = Math.sin(angle) * Math.cos(tilt), north = Math.cos(angle) * Math.cos(tilt);
+        for (var gate = 0; gate < payload.nGates; gate++) {
+          var flat = ray * payload.nGates + gate;
+          var km = ranges[payload.rangePerRay ? flat : gate] / 1000;
+          x[flat] = dx[ray] + km * east;
+          y[flat] = dy[ray] + km * north;
+          var distance = Math.hypot(x[flat], y[flat]);
+          if (Number.isFinite(distance)) radius = Math.max(radius, distance);
+        }
+      }
+      return { payload: payload, ranges: ranges, az: az, el: el,
+        lat: decodeF32(payload.latB64), lon: decodeF32(payload.lonB64),
+        intensity: decodeF32(payload.intensityB64), values: values, x: x, y: y, radius: radius };
+    }
+    function paint() {
+      var ctx = cv.getContext("2d"), width = cv.width, height = cv.height;
+      ctx.fillStyle = "#0f0f1a";
+      ctx.fillRect(0, 0, width, height);
+      if (!sweep) return;
+      var payload = sweep.payload, pixels = scale();
+      var colors = limits || [payload.vmin, payload.vmax], span = colors[1] - colors[0] || 1;
+      low.value = colors[0]; high.value = colors[1];
+      var palette = Array.from({ length: 256 }, function (_, i) {
+        return "rgb(" + colorRamp(i / 255, field.toLowerCase().includes("vel")).join(",") + ")";
+      });
+      var spacing = payload.nGates > 1 ? (sweep.ranges[1] - sweep.ranges[0]) / 1000 : 0;
+      var size = Math.max(2, spacing * pixels * 1.4), half = size / 2;
+      for (var i = 0; i < sweep.values.length; i++) {
+        if (!Number.isFinite(sweep.values[i])) continue;
+        var x = cx + sweep.x[i] * pixels, y = cy - sweep.y[i] * pixels;
+        if (x < -half || y < -half || x > width + half || y > height + half) continue;
+        var fraction = (sweep.values[i] - colors[0]) / span;
+        ctx.fillStyle = palette[Math.round(255 * Math.max(0, Math.min(1, fraction)))];
+        ctx.fillRect(x - half, y - half, size, size);
+      }
+      ctx.strokeStyle = "#9898b2";
+      ctx.fillStyle = "#bdbdd2";
+      ctx.font = "10px monospace";
+      var step = [0.5, 1, 2, 5, 10].find(function (km) { return sweep.radius / km <= 6; }) || 20;
+      for (var km = step; km <= sweep.radius + 1e-6; km += step) {
+        ctx.beginPath(); ctx.arc(cx, cy, km * pixels, 0, 2 * Math.PI); ctx.stroke();
+        ctx.fillText(km + " km", cx + 4, cy - km * pixels + 10);
+      }
+      ctx.fillStyle = "#e8eaf0"; ctx.font = "11px sans-serif";
+      ctx.fillText(payload.describe + " · " + field + " (" + payload.units + ")", 10, 18);
+      var gradient = ctx.createLinearGradient(width - 150, 0, width - 12, 0);
+      [0, 0.5, 1].forEach(function (part) { gradient.addColorStop(part, palette[Math.round(part * 255)]); });
+      ctx.fillStyle = gradient; ctx.fillRect(width - 150, 23, 138, 6);
+    }
+    function cursor(event) {
+      var bounds = cv.getBoundingClientRect();
+      return { x: (event.clientX - bounds.left) * cv.width / bounds.width,
+        y: (event.clientY - bounds.top) * cv.height / bounds.height };
+    }
+    function showGate(point) {
+      var pixels = scale(), x = (point.x - cx) / pixels, y = (cy - point.y) / pixels;
+      var best = -1, distance = Infinity;
+      for (var i = 0; i < sweep.x.length; i++) {
+        var dx = x - sweep.x[i], dy = y - sweep.y[i], squared = dx * dx + dy * dy;
+        if (squared < distance) { best = i; distance = squared; }
+      }
+      if (best < 0 || distance > Math.max(0.0025, (Math.hypot(x, y) * 0.03) ** 2)) {
+        readout.textContent = hint;
+        return;
+      }
+      var payload = sweep.payload, ray = Math.floor(best / payload.nGates);
+      var range = sweep.ranges[payload.rangePerRay ? best : best % payload.nGates];
+      var height = range * Math.sin(sweep.el[ray] * Math.PI / 180);
+      var value = sweep.values[best], intensity = sweep.intensity[best];
+      var azimuth = (sweep.az[ray] % 360 + 360) % 360;
+      var text = "Range " + (range / 1000).toFixed(2) + " km · Az " + azimuth.toFixed(1)
+        + "° · Height " + height.toFixed(0) + " m";
+      if (Number.isFinite(sweep.lat[ray]) && Number.isFinite(sweep.lon[ray])) {
+        text += " · " + sweep.lat[ray].toFixed(4) + ", " + sweep.lon[ray].toFixed(4);
+      }
+      text += " · " + (Number.isFinite(value) ? field + " " + value.toFixed(2) + " " + payload.units : "Masked");
+      if (Number.isFinite(intensity)) text += " · Intensity " + intensity.toFixed(4);
+      readout.textContent = text;
+    }
+
+    sel.addEventListener("change", function () { pickScan(+sel.value); });
+    follow.addEventListener("change", followClock);
+    fldSel.addEventListener("change", function () {
+      field = fldSel.value;
+      limits = null;
+      cmd("lidar", { action: "field", value: field }).catch(function () {});
+      loadSweep(index);
+    });
+    intSl.addEventListener("input", function () {
+      labelIntensity();
+      clearTimeout(intensityTimer);
+      intensityTimer = setTimeout(function () {
+        cmd("lidar", { action: "min_intensity", value: minIntensity() }).catch(function () {});
+        loadSweep(index);
+      }, 150);
+    });
+    draw.addEventListener("change", function () {
+      cmd("lidar", { action: "draw_map", value: draw.checked }).catch(function () {});
+    });
+    [low, high].forEach(function (input) {
+      input.addEventListener("change", function () {
+        if (Number.isFinite(low.valueAsNumber) && high.valueAsNumber > low.valueAsNumber) {
+          limits = [low.valueAsNumber, high.valueAsNumber];
+        }
+        paint();
+      });
+    });
+    cv.addEventListener("wheel", function (event) {
+      if (!sweep) return;
+      event.preventDefault();
+      var at = cursor(event), previous = readView();
+      var next = Math.max(0.25, Math.min(64, zoom * (event.deltaY < 0 ? 1.25 : 0.8)));
+      cx = at.x + (cx - at.x) * next / zoom;
+      cy = at.y + (cy - at.y) * next / zoom;
+      zoom = next;
+      tools.remember(previous, true);
+      paint();
+      showGate(at);
+    }, { passive: false });
+    cv.addEventListener("pointerdown", function (event) {
+      if (!sweep || event.button !== 0) return;
+      drag = { point: cursor(event), view: readView() };
+      cv.setPointerCapture(event.pointerId);
+    });
+    cv.addEventListener("pointermove", function (event) {
+      if (!sweep) return;
+      var at = cursor(event);
+      if (drag && cv.hasPointerCapture(event.pointerId)) {
+        cx += at.x - drag.point.x; cy += at.y - drag.point.y;
+        drag.point = at;
+        paint();
+      }
+      showGate(at);
+    });
+    cv.addEventListener("lostpointercapture", function () {
+      if (drag) tools.remember(drag.view);
+      drag = null;
+    });
+    cv.addEventListener("pointerleave", function () { readout.textContent = hint; });
+    cv.addEventListener("dblclick", resetView);
+    dlg.addEventListener("close", function () {
+      clearTimeout(intensityTimer);
+      if (scanWindow === dlg) {
+        scanWindow = null;
+        ui.followLidarScan = null;
+      }
+      dlg.remove();
+    });
+    document.body.appendChild(dlg);
+    dlg.show();
+    ui.followLidarScan = followClock;
+    followClock();
+    if (index < 0) loadSweep(info.index || 0);
+  }
+
+  var stareWindow;
+  async function openLidarStares() {
+    if (stareWindow) {
+      stareWindow.querySelector("button").focus();
+      return;
+    }
+    var info = await cmd("lidar", { action: "stares_info" }).catch(function () { return null; });
+    if (!info || !info.available || !info.lidars.length) {
+      Shell.status.message("No lidar stares for this date");
+      return;
+    }
+    if (stareWindow) return;
+
+    var dlg = stareWindow = el("dialog", "st-dialog wide st-lidar-plot");
+    var title = el("h2", "", "Doppler Lidar Vertical Stares");
+    title.id = "st-stares-title";
+    dlg.setAttribute("aria-labelledby", title.id);
+    var header = el("header", "st-profile-header");
+    header.append(title, btn("Close", "", function () { dlg.close(); }));
+    var bar = el("div", "st-row");
+    var instSel = el("select", "st-select");
+    instSel.setAttribute("aria-label", "Lidar instrument");
+    info.lidars.forEach(function (lidar) {
+      var option = el("option", "", lidar.label);
+      option.value = lidar.id;
+      instSel.appendChild(option);
+    });
+    if (info.lidars.some(function (lidar) { return lidar.id === info.picked; })) instSel.value = info.picked;
+    var fldSel = el("select", "st-select");
+    fldSel.setAttribute("aria-label", "Stare field");
+    var intensity = el("label", "st-slider-wrap", "Min intensity");
+    var intSl = el("input", "st-slider");
+    intSl.type = "range";
+    intSl.min = 0;
+    intSl.max = 60;
+    intSl.value = 10;
+    var intLbl = el("span", "st-muted", "1.010");
+    intensity.append(intSl, intLbl);
+    var pan = btn("PAN", "", function () {
+      panning = !panning;
+      pan.setAttribute("aria-pressed", String(panning));
+      cv.style.cursor = panning ? "grab" : "crosshair";
+    });
+    pan.setAttribute("aria-pressed", "false");
+    var resetView = btn("RESET VIEW", "", function () {
+      changeView(null, null);
+    });
+    bar.append(instSel, fldSel, intensity, pan, resetView);
+
+    var colors = el("div", "st-row");
+    function colorInput(label) {
+      var wrapper = el("label", "st-row", label), input = el("input", "st-input");
+      input.type = "number";
+      input.step = "any";
+      wrapper.appendChild(input);
+      colors.appendChild(wrapper);
+      return input;
+    }
+    var minColor = colorInput("Color min"), maxColor = colorInput("Color max");
+    var resetColors = btn("AUTO COLORS", "", function () {
+      colorRange = null;
+      draw();
+    });
+    var legend = el("span", "st-muted");
+    colors.append(resetColors, legend);
+
+    var wrap = el("div", "st-canvas-wrap");
+    var cv = el("canvas");
+    cv.width = 760;
+    cv.height = 380;
+    cv.setAttribute("aria-label", "Lidar vertical stare. Wheel or drag to zoom.");
+    var marker = el("span", "st-stare-marker");
+    marker.hidden = true;
+    var selection = el("span", "st-stare-selection");
+    selection.hidden = true;
+    wrap.append(cv, marker, selection);
+    var status = el("div", "st-muted", "Loading…");
+    status.setAttribute("role", "status");
+    var readout = el("output", "st-stare-readout");
+    function readView() { return [view || null, heightView || null]; }
+    function restoreView(next) {
+      heightView = next[1];
+      draw();
+      requestView(next[0]);
+    }
+    function changeView(time, height, wheel) {
+      var previous = readView();
+      heightView = height;
+      requestView(time, wheel);
+      tools.remember(previous, wheel);
+      draw();
+    }
+    var tools = plotTools(dlg, header, cv, "lidar-stare.png", readView, restoreView);
+    dlg.append(header, bar, colors, tools.row, status, wrap, readout);
+
+    var data, heights, means, view, heightView, colorRange, drag, wheelTimer;
+    var requestId = 0, panning = false;
+    var left = 48, right = 748, top = 22, bottom = 346;
+    var low, high, heightExtent;
+
+    function utc(sec) { return new Date(sec * 1000).toISOString().slice(11, 19) + "Z"; }
+    function xAt(sec) { return left + (sec - data.view[0]) / (data.view[1] - data.view[0]) * (right - left); }
+    function yAt(height) { return bottom - (height - low) / (high - low) * (bottom - top); }
+    function drawMarker() {
+      var x = data && state.clock ? xAt(state.clock.time / 1000) : NaN;
+      marker.hidden = !Number.isFinite(x) || x < left || x > right;
+      if (!marker.hidden) marker.style.left = (100 * x / cv.width) + "%";
+    }
+    function draw() {
+      if (!data) return;
+      var ctx = cv.getContext("2d");
+      var limits = colorRange || [data.vmin, data.vmax];
+      minColor.value = limits[0];
+      maxColor.value = limits[1];
+      legend.textContent = data.field + (data.units ? " (" + data.units + ")" : "");
+      var diverging = data.field === "velocity";
+      legend.style.borderBottom = "4px solid transparent";
+      legend.style.borderImage = "linear-gradient(90deg, " + [0, 0.5, 1].map(function (t) {
+        return "rgb(" + colorRamp(t, diverging).join(",") + ")";
+      }).join(", ") + ") 1";
+
+      var halfGate = heights.length > 1 ? (heights[1] - heights[0]) / 2 : 15;
+      heightExtent = [Math.max(0, heights[0] - halfGate), heights[heights.length - 1] + halfGate];
+      low = (heightView || heightExtent)[0];
+      high = (heightView || heightExtent)[1];
+      ctx.fillStyle = "#0f0f1a";
+      ctx.fillRect(0, 0, cv.width, cv.height);
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(left, top, right - left, bottom - top);
+      ctx.clip();
+      var range = limits[1] - limits[0] || 1;
+      for (var c = 0; c < data.nCols; c++) {
+        var x = xAt(data.t0 + c * data.width);
+        var width = xAt(data.t0 + (c + 1) * data.width) - x;
+        for (var g = 0; g < heights.length; g++) {
+          var value = means[c * heights.length + g];
+          if (!Number.isFinite(value)) continue;
+          var upper = g + 1 < heights.length ? (heights[g] + heights[g + 1]) / 2 : heightExtent[1];
+          var lower = g ? (heights[g] + heights[g - 1]) / 2 : heightExtent[0];
+          ctx.fillStyle = "rgb(" + colorRamp((value - limits[0]) / range, diverging).join(",") + ")";
+          ctx.fillRect(x, yAt(upper), width + 0.5, yAt(lower) - yAt(upper) + 0.5);
+        }
+      }
+      ctx.fillStyle = "#39D98A";
+      data.cloudBase.forEach(function (point) { ctx.fillRect(xAt(point.t), yAt(point.h), 2, 2); });
+      ctx.restore();
+
+      ctx.fillStyle = "#C6CEDD";
+      ctx.strokeStyle = "#596176";
+      ctx.font = "11px monospace";
+      ctx.strokeRect(left, top, right - left, bottom - top);
+      ctx.fillText("Height (km AGL)", 8, 14);
+      for (var i = 0; i <= 4; i++) {
+        var fraction = i / 4, height = low + fraction * (high - low);
+        ctx.fillText((height / 1000).toFixed(1), 12, yAt(height) + 4);
+        var sec = data.view[0] + fraction * (data.view[1] - data.view[0]);
+        ctx.textAlign = i === 0 ? "left" : i === 4 ? "right" : "center";
+        ctx.fillText(utc(sec), xAt(sec), bottom + 18);
+      }
+      ctx.textAlign = "left";
+      drawMarker();
+    }
+
+    async function fetchAndDraw() {
+      var id = ++requestId;
+      var args = { action: "stare_data", instrument: instSel.value, field: fldSel.value,
+        min_intensity: +intSl.value ? 1 + intSl.value / 1000 : null };
+      if (view) { args.t0 = view[0]; args.t1 = view[1]; }
+      try {
+        var result = await cmd("lidar", args);
+        if (id !== requestId || !dlg.open) return;
+        if (!result) { status.textContent = "Loading stare…"; return; }
+        data = result;
+        heights = decodeF32(data.heightsB64);
+        means = decodeF32(data.meansB64);
+        fldSel.replaceChildren();
+        data.fields.forEach(function (field) {
+          var option = el("option", "", field);
+          option.value = field;
+          fldSel.appendChild(option);
+        });
+        fldSel.value = data.field;
+        status.textContent = "";
+        draw();
+      } catch (error) {
+        if (id === requestId && dlg.open) status.textContent = error.message;
+      }
+    }
+    function requestView(next, debounce) {
+      view = next;
+      clearTimeout(wheelTimer);
+      requestId++;
+      readout.textContent = "";
+      if (debounce) wheelTimer = setTimeout(fetchAndDraw, 120);
+      else fetchAndDraw();
+    }
+    function position(event) {
+      var rect = cv.getBoundingClientRect();
+      return [(event.clientX - rect.left) * cv.width / rect.width,
+        (event.clientY - rect.top) * cv.height / rect.height];
+    }
+    function fractionAt(x) { return Math.max(0, Math.min(1, (x - left) / (right - left))); }
+    function heightFractionAt(y) { return Math.max(0, Math.min(1, (bottom - y) / (bottom - top))); }
+    function boundedView(start, span, extent) {
+      span = Math.min(extent[1] - extent[0], span);
+      start = Math.max(extent[0], Math.min(start, extent[1] - span));
+      return [start, start + span];
+    }
+    function zoomAt(fraction, factor, previous, extent, minSpan) {
+      var duration = previous[1] - previous[0];
+      var span = Math.max(minSpan, duration * factor);
+      return boundedView(previous[0] + (duration - span) * fraction, span, extent);
+    }
+
+    cv.addEventListener("wheel", function (event) {
+      if (!data) return;
+      var point = position(event);
+      if (point[0] < left || point[0] > right || point[1] < top || point[1] > bottom) return;
+      event.preventDefault();
+      var factor = event.deltaY < 0 ? 0.8 : 1.25;
+      var height = zoomAt(heightFractionAt(point[1]), factor, heightView || [low, high], heightExtent, 30);
+      changeView(zoomAt(fractionAt(point[0]), factor, view || data.view, data.span, 2), height, true);
+    }, { passive: false });
+    cv.addEventListener("pointerdown", function (event) {
+      if (!data || event.button !== 0) return;
+      var point = position(event);
+      if (point[0] < left || point[0] > right || point[1] < top || point[1] > bottom) return;
+      drag = { point: point, time: data.view, height: [low, high] };
+      cv.setPointerCapture(event.pointerId);
+    });
+    cv.addEventListener("pointerup", function (event) {
+      if (!drag) return;
+      var point = position(event);
+      var a = fractionAt(drag.point[0]), b = fractionAt(point[0]);
+      var c = heightFractionAt(drag.point[1]), d = heightFractionAt(point[1]);
+      var start = drag.time[0], span = drag.time[1] - start;
+      var base = drag.height[0], depth = drag.height[1] - base;
+      var next = view, height = heightView;
+      if (panning) {
+        next = boundedView(start + (a - b) * span, span, data.span);
+        height = boundedView(base + (c - d) * depth, depth, heightExtent);
+      } else {
+        if (Math.abs(a - b) * (right - left) >= 4) {
+          next = boundedView(start + Math.min(a, b) * span, Math.max(2, Math.abs(b - a) * span), data.span);
+        }
+        if (Math.abs(c - d) * (bottom - top) >= 4) {
+          height = boundedView(base + Math.min(c, d) * depth, Math.max(30, Math.abs(d - c) * depth), heightExtent);
+        }
+      }
+      if (next !== view || height !== heightView) changeView(next, height);
+    });
+    cv.addEventListener("lostpointercapture", function () {
+      drag = null;
+      selection.hidden = true;
+    });
+    cv.addEventListener("dblclick", function () { resetView.click(); });
+    cv.addEventListener("pointermove", function (event) {
+      var point = position(event);
+      if (drag && !panning) {
+        var x = left + fractionAt(point[0]) * (right - left);
+        var y = bottom - heightFractionAt(point[1]) * (bottom - top);
+        selection.style.left = 100 * Math.min(drag.point[0], x) / cv.width + "%";
+        selection.style.top = 100 * Math.min(drag.point[1], y) / cv.height + "%";
+        selection.style.width = 100 * Math.abs(drag.point[0] - x) / cv.width + "%";
+        selection.style.height = 100 * Math.abs(drag.point[1] - y) / cv.height + "%";
+        selection.hidden = false;
+      }
+      if (!data || point[0] < left || point[0] >= right || point[1] < top || point[1] > bottom) {
+        readout.textContent = "";
+        return;
+      }
+      var sec = data.view[0] + fractionAt(point[0]) * (data.view[1] - data.view[0]);
+      var height = low + (bottom - point[1]) / (bottom - top) * (high - low);
+      var gate = heights.reduce(function (nearest, value, i) {
+        return Math.abs(value - height) < Math.abs(heights[nearest] - height) ? i : nearest;
+      }, 0);
+      var column = Math.floor((sec - data.t0) / data.width);
+      var value = means[column * heights.length + gate];
+      readout.textContent = utc(sec) + " · " + Math.round(heights[gate]) + " m AGL · " +
+        (Number.isFinite(value) ? value.toFixed(2) + " " + data.units : "No data");
+    });
+    cv.addEventListener("pointerleave", function () { readout.textContent = ""; });
+
+    [minColor, maxColor].forEach(function (input) {
+      input.addEventListener("change", function () {
+        var min = minColor.valueAsNumber, max = maxColor.valueAsNumber;
+        if (Number.isFinite(min) && Number.isFinite(max) && min < max) colorRange = [min, max];
+        draw();
+      });
+    });
+    ui.onStareReady = function (msg) {
+      if (msg.instrument !== instSel.value) return;
+      if (msg.status === "ready") requestView(view);
+      else status.textContent = msg.text || msg.status;
+    };
+    ui.drawStare = drawMarker;
+    instSel.addEventListener("change", function () {
+      data = colorRange = heightView = null;
+      tools.clear();
+      cv.getContext("2d").clearRect(0, 0, cv.width, cv.height);
+      drawMarker();
+      status.textContent = "Loading stare…";
+      requestView(null);
+      cmd("lidar", { action: "stare_load", instrument: instSel.value }).catch(function () {});
+    });
+    fldSel.addEventListener("change", function () { colorRange = null; requestView(view); });
+    intSl.addEventListener("input", function () {
+      intLbl.textContent = +intSl.value ? (1 + intSl.value / 1000).toFixed(3) : "All";
+      requestView(view, true);
+    });
+    dlg.addEventListener("keydown", function (event) {
+      if (event.key === "Escape") { event.stopPropagation(); dlg.close(); }
+    });
+    dlg.addEventListener("close", function () {
+      clearTimeout(wheelTimer);
+      ui.onStareReady = ui.drawStare = stareWindow = null;
+      dlg.remove();
+    });
+    document.body.appendChild(dlg);
+    dlg.show();
+    fetchAndDraw();
   }
 
   // --- Provider drawers (e.g. NSSL) ------------------------------------------------------------
