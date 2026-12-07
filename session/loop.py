@@ -93,12 +93,11 @@ class LoopSession:
       vehicle_past(vehicle_id, lat, lon, label): this vehicle was here at the loop time
       vehicle_gone(vehicle_id): no fix yet at the loop time
       vehicles_live(): markers go back to live positions
-      go_live(source): the driver's drawer jumps to its latest frame
     """
 
     EVENTS = ("time_changed", "vehicles_changed", "chip", "satellite_synced",
               "satellite_frame", "satellite_live", "satellite_dim", "satellite_no_frame",
-              "vehicles_past", "vehicle_past", "vehicle_gone", "vehicles_live", "go_live")
+              "vehicles_past", "vehicle_past", "vehicle_gone", "vehicles_live")
 
     def __init__(self, inputs: LoopInputs | None = None, clock=time.monotonic):
         for name in self.EVENTS:
@@ -247,9 +246,6 @@ class LoopSession:
         elif was_synced and not synced:
             self.follow_satellite(None)
             self.publish_satellite()
-
-    def return_to_live(self) -> None:
-        self.go_live.emit(self._source)
 
     # ── followers ───────────────────────────────────────────────────────
 

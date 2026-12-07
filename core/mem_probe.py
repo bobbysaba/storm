@@ -122,20 +122,3 @@ def system_memory_mb() -> tuple[float, float]:
         return total, -1.0
     except Exception:
         return -1.0, -1.0
-
-
-def log_delta(label: str, rss_before: float, rss_after: float, elapsed_ms: float) -> None:
-    """Log how much a single operation pushed the process's peak RSS.
-
-    A positive delta means the operation touched new pages the allocator
-    never gave back to the OS -- that's the actual growth signal we're
-    hunting for, not just "how much RAM is in use right now."
-    """
-    if rss_before < 0 or rss_after < 0:
-        log.info("[memprobe] %s: rss unavailable in %.0f ms", label, elapsed_ms)
-        return
-    delta = rss_after - rss_before
-    log.info(
-        "[memprobe] %s: peak RSS %.0f -> %.0f MB (delta %+.0f) in %.0f ms",
-        label, rss_before, rss_after, delta, elapsed_ms,
-    )

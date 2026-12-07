@@ -78,6 +78,21 @@ def test_an_empty_retained_payload_deletes_the_item(sync_cls, item, kind, recv, 
     assert gone == [item.id]
 
 
+@pytest.mark.parametrize("sync_cls,item,kind,recv,deleted", _items())
+def test_a_message_only_touches_the_item_its_topic_names(sync_cls, item, kind, recv, deleted):
+    client, _ = _client()
+    sync = sync_cls(client)
+    got, gone = [], []
+    getattr(sync, recv).connect(got.append)
+    getattr(sync, deleted).connect(lambda item_id, *_: gone.append(item_id))
+
+    other = f"storm/{kind}/someone-else"
+    client.message_received.emit(other, json.dumps(item.to_dict()).encode())
+    client.message_received.emit(other, json.dumps({"id": item.id, "deleted": True}).encode())
+    assert got == []
+    assert gone == ["someone-else"]
+
+
 def test_an_empty_retained_scan_sector_hides_it():
     client, _ = _client()
     sync = ScanSectorSync(client)

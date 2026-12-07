@@ -1,4 +1,4 @@
-// The layers pill, as the desktop's (ui/widgets/layer_order_pill.py): the layers
+// The layers pill, as the app's (webapp/static/shell.js): the layers
 // that are on, top first, moved up and down and then applied. The order is this
 // visitor's and is kept in their browser.
 (function () {

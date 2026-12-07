@@ -82,7 +82,7 @@ def parse_clamps_wind_netcdf(data: bytes, platform_id: str) -> list[VADProfile]:
     Each level's intensity (SNR + 1) is kept on the profile, not filtered
     on here: above the aerosol layer a VAD fits noise (r_sq stays near 1),
     and the VAD window hides levels under a floor the user can move
-    (ui/dialogs/vad_dialog.py; CLAMPS2's good winds sit near 1.002).
+    (webapp/static/vad.js; CLAMPS2's good winds sit near 1.002).
     """
     import numpy as np
     import xarray as xr

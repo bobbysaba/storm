@@ -9,9 +9,11 @@ from pathlib import Path
 from uuid import uuid4
 
 import config
+import log_context
 import runtime_flags
 import settings as storm_settings
 from core import case_package, perf_log
+from core.timers import RepeatingTimer
 from session import state as session_state
 from session.availability import AvailabilityFeed, finder_schema, snapshot_payload
 from session.context_menu import ContextMenuSession
@@ -29,12 +31,13 @@ from webapp.tiles import Tiles
 
 log = logging.getLogger(__name__)
 
-# the map page's calls up to Python: ui/map/bridge.py's slots, which the page
-# (web/static/shim.js) forwards as ``bridge``. A test keeps the two in step.
+# the map page's calls up to Python, which the page (web/static/shim.js)
+# forwards as ``bridge``; the pointer, the right-click menu and hazard text
+# stay in the page. A test keeps the two in step.
 BRIDGE_SLOTS = frozenset({
-    "on_map_click", "on_map_move", "on_feature_click", "on_annotation_click",
+    "on_map_click", "on_annotation_click",
     "on_annotation_drag_end", "on_drawing_drag_end", "on_storm_cone_drag_end",
-    "on_storm_cone_place_drag_end", "on_private_pin_route", "on_context_menu",
+    "on_storm_cone_place_drag_end", "on_private_pin_route",
     "on_track_point_add", "on_track_point_select", "on_track_point_move",
     "on_private_pin_copy", "on_storm_cone_click", "on_map_dblclick", "on_drawing_click",
     "on_radar_station_click", "on_lidar_location_click", "on_js_console",
@@ -43,9 +46,20 @@ BRIDGE_SLOTS = frozenset({
     "on_map_pick_for_route",
 })
 
+_page_log = logging.getLogger("webapp.page")
+
+
+def _page_console(line="", *_rest) -> None:
+    """The map page's console line ("error ...", "warn ...", "log ..."):
+    warnings and errors go in STORM's log, the rest only when debugging."""
+    level, _, text = str(line).partition(" ")
+    _page_log.log(logging.WARNING if level in ("warn", "error") else logging.DEBUG,
+                  "%s: %s", level, text[:2000])
+
+
 MAX_BODY = 1 << 20          # a command is small; a megabyte is already odd
 MAX_UPLOAD = 512 << 20      # studio binary exports (MP4 / PNG frames)
-MAX_KEY = 200
+SESSION_SAVE_MS = 60_000   # the last-session view is saved this often, and at unlaunch
 
 
 class App:
@@ -84,6 +98,7 @@ class App:
         self._slots: dict[str, list] = {}
         self._quit = threading.Event()
         self._lock = threading.RLock()
+        self._session_timer = RepeatingTimer(self._save_session, SESSION_SAVE_MS)
         self._status_message = ""
         self._broker_tooltip = ""
         self._availability_gen = 0
@@ -212,6 +227,7 @@ class App:
             if self._availability is not None:
                 self._availability.cancel()
             self.launch = launch
+            log_context.set_case(f"archive {launch.archive_start:%Y-%m-%d}" if launch.archive_start else launch.mode)
             publisher = self._publisher = SessionPublisher(self.hub or Hub())
             if launch.mode in ("viewer", "monitor", "vehicle"):
                 from webapp.live import LiveMenuInputs, LiveRuntime
@@ -231,6 +247,7 @@ class App:
                 self.shell.menu = ContextMenuSession(LiveMenuInputs(self.runtime))
                 self.runtime.attach_slots(self)
                 self.runtime.start()
+                self._restore_session()
                 if launch.mode == "vehicle":
                     self.status.start_gps_check()
                 else:
@@ -250,6 +267,7 @@ class App:
                 self.shell.menu = ContextMenuSession(ArchiveMenuInputs(rt))
                 rt.attach_slots(self)
                 rt.start()
+                self._restore_session()
                 self._tell("gps", None)
                 self._tell("broker", None)
             palette.register(self.shell, self.runtime, hosted=self.hosted)
@@ -310,6 +328,8 @@ class App:
                 if self.hub is not None:
                     with self.hub.rebuild():
                         self._tell("update", dict(self.update))
+            self._save_session()
+            self._session_timer.stop()
             if self.runtime is not None:
                 self.runtime.stop()
                 self.runtime = None
@@ -487,12 +507,6 @@ class App:
         add("ping", lambda: "pong")
         add("bridge", self._bridge)
         add("quit", self._quit_cmd)
-        add("settings_get", lambda key, default=None: self.store.get(self._key(key), default))
-        add("settings_set", self._settings_set)
-        add("settings_remove", lambda key: self.store.remove(self._key(key)))
-        add("session_load", lambda mode: session_state.load(self._mode(mode), self.store))
-        add("session_save", self._session_save)
-        add("session_clear", lambda mode: session_state.clear(self._mode(mode), self.store))
         # the launch page
         add("state", lambda: {"launched": self.launch is not None,
                               "mode": self.launch.mode if self.launch else None,
@@ -517,6 +531,7 @@ class App:
         add("context_menu", self._context_menu)
         add("text_scale_set", lambda percent: self._shell_call("set_text_scale", percent))
         add("pins_set", lambda keys: self._shell_call("set_pins", keys))
+        add("drawers_open", lambda keys: self._shell_call("set_open_drawers", keys))
         add("layer_order_set", lambda order: self._shell_call("set_layer_order", order))
         add("loop_vehicles_set", lambda on: self._shell_call("set_loop_vehicles", on))
         add("no_webgl_set", self._set_no_webgl)
@@ -552,28 +567,29 @@ class App:
         add("provider_drawer", lambda action, key, item="", value=None:
             self._need_archive().cmd_provider_drawer(action, key, item, value))
 
-    @staticmethod
-    def _key(key) -> str:
-        if not isinstance(key, str) or not 0 < len(key) <= MAX_KEY:
-            raise CommandError("a settings key is a short string")
-        return key
+    # -- last session (session/state.py) ----------------------------------------
 
-    @staticmethod
-    def _mode(mode) -> str:
-        if mode not in session_state.MODES:
-            raise CommandError(f"no mode {mode!r}")
-        return mode
-
-    def _settings_set(self, key, value) -> None:
+    def _restore_session(self) -> None:
+        """Bring back this mode's last view, then keep saving it."""
+        if self.hosted or self.runtime is None:
+            return
         try:
-            self.store.set(self._key(key), value)
-        except (TypeError, ValueError):
-            raise CommandError("a settings value is JSON") from None
+            self.runtime.restore_session(session_state.load(self.launch.mode, self.store))
+        except Exception:
+            log.exception("could not restore the last session")
+        self._session_timer.start()
 
-    def _session_save(self, mode, state) -> None:
-        if not isinstance(state, dict):
-            raise CommandError("a saved session is an object")
-        session_state.save(self._mode(mode), state, self.store)
+    def _save_session(self) -> None:
+        # only once restored: a launch that fails partway would save its defaults
+        with self._lock:
+            if self.hosted or not self._session_timer.active or self.runtime is None or self.shell is None:
+                return
+            try:
+                state = self.runtime.session_state()
+                state["drawers"] = list(self.shell.open_drawers)
+                session_state.save(self.launch.mode, state, self.store)
+            except Exception:
+                log.exception("could not save the session")
 
     def _quit_cmd(self) -> None:
         self._deny_hosted()
@@ -585,6 +601,9 @@ class App:
             raise CommandError(f"no bridge slot {slot!r}")
         if not isinstance(args, list):
             raise CommandError("a slot's arguments are a list")
+        if slot == "on_js_console":
+            _page_console(*args)
+            return
         for fn in list(self._slots.get(slot, ())):
             try:
                 fn(*args)

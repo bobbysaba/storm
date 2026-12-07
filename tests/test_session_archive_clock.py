@@ -68,11 +68,6 @@ def test_scrubbing_pauses_and_goes_there():
     assert not clock.is_playing and clock.current_time == start + timedelta(hours=1)
 
 
-def test_a_slider_position_is_a_time_from_the_window_start():
-    session, clock, _ = make()
-    assert session.time_at(90) == clock.window[0] + timedelta(seconds=90)
-
-
 def test_scan_buttons_do_nothing_before_the_index_loads():
     session, clock, _ = make()
     session.jump_to_scan(1)

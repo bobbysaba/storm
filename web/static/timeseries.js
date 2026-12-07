@@ -1,5 +1,5 @@
 // The vehicle timeseries window, drawn as the desktop's
-// (ui/dialogs/vehicle_timeseries_dialog.py): temperature and dewpoint, wind
+// (webapp/static/live.js): temperature and dewpoint, wind
 // speed and direction, and pressure, for up to three vehicles.
 (function () {
   var cfg = window.STORM_WEB;

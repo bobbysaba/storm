@@ -1,5 +1,5 @@
 """Downloads and catalog listings for the FRDD/CLAMPS sources on NSSL THREDDS
-(lidar winds, TROPoe, sondes, trailer surface met, CopterSonde, raw lidar).
+(lidar winds, TROPoe, sondes, trailer surface met, raw lidar).
 
 Same rules as the one-second FOFS files (vehicle_obs_archive_fetcher.py):
 STORM's NSSL SSL context, a browser-like User-Agent, retries on timeouts and

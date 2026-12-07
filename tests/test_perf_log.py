@@ -24,11 +24,10 @@ def test_off_by_default_and_harmless():
     perf_log.event("radar.decode", ms=1)                 # nothing happens, nothing raises
     with perf_log.timed("lidar.render") as info:
         info["rays"] = 3
-    perf_log.note_ui_lag(5000)
     assert perf_log.path() is None
 
 
-def test_records_steps_samples_and_stalls(log_dir):
+def test_records_steps_and_samples(log_dir):
     import time
     path = perf_log.start(root=log_dir, argv=["main.py", "--perf-log"])
     assert path is not None and path.parent == log_dir / "perf_logs"
@@ -40,7 +39,6 @@ def test_records_steps_samples_and_stalls(log_dir):
     with pytest.raises(ValueError):
         with perf_log.timed("lidar.parse"):
             raise ValueError("bad file")
-    perf_log.note_ui_lag(1200)
     time.sleep(0.2)                                       # a few samples
     perf_log.stop()
     records = [json.loads(line) for line in path.read_text().splitlines()]
@@ -51,13 +49,11 @@ def test_records_steps_samples_and_stalls(log_dir):
     lidar = next(r for r in records if r["kind"] == "lidar.render")
     assert lidar["rays"] == 3852 and lidar["field"] == "velocity" and lidar["ok"] is True and "ms" in lidar
     assert next(r for r in records if r["kind"] == "lidar.parse")["ok"] is False
-    assert any(r["kind"] == "ui_stall" and r["ms"] == 1200 for r in records)
     sample = next(r for r in records if r["kind"] == "sample")
-    assert {"rss_mb", "peak_mb", "cpu_pct", "ui_lag_max_ms"} <= set(sample)
+    assert {"rss_mb", "peak_mb", "cpu_pct", "threads"} <= set(sample)
 
     report = summarize(_load(path))
     assert "Radar decode" in report and "4096 px cropped" in report and "Lidar sweep image" in report
-    assert "froze 1 times" in report
 
 
 def test_requested_by_flag_or_environment(monkeypatch):
@@ -73,18 +69,3 @@ def test_a_log_cut_off_by_a_crash_still_summarizes(tmp_path):
     log.write_text('{"t":0,"kind":"system","computer":"TB"}\n{"t":1,"kind":"radar.decode","ms":900}\n{"t":2,"kin')
     report = summarize(_load(log))
     assert "Radar decode" in report and "no end line" in report
-
-
-def test_a_freeze_records_what_the_main_thread_was_running(log_dir):
-    import time
-    path = perf_log.start(root=log_dir)
-    perf_log.note_ui_lag(0)                       # a heartbeat, then the main thread is busy
-
-    def slow_main_thread_work():
-        time.sleep(1.4)
-    slow_main_thread_work()
-    perf_log.stop()
-    stacks = [json.loads(line) for line in path.read_text().splitlines()
-              if '"ui_stall_stack"' in line]
-    assert stacks and stacks[0]["frozen_s"] >= 1.0
-    assert any("slow_main_thread_work" in frame for frame in stacks[0]["stack"])

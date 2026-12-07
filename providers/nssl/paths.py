@@ -114,19 +114,6 @@ def raw_lidar_stream(prefix: str, product: str, unit: str) -> str:
     return f"{prefix}dl{product}{unit}.b1"
 
 
-# CopterSonde (OU), only under the PERiLS campaign folders. Checked 2026-09 (fork):
-# FRDD/UAS, FRDD/CopterSonde, FRDD/CLAMPS/CopterSonde and RRDD/CopterSonde are 404.
-PERILS = f"{CLAMPS}/campaigns/PERiLS"
-PERILS_IOPS = (
-    ("2022", "IOP1"), ("2022", "IOP2"), ("2022", "IOP4"),
-    ("2023", "IOP1"), ("2023", "IOP2"), ("2023", "IOP3"), ("2023", "IOP4"), ("2023", "IOP5"),
-)
-
-
-def coptersonde_iop(year: str, iop: str) -> str:
-    return f"{PERILS}/{year}/CopterSonde/v1/{iop}"
-
-
 def all_folders() -> list[tuple[str, str, str, bool]]:
     """(what, host, path, required) for every NSSL folder STORM reads, for the
     checker (scripts/check_data_sources.py) and the tests. TROPoe variants

@@ -7,6 +7,29 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [4.0.1] - 2026-12-07
+
+### Fixed
+- Each mode brings back its last view again: radar product, opacity and data (and the site in MONITOR), satellite sector, band and opacity, SPC day and product, watches, MDs, NWS warnings, CWA, surface sources and plots, contour fields, and the open drawers. ARCHIVE keeps satellite and hazards. The view is saved every minute and when STORM leaves the mode.
+- The CONTOURS drawer has its fields (in columns by group) and runs (first, previous, next, latest) again. Contour run and field lists no longer fail to reach the page.
+- RADAR greys out CC and KDP at sites that don't have them.
+- Dragging the map while following a vehicle turns FOLLOW off on the server too, so the vehicle list shows it.
+- Lite mode thins surface stations again, and each station source's `fresh_min` colors its plots.
+- The internet indicator tries HTTPS before DNS, so networks that block outside DNS servers no longer show NO INTERNET.
+- Map labels with characters STORM has no glyphs for (Cherokee in Oklahoma) no longer log 404s.
+- The map page's console warnings and errors go in STORM's log.
+- `kind = "overlay"` sources show on the map again, both URL and code-provider overlays, with their `style`. ARCHIVE shows only the ones with `archive = true`.
+- PREV LOCS reads `[map] deployment_locations` from a URL as well as a file. A file or URL it can't read is logged and no longer stops LIVE from starting.
+- The LIVE storm-track editor shows points while you edit, even with POINTS off, as ARCHIVE does.
+- The Error Log (`storm_errors.log`) and the crash log (`storm_fault.log`) are written again. Each line carries a run ID and the open case.
+- Saving a Video Studio project no longer leaves a cut-off file if STORM stops mid-save.
+- A shared annotation, drawing or storm cone message changes only the item its MQTT topic names. A message whose `id` names a different item could delete or replace that item.
+
+### Removed
+- Code left from the Qt interface: the adaptive radar grid settings, the UI-freeze recorder in `--perf-log`, the sounding label registry, `ui/app/overlay_geometry.py`, and session methods nothing called. `build_map_html` no longer defaults to the desktop's `storm://app` base, so callers pass `base` and `head`.
+- The unused PERiLS CopterSonde reader (`providers/nssl/archive/coptersonde_archive_fetcher.py`) and its THREDDS paths. Case packages still read the old `coptersonde` kind as `uas`.
+- Tests that could not fail: three that blocked PyQt6, which the environment doesn't install, and one for a settings-copy branch nothing reaches.
+
 ## [4.0.0] - 2026-12-07
 
 **STORM now runs in your browser.** VIEWER, MONITOR, VEHICLE, ARCHIVE, and Video Studio run in a browser tab backed by a local STORM server. This release retires the Qt desktop interface.

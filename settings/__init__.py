@@ -295,7 +295,7 @@ def _parse_vehicle_aliases(raw) -> tuple[tuple[str, str], ...]:
     return out
 
 
-# the icons STORM draws (ui/launch/icons.py)
+# the vehicle icons STORM draws (ui/map/map_template.html, the launch page)
 VEHICLE_ICON_TYPES = ("car", "drone", "mesonet", "lidar", "radar", "hailcam", "balloon")
 
 

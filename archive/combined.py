@@ -1,8 +1,8 @@
 """Several providers' ARCHIVE instruments behind one object: a team's own
 lidar (the archive_lidar hook) beside a provider drawer's (NSSL's), and
 their wind profiles (archive_wind_profiles) likewise. The window talks to
-one lidar fetcher and one wind-profile fetcher (ui/app/main_window_lidar.py,
-main_window_instruments.py); these give it that, routing each lidar's
+one lidar fetcher and one wind-profile fetcher (webapp/archive.py); these
+give it that, routing each lidar's
 requests to the fetcher it came from.
 
 lidar() / wind_profiles() hand back None for none and the fetcher itself

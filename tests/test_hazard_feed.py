@@ -1,17 +1,12 @@
 """HazardFeed, and HazardFetcher (its Qt side). Payload size: server-side coordinate rounding, compact JSON, no raw-byte cache."""
 import json
-import subprocess
-import sys
 from email.message import Message
-from pathlib import Path
 from unittest import mock
 from urllib.error import HTTPError, URLError
 
 import pytest
 
 from data.hazards import feed as hf
-
-ROOT = Path(__file__).resolve().parents[1]
 
 
 @pytest.mark.parametrize("url", [
@@ -96,13 +91,6 @@ def test_a_listener_that_raises_does_not_stop_the_others():
     f.fetch_error.connect(got.append)
     f.fetch_error.emit("x")
     assert got == ["x"]
-
-
-def test_hazards_import_without_qt():
-    code = ("import sys; sys.modules['PyQt6'] = None\n"
-            "import data.hazards.feed, data.hazards.discussion\n"
-            "data.hazards.feed.HazardFeed()")
-    subprocess.run([sys.executable, "-c", code], cwd=ROOT, check=True)
 
 
 def _serve(pages):

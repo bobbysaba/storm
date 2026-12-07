@@ -1,5 +1,5 @@
 // Observation trails, ARCHIVE only: the controls at the bottom of the VEHICLES
-// panel (ui/controls/trail_controls.py) and the trails themselves, as
+// panel (webapp/static/live.js) and the trails themselves, as
 // core/trails.py builds them. The server works out each quantity's values once
 // (web/replay/archive.py); this windows them to the visitor's clock.
 (function (root) {

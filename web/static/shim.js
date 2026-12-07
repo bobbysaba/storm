@@ -136,23 +136,14 @@
       });
     };
     window.stormCommand = function (cmd, args) { return send(cmd, args || {}); };
-    var moveTimer = 0, moveArgs = null;
+    // these belong to this tab: hazard text, the pointer, the right-click menu
+    var PAGE_ONLY = ["on_feature_click", "on_map_move", "on_context_menu"];
     Object.keys(bridge).forEach(function (name) {
+      if (PAGE_ONLY.indexOf(name) >= 0) return;
       var local = bridge[name];
       bridge[name] = function () {
         local.apply(null, arguments);
-        if (name === "on_feature_click") return; // hazard text belongs to this tab
-        var args = Array.prototype.slice.call(arguments);
-        if (name === "on_map_move") {
-          // the pointer moves constantly: the server hears where it settled
-          moveArgs = args;
-          if (!moveTimer) moveTimer = setTimeout(function () {
-            moveTimer = 0;
-            send("bridge", { slot: name, args: moveArgs }).catch(function () {});
-          }, 500);
-          return;
-        }
-        send("bridge", { slot: name, args: args }).catch(function () {});
+        send("bridge", { slot: name, args: Array.prototype.slice.call(arguments) }).catch(function () {});
       };
     });
   }

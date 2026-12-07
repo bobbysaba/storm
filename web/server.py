@@ -58,7 +58,7 @@ def page_layers() -> dict:
             "onTop": ALWAYS_ON_TOP}
 
 
-# the desktop scales its text, not its boxes (ui/text_scale.py)
+# the app scales its text, not its boxes (the settings pill's text size)
 _FONT_PX = re.compile(r"(?<![\w-])(font(?:-size)?:\s*(?:\d{3}\s+)?)(\d+(?:\.\d+)?)px")
 
 
@@ -326,7 +326,11 @@ def make_server(hub: Hub, host: str, port: int, public_url: str | None,
             elif path.startswith("/static/") or path.startswith("/web/"):
                 folder, name = (STATIC, path[8:]) if path.startswith("/static/") else (WEB_STATIC, path[5:])
                 file = _file_under(folder, name)
-                if file is None:
+                if file is None and folder is STATIC and name.startswith("fonts/") and name.endswith(".pbf"):
+                    # a glyph range STORM doesn't ship (Cherokee in an Oklahoma
+                    # label): an empty one, which MapLibre skips
+                    self._send(200, b"", CONTENT_TYPES[".pbf"], head, cache="public, max-age=86400")
+                elif file is None:
                     self._send(404, b"not found", "text/plain", head)
                 else:
                     ctype = CONTENT_TYPES.get(file.suffix.lower(), "application/octet-stream")

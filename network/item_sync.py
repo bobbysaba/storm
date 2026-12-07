@@ -78,16 +78,18 @@ class ItemSync:
             log.warning("%s: JSON parse error: %s", self._name, e)
             return
 
+        # the topic names the item: a message can't delete or replace another one
         if data.get("deleted"):
-            item_id = data.get("id", "")
-            if item_id:
-                log.debug("%s: remote delete %s", self._name, item_id)
-                self._deleted(item_id, data.get("deleted_at", ""))
+            log.debug("%s: remote delete %s", self._name, topic_id)
+            self._deleted(topic_id, data.get("deleted_at", ""))
         else:
             try:
                 item = self.ITEM.from_dict(data)
             except Exception as e:
                 log.warning("%s: from_dict error: %s", self._name, e)
+                return
+            if item.id != topic_id:
+                log.warning("%s: %s carries id %s; ignored", self._name, topic, item.id)
                 return
             log.debug("%s: remote item %s", self._name, item.id)
             self._received(item)

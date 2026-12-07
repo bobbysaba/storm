@@ -6,14 +6,11 @@ Settings that already persist on their own (window geometry, pins, drawer mode,
 text scale, layer order, NWS filters) are not repeated here.
 
 The store is anything with ``get(key, default)``, ``set(key, value)`` and
-``remove(key)``: the server's ``SettingsStore`` (webapp/store.py), or the
-desktop's ``QSettings`` through ``ui/session_state.py``. The value is a JSON
-string either way, so the two stores hold the same thing.
+``remove(key)``, such as the server's ``SettingsStore`` (webapp/store.py). The
+value is a JSON string.
 """
 import json
 import logging
-
-from core.modes import ARCHIVE, MODES, MONITOR, VEHICLE, VIEWER, mode_key  # noqa: F401 (re-exported)
 
 log = logging.getLogger(__name__)
 

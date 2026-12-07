@@ -69,7 +69,7 @@ def relay_broker(client, hub: Hub, configured: bool) -> None:
 
 def describe(v, age_min: float) -> dict:
     """What the vehicle panel shows for one vehicle, worded and in the units the
-    desktop uses (ui/app/main_window_vehicles.py)."""
+    app uses (webapp/live.py)."""
     obs = v.latest_obs
     temp = lambda c: "--" if c is None else f"{units.temp(c):.0f}{units.temp_label()}"
     wind = (f"{obs.wind_speed_ms * 1.94384:.0f}kt @ {obs.wind_dir_deg:.0f}°"

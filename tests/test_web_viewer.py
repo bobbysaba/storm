@@ -110,7 +110,8 @@ def test_the_shim_has_every_bridge_slot():
     from webapp.app import BRIDGE_SLOTS
     shim = (ROOT / "web" / "static" / "shim.js").read_text(encoding="utf-8")
     listed = set(re.findall(r'^\s+"(on_\w+)",?$', shim, re.M)) | set(re.findall(r"bridge\.(on_\w+) =", shim))
-    assert len(BRIDGE_SLOTS) == 29 and listed == BRIDGE_SLOTS
+    page_only = {"on_feature_click", "on_map_move", "on_context_menu"}
+    assert len(BRIDGE_SLOTS) == 26 and listed - page_only == BRIDGE_SLOTS
 
 
 # --- the page --------------------------------------------------------------------
@@ -132,15 +133,6 @@ def test_the_web_page_has_no_qt_in_it(tmp_path, monkeypatch):
     assert page.index("shim.js") < page.index("viewer.js") < page.index("maplibre-gl.js") + 10_000
     assert "https://example.org/demo/storm/static/cwa_boundaries.geojson" in page
     assert page.count("https://example.org/demo/storm/plots/") == 1
-
-
-def test_the_default_map_page_builds():
-    import ui.map.html as html
-    page = html.build_map_html()
-    assert "qrc:" not in page
-    for url in ("storm://app/static/cwa_boundaries.geojson", "storm://app/plots/", "storm://app/radar/gl/"):
-        assert url in page
-    assert "__STORM_" not in page and "web/viewer" not in page
 
 
 # --- relay -----------------------------------------------------------------------
@@ -238,6 +230,9 @@ def test_the_server_serves_the_page_and_its_assets(running):
     assert (resp.status, resp.getheader("Content-Type")) == (200, "text/javascript") and len(body) > 100_000
     assert _get(port, "/web/viewer.js")[0].getheader("Content-Type") == "text/javascript"
     assert _get(port, "/static/fonts/Noto%20Sans%20Regular/0-255.pbf")[0].status == 200
+    resp, body = _get(port, "/static/fonts/Noto%20Sans%20Bold/4864-5119.pbf")    # a range STORM doesn't ship
+    assert (resp.status, body) == (200, b"")
+    assert _get(port, "/static/fonts/missing.txt")[0].status == 404
     assert _get(port, "/static/maplibre-gl.js", "HEAD")[1] == b""
     assert _get(port, "/favicon.ico")[0].status == 204
     assert json.loads(_get(port, "/healthz")[1]) == {"clients": 0}
@@ -372,17 +367,7 @@ def test_text_size_scales_only_font_sizes():
     assert not _FONT_PX.search(css)
 
 
-# --- without Qt ------------------------------------------------------------------
-
-def test_the_viewer_runs_without_qt():
-    code = ("import sys; sys.modules['PyQt6'] = None\n"
-            "import web.__main__, web.server, web.relay, web.hub, web.radar\n"
-            "from web.hub import Hub\n"
-            "from web.relay import VehicleBoard\n"
-            "from web.server import build_page\n"
-            "assert b'viewer.js' in build_page('http://x')\n")
-    subprocess.run([sys.executable, "-c", code], cwd=ROOT, check=True)
-
+# --- command line ----------------------------------------------------------------
 
 def test_listening_on_all_interfaces_needs_a_public_url():
     done = subprocess.run([sys.executable, "-m", "web", "--host", "0.0.0.0"], cwd=ROOT,

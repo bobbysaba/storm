@@ -35,20 +35,6 @@ def dates_by_site(snapshot, sites) -> dict[str, frozenset[date]]:
     }
 
 
-def match_dates(by_site, chosen=(), require_all: bool = True, years=None, months=(), campaign_years=None):
-    """Dates that pass every filter."""
-    pools = [by_site.get(s, frozenset()) for s in chosen] or list(by_site.values())
-    if not pools:
-        return frozenset()
-    dates = frozenset.intersection(*pools) if chosen and require_all else frozenset().union(*pools)
-    return frozenset(
-        d for d in dates
-        if (years is None or years[0] <= d.year <= years[1])
-        and (not months or d.month in months)
-        and (campaign_years is None or d.year in campaign_years)
-    )
-
-
 def finder_schema(platforms=None) -> dict:
     """Static campaign & grouped site/family metadata for the case finder UI."""
     sites = platforms_by_site(platforms)

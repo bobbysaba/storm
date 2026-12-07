@@ -2,10 +2,13 @@
 from __future__ import annotations
 
 import json
+import logging
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 from data.sources import Source
+
+log = logging.getLogger(__name__)
 
 _HEADERS = {"User-Agent": "Mozilla/5.0 STORM/1.0", "Accept": "application/geo+json, application/json"}
 _GEOMETRIES = {"Point", "MultiPoint", "LineString", "MultiLineString", "Polygon",
@@ -50,3 +53,18 @@ def fetch_overlay(source: Source) -> dict:
     except ValueError:
         raise OverlayError(f"{source.url} is not JSON") from None
     return feature_collection(data)
+
+
+def publish_overlays(hub, sources) -> None:
+    """Fetch each overlay source and send it to the map page. Blocks on the
+    network, so it runs on its own thread; a source that fails is logged and
+    left off."""
+    for source in sources:
+        try:
+            geojson = json.dumps(fetch_overlay(source))
+        except Exception as exc:  # noqa: BLE001 - a code provider's fetch() can raise anything
+            log.warning("overlay %s: %s", source.id, exc)
+            continue
+        hub.publish("stormSetSourceOverlay", [source.id, geojson, json.dumps(source.style)],
+                    key=f"overlay:{source.id}")
+        hub.status("source_toggle", {"id": source.id, "enabled": True}, key=f"source_toggle:{source.id}")

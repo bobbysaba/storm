@@ -11,13 +11,13 @@ def _tiles(path):
     conn.close()
 
 
-def test_local_tiles_are_served_by_storm_scheme(tmp_path, monkeypatch):
+def test_local_tiles_are_served_from_the_base(tmp_path, monkeypatch):
     path = tmp_path / "storm.mbtiles"
     _tiles(path)
     monkeypatch.setattr(html, "TILES_PATH", str(path))
     assert html.basemap_source() == "local"
-    page = html.build_map_html()
-    assert 'tiles: ["storm://app/tiles/{z}/{x}/{y}.pbf"],' in page
+    page = html.build_map_html("http://localhost", "")
+    assert 'tiles: ["http://localhost/tiles/{z}/{x}/{y}.pbf"],' in page
     assert html.ONLINE_TILEJSON not in page
     assert "__TILE_URL__" not in page
 
@@ -26,7 +26,7 @@ def test_missing_tiles_use_the_online_base_map(tmp_path, monkeypatch):
     path = tmp_path / "storm.mbtiles"
     monkeypatch.setattr(html, "TILES_PATH", str(path))
     assert html.basemap_source() == "online"
-    page = html.build_map_html()
+    page = html.build_map_html("http://localhost", "")
     assert f'url: "{html.ONLINE_TILEJSON}",' in page
     assert "__TILE_URL__" not in page
     assert not path.exists()            # checking never creates the file
@@ -44,7 +44,7 @@ def test_server_uses_its_own_tiles_directory(tmp_path, monkeypatch):
     tiles_dir.mkdir()
     _tiles(tiles_dir / "storm.mbtiles")
     monkeypatch.setattr(html, "TILES_PATH", str(tmp_path / "missing.mbtiles"))
-    page = html.build_map_html("http://localhost", tiles_dir=tiles_dir)
+    page = html.build_map_html("http://localhost", "", tiles_dir=tiles_dir)
     assert 'tiles: ["http://localhost/tiles/{z}/{x}/{y}.pbf"],' in page
     assert "Some local map tiles could not be loaded" in page
 
@@ -52,6 +52,6 @@ def test_server_uses_its_own_tiles_directory(tmp_path, monkeypatch):
 def test_unreadable_tiles_fall_back_online(tmp_path):
     path = tmp_path / "storm.mbtiles"
     path.write_bytes(b"not a database")
-    page = html.build_map_html(tiles_dir=tmp_path)
+    page = html.build_map_html("http://localhost", "", tiles_dir=tmp_path)
     assert f'url: "{html.ONLINE_TILEJSON}",' in page
     assert "The online basemap could not be loaded" in page

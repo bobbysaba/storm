@@ -1,6 +1,5 @@
 """C18 / C21: the archive sounding viewer's profile sources -- lidar truck
-sondes on THREDDS, CLAMPS TROPoe retrievals, PERiLS CopterSonde ascents --
-and the NSSL provider chain that tries them in turn."""
+sondes on THREDDS and CLAMPS TROPoe retrievals -- and the NSSL provider chain that tries them in turn."""
 from datetime import datetime, timedelta, timezone
 
 import numpy as np
@@ -8,13 +7,12 @@ import pytest
 
 from providers.nssl.archive import clamps_sonde_archive_fetcher as sonde
 from providers.nssl.archive import clamps_tropoe_archive_fetcher as tropoe
-from providers.nssl.archive import coptersonde_archive_fetcher as copter
 from providers.nssl.archive import sounding_archive_fetcher as archive
 from core.observation import Observation
 from core.sounding import Sounding, SoundingSet
 from providers.nssl import paths
 from providers.nssl.live import clamps_sounding_fetcher as live
-from tests.clamps_fakes import SKEWT, FakeThredds, coptersonde_file, tropoe_file
+from tests.clamps_fakes import SKEWT, FakeThredds, tropoe_file
 
 UTC = timezone.utc
 
@@ -69,7 +67,7 @@ def test_tropoe_takes_the_preferred_variant_and_all_its_files(monkeypatch, tmp_p
     fake.add(mwr_folder, f"{mwr_stream}.20220301.001005.nc", b"a less preferred variant")
 
     sset = tropoe.fetch_clamps_tropoe_soundings(datetime(2022, 3, 1, 23, tzinfo=UTC))
-    assert sset.source == "retrieval" and sset.is_retrieval
+    assert sset.source == "retrieval"
     assert sset.station_id == "CLAMPS1" and sset.station_name == "CLAMPS1 TROPoe (aeri.v2)"
     assert [s.valid_time.hour for s in sset.soundings] == [1, 13]
     assert [s.slot_offset for s in sset.soundings] == [0, 1]
@@ -148,64 +146,6 @@ def test_nearest_fix_is_within_a_minute():
     assert nearest_fix(track, t + timedelta(seconds=220)) is None
     assert nearest_fix(track, t - timedelta(seconds=181)) is None
     assert nearest_fix([], t) is None
-
-
-# -- CopterSonde ---------------------------------------------------------------------------
-
-def _ascent(tmp_path, start, name, lat=34.1):
-    return coptersonde_file(
-        tmp_path, _epoch(*start), [0.0, 30.0, 60.0, 90.0],
-        tdry_k=[293.15, 292.15, 291.15, 9.96921e36], td_c=[15.0, 14.0, 13.0, 0.0],
-        pres_pa=[100000.0, 99000.0, 98000.0, 9.96921e36], wspd=[5.0, 6.0, 7.0, 0.0],
-        wdir=[180.0, 270.0, 0.0, 0.0], alt_m=[100.0, 190.0, 280.0, 9.96921e36],
-        lat=[lat] * 3 + [9.96921e36], lon=[-90.2] * 3 + [9.96921e36], name=name)
-
-
-def test_coptersonde_converts_units_and_drops_trailing_fill(tmp_path):
-    snd = copter.parse_coptersonde_netcdf(_ascent(tmp_path, (2023, 3, 3, 2, 12), "a.cdf"), "Site1")
-    assert list(snd.temperature) == pytest.approx([20.0, 19.0, 18.0])
-    assert list(snd.pressure) == pytest.approx([1000.0, 990.0, 980.0])
-    assert list(snd.height) == pytest.approx([100.0, 190.0, 280.0])
-    # from the south, from the west, from the north
-    assert snd.u_wind == pytest.approx([0.0, 6.0, 0.0], abs=1e-9)
-    assert snd.v_wind == pytest.approx([5.0, 0.0, -7.0], abs=1e-9)
-    assert snd.valid_time == datetime(2023, 3, 3, 2, 12, tzinfo=UTC)
-
-
-def test_coptersonde_all_fill_is_none(tmp_path):
-    fill = 9.96921e36
-    data = coptersonde_file(tmp_path, _epoch(2023, 3, 3), [0.0], [fill], [0.0], [fill], [0.0], [0.0],
-                            [fill], [fill], [fill])
-    assert copter.parse_coptersonde_netcdf(data, "Site1") is None
-
-
-def test_coptersonde_groups_by_site_up_to_the_clock(monkeypatch, tmp_path):
-    fake = FakeThredds(monkeypatch)
-    folder = paths.coptersonde_iop("2023", "IOP1")
-    fake.add(folder, "LakeVillage5N939.c1.20230303.021238.cdf", _ascent(tmp_path, (2023, 3, 3, 2, 12, 38), "1.cdf"))
-    fake.add(folder, "LakeVillage5N939.c1.20230303.033714.cdf", _ascent(tmp_path, (2023, 3, 3, 3, 37, 14), "2.cdf"))
-    fake.add(folder, "Schlater5N963.c1.20230303.023000.cdf", _ascent(tmp_path, (2023, 3, 3, 2, 30), "3.cdf", lat=33.6))
-    fake.add(folder, "Schlater5N963.c1.20230303.050000.cdf", b"after the clock: never downloaded")
-    fake.add(folder, "Schlater5N963.c1.20230304.010000.cdf", b"another day")
-    fake.add(folder, "notes.txt", b"not an ascent")
-
-    sets = copter.fetch_coptersonde_soundings(datetime(2023, 3, 3, 4, tzinfo=UTC))
-    assert sorted(sets) == ["LakeVillage5N939", "Schlater5N963"]
-    lake = sets["LakeVillage5N939"]
-    assert lake.source == "uas" and lake.is_uas
-    assert [s.slot_offset for s in lake.soundings] == [0, 1]
-    assert [s.valid_time.strftime("%H%M") for s in lake.soundings] == ["0212", "0337"]
-    assert sets["Schlater5N963"].lat == pytest.approx(33.6)
-    assert not any("050000" in u or "20230304" in u for u in fake.file_requests())
-    # other years' IOP folders aren't even listed
-    assert not any("/2022/" in u for u in fake.requests)
-
-
-def test_coptersonde_outside_perils_years_asks_nothing(monkeypatch):
-    fake = FakeThredds(monkeypatch)
-    assert copter.fetch_coptersonde_soundings(datetime(2024, 4, 27, tzinfo=UTC)) == {}
-    assert fake.requests == []
-    assert copter.coptersonde_years() == {2022, 2023}
 
 
 # -- the NSSL provider: radiosondes and TROPoe, each on its own, no API ---------------------

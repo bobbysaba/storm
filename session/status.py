@@ -2,8 +2,8 @@
 and the update check.
 
 ``StatusSession`` decides what each indicator says and how it should look
-(``level`` is a ``ui.theme.set_pill_status`` key: ok, warn, error, off, accent,
-muted, deps) and says so as events. Where the pill is, and how it is drawn,
+(``level`` is a status pill level: ok, warn, error, off, accent, muted,
+deps) and says so as events. Where the pill is, and how it is drawn,
 is the front end's job.
 """
 import logging
@@ -59,14 +59,21 @@ BROKER_DISCONNECT_REASONS = {
 }
 
 
+# tried in turn; HTTPS first, since some networks block outside DNS servers
+NET_PROBES = (("1.1.1.1", 443), ("8.8.8.8", 443), ("1.1.1.1", 53))
+
+
 def probe_network(connect=socket.create_connection, clock=time.monotonic) -> str:
-    """"ok", "slow" or "none": a TCP connection to 1.1.1.1:53."""
-    try:
-        t0 = clock()
-        connect(("1.1.1.1", 53), timeout=2).close()
-    except OSError:
-        return "none"
-    return "slow" if clock() - t0 > SLOW_CONNECT_S else "ok"
+    """"ok", "slow" or "none": a TCP connection to the first of NET_PROBES
+    that answers."""
+    for address in NET_PROBES:
+        try:
+            t0 = clock()
+            connect(address, timeout=2).close()
+        except OSError:
+            continue
+        return "slow" if clock() - t0 > SLOW_CONNECT_S else "ok"
+    return "none"
 
 
 def gps_status(last_obs: float, now: float) -> tuple[str, str]:

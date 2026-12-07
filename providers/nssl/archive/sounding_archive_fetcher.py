@@ -1,8 +1,7 @@
 """Archive soundings with the NSSL provider, all from NSSL's THREDDS: the
 lidar truck's radiosondes and CLAMPS TROPoe retrievals, each fetched on its
 own, on top of the generic observed radiosondes
-(archive/fetchers/sounding_archive_fetcher.py). PERiLS CopterSonde ascents
-are withheld for now (providers/nssl/archive/drawer.py)."""
+(archive/fetchers/sounding_archive_fetcher.py)."""
 
 import logging
 import threading

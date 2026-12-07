@@ -163,20 +163,6 @@ class TrackSession:
                 + (f", motion {mean.short()}" if mean else "") + ") — open TRACK to see it")
         self.changed.emit()
 
-    def import_path(self, path: Path) -> None:
-        """Replace the track with a CSV (STORM's, MESO-VIEW's, any time / lat / lon table)."""
-        try:
-            points = read_track_csv(path)
-        except (OSError, ValueError) as exc:
-            self.notice.emit(f"Track import failed: {exc}")
-            return
-        if not points:
-            self.notice.emit(f"Track import: {path.name} has no usable points")
-            return
-        self.track.set_points(points)
-        self.notice.emit(f"Track: imported {len(points)} points from {path.name} (Ctrl+Z undoes it)")
-        self.commit()
-
     def export(self, path: Path) -> None:
         try:
             write_track_csv(self.track.points, path)

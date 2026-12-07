@@ -74,10 +74,6 @@ class VehicleSession:
     def age_label(self, obs: Observation) -> str:
         return live_vehicles.age_label(self.age_minutes(obs))
 
-    def status_key(self, vehicle) -> int:
-        """Sorts freshest first: the age tier, and 4 for a vehicle with no obs."""
-        return self.age_tier(vehicle.latest_obs) if vehicle.latest_obs else 4
-
     def should_display(self, obs: Observation) -> bool:
         return self.age_minutes(obs) <= live_vehicles.HIDE_AFTER_MIN and not self._hidden(obs.vehicle_id)
 
@@ -168,16 +164,18 @@ class VehicleSession:
     def local_scan(self) -> ScanSector | None:
         return self.scans.get(self.own_id)
 
-    def scan_origin(self) -> tuple[float, float, bool]:
-        """Where a new footprint starts: the running one, else the vehicle,
-        else home (the last value says it fell back to home)."""
-        current = self.local_scan
+    def scan_origin(self, vehicle_id: str | None = None) -> tuple[float, float, bool]:
+        """Where a vehicle's new footprint starts (this machine's by default):
+        its running one, else the vehicle, else home (the last value says it
+        fell back to home)."""
+        vid = vehicle_id or self.own_id
+        current = self.scans.get(vid)
         if current and current.active:
             return current.lat, current.lon, False
-        vehicle = self.vehicles.get(self.own_id)
+        vehicle = self.vehicles.get(vid)
         if vehicle is not None:
             return vehicle.lat, vehicle.lon, False
-        self.notice.emit("Scan: no local GPS yet; using configured home location")
+        self.notice.emit("Scan: no GPS for that vehicle yet; using configured home location")
         return self.home[0], self.home[1], True
 
     def start_scan(self, scan: ScanSector) -> None:

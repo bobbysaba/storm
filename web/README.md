@@ -104,7 +104,7 @@ desktop's live MESO still comes from IEM. `--no-satellite` turns it all off.
 The viewer shares colors and icons with the local app. `viewer.css`
 names colors by their `ui/palette.py` tokens, and the toolbar icon and hazard
 legend come from the files the local app reads (`ui/toolbar_icons.py`,
-`ui/hazard_legend.py`). Sizes follow `ui/theme.py` by hand, so compare the two
+`ui/hazard_legend.py`). Sizes follow `webapp/static/shell.css` by hand, so compare the two
 side by side after changing either. The toolbar shows only what works here.
 
 A message is `{"fn": "stormAddVehicle", "args": [...]}`, never script text, and

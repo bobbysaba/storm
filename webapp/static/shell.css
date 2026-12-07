@@ -1,6 +1,6 @@
 /* The classic chrome around the map: toolbar and drawers, status and settings
    pills, command palette, shortcut list, context menu, dialogs, loop timeline.
-   Values follow ui/theme.py; color names are ui/palette.py tokens, filled in by
+   Color names are ui/palette.py tokens, filled in by
    webapp/page.py. Font sizes scale with --text-scale (the settings pill). */
 :root { --mode: $accent; }
 #st-top, #st-status, #st-gear, #st-settings, #st-timeline, #st-debug, #st-errors, #st-nav, #st-keys,
@@ -213,7 +213,7 @@ dialog.st-dialog button.primary { background: $accent; border-color: $accent; co
   #st-status:is(.st-live-status, .st-archive-status) { max-width: calc(100% - 150px); }
 }
 
-/* live drawer controls (matches ui/controls/* & ui/theme.py) */
+/* live drawer controls */
 .st-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 1px 0; }
 .st-vdiv { align-self: stretch; width: 1px; margin: 3px 2px; background: $border; }
 .st-btn { box-sizing: border-box; height: 24px; padding: 3px 8px; background: transparent; border: 1px solid $border;
@@ -249,13 +249,19 @@ dialog.st-dialog button.primary { background: $accent; border-color: $accent; co
 .st-link { background: transparent; border: 0; padding: 0; font-size: 11px; font-weight: 500; color: $accent; cursor: pointer; }
 .st-link:hover { text-decoration: underline; }
 .st-surface-status { padding: 2px 4px; text-align: center; font-size: 11px; color: $text_secondary; }
+.st-contour-status { width: 170px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right;
+  font-size: 11px; color: $text_secondary; }
+.st-contour-grid { display: flex; align-items: flex-start; gap: 6px; padding-top: 3px; }
+.st-contour-col { display: flex; flex-direction: column; align-items: stretch; gap: 3px; min-width: 64px; }
+.st-contour-group { padding: 1px 0; text-align: center; font-size: 10px; font-weight: 600; letter-spacing: 0.5px;
+  color: $text_label; }
 .st-chip-row { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border: 1px solid $border;
   border-radius: 6px; background: $bg_base@0.5; font-size: 11px; color: $text; }
 .st-muted { font-size: 11px; color: $text_muted; }
 .st-btn.danger { border-color: $error@0.6; color: $error_soft; }
 .st-btn.danger:hover { border-color: $error; background: $error@0.15; color: $text_bright; }
 
-/* bottom-left layers pill (above #st-status, as ui/widgets/layer_order_pill.py) */
+/* bottom-left layers pill (above #st-status) */
 #st-layers-pill { position: absolute; left: 8px; z-index: 6; display: flex; flex-direction: column; align-items: stretch; gap: 4px; }
 #st-layers-pill > .st-pill:first-child { display: flex; flex-direction: column; gap: 4px; min-width: 228px; max-height: 45vh; padding: 8px 10px; }
 .st-layer-toggle { align-self: flex-start; padding: 5px 10px; font-size: 11px; font-weight: 600; letter-spacing: 0.5px;

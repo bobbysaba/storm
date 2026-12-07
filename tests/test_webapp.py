@@ -63,15 +63,6 @@ def test_the_desktops_settings_are_copied_once_and_never_over_the_new_ones(tmp_p
     assert store.copy_once(lambda: {"more": 1}) == 0 and store.get("more") is None
 
 
-def test_no_qt_means_nothing_to_copy_and_it_is_tried_again(tmp_path):
-    store = SettingsStore(tmp_path / "settings.json")
-
-    def no_qt():
-        raise ImportError("PyQt6")
-    assert store.copy_once(no_qt) == 0
-    assert store.copy_once(lambda: {"a": 1}) == 1
-
-
 def test_the_saved_session_is_the_same_in_either_store(tmp_path):
     store = SettingsStore(tmp_path / "settings.json")
     session_state.save("vehicle", {"radar": {"data": True}, "sfcoa": 1}, store)
@@ -361,22 +352,10 @@ def test_a_command_body_has_a_limit_and_a_length(running):
     assert _post_with_length(port, "") == 411
 
 
-def test_settings_and_the_saved_session_go_through_the_store(running, tmp_path):
+def test_the_page_cannot_read_or_write_the_store_directly(running):
     _, port = running()
-    assert _cmd(port, "settings_set", {"key": "ui/scale", "value": 1.25})[1]["ok"]
-    assert _cmd(port, "settings_get", {"key": "ui/scale"})[1]["result"] == 1.25
-    assert SettingsStore(tmp_path / "settings.json").get("ui/scale") == 1.25
-    assert _cmd(port, "settings_get", {"key": "nope", "default": 7})[1]["result"] == 7
-    _cmd(port, "settings_remove", {"key": "ui/scale"})
-    assert _cmd(port, "settings_get", {"key": "ui/scale"})[1]["result"] is None
-    assert _cmd(port, "settings_set", {"key": "", "value": 1})[0] == 400
-    assert _cmd(port, "settings_set", {"key": "k" * 500, "value": 1})[0] == 400
-    _cmd(port, "session_save", {"mode": "monitor", "state": {"radar": {"site": "KTLX"}}})
-    assert _cmd(port, "session_load", {"mode": "monitor"})[1]["result"] == {"radar": {"site": "KTLX"}}
-    assert _cmd(port, "session_load", {"mode": "../../x"})[0] == 400
-    assert _cmd(port, "session_save", {"mode": "monitor", "state": [1]})[0] == 400
-    _cmd(port, "session_clear", {"mode": "monitor"})
-    assert _cmd(port, "session_load", {"mode": "monitor"})[1]["result"] == {}
+    for name in ("settings_get", "settings_set", "session_load", "session_save"):
+        assert _cmd(port, name, {})[0] == 400
 
 
 def test_the_maps_calls_reach_what_is_attached_to_the_slot(running):

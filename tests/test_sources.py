@@ -2,14 +2,16 @@
 station_obs response, overlays, and [obs_columns.units]."""
 import json
 import tomllib
+from dataclasses import replace
 from datetime import datetime, timezone
 
 import pytest
 
 import settings
-from data.fetchers.overlay_fetcher import OverlayError, feature_collection
+from data.fetchers.overlay_fetcher import OverlayError, feature_collection, publish_overlays
 from data.sources import SourceError, get_path, parse_sources, read_station_obs, read_stations
 from headless.storm_headless.obs_columns import ObsColumnsError, parse_obs_columns
+from web.hub import Hub
 
 ROWS = '''
 [[sources]]
@@ -193,6 +195,20 @@ def test_geojson_becomes_a_feature_collection():
         feature_collection({"type": "Topology"})
     with pytest.raises(OverlayError):
         feature_collection([1, 2])
+
+
+def test_overlays_reach_the_map_page_with_their_style():
+    src = _one('[[sources]]\nid = "targets"\nkind = "overlay"\nname = "Target areas"\nshort = "TGT"\n'
+               'url = "https://x.test/t.geojson"\nstyle = { color = "#ff8800" }\n')
+    good = replace(src, fetch=lambda: {"type": "Point", "coordinates": [-97, 35]})
+    bad = replace(src, id="broken", fetch=lambda: 1 / 0)
+    hub = Hub()
+    publish_overlays(hub, [bad, good])
+    call = json.loads(hub._state["overlay:targets"])
+    assert call["fn"] == "stormSetSourceOverlay" and call["args"][0] == "targets"
+    assert json.loads(call["args"][1])["type"] == "FeatureCollection"
+    assert json.loads(call["args"][2]) == {"color": "#ff8800"}
+    assert "overlay:broken" not in hub._state
 
 
 def test_the_map_page_has_the_overlay_functions():

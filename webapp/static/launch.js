@@ -1,4 +1,4 @@
-// The launch page: ui/launch/dialog.py in the browser. The form's decisions are
+// The launch page. The form's decisions are
 // the server's (session/launch.py); this draws the form from `launch_form`,
 // sends it with `launch_start`, browses availability/date finder & case zips,
 // and loads the map once a launch is chosen.

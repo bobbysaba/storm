@@ -2,7 +2,7 @@
 Soundings from storm.toml: the ``[[sources]]`` of kind ``sounding``
 (data/sources.py), and a code provider's sounding sources. Fetched when its
 SOUNDING drawer button is picked or its comparison pill clicked, then every
-refresh_min while the Skew-T viewer shows it (ui/app/main_window_sounding.py).
+refresh_min while the Skew-T viewer shows it (session/sounding.py).
 """
 from __future__ import annotations
 

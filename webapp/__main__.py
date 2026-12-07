@@ -3,12 +3,15 @@ open another tab on the server that is already running."""
 import argparse
 import atexit
 import errno
+import faulthandler
 import logging
+from logging.handlers import RotatingFileHandler
 import os
 import signal
 import sys
 from pathlib import Path
 
+import log_context
 import runtime_flags
 from core import case_package, perf_log
 from data.update_checker import UpdateChecker
@@ -18,6 +21,7 @@ from webapp import launcher
 from webapp.app import App
 from webapp.guard import Guard
 from webapp.paths import data_dir
+from webapp.shell import CRASH_LOG, ERROR_LOG
 from webapp.store import FILE, SettingsStore, export_desktop_settings
 
 log = logging.getLogger("webapp")
@@ -46,6 +50,22 @@ def start_perf_log(requested: bool, root: Path = ROOT, argv=None) -> Path | None
     logging.getLogger().addHandler(_PerfWarnHandler())
     log.info("performance log: %s", log_file)
     return log_file
+
+
+def start_file_logs(root: Path = ROOT) -> None:
+    """Keep warnings in storm_errors.log and hard crashes in storm_fault.log,
+    the files the Error Log and crash-log views read."""
+    try:
+        handler = RotatingFileHandler(root / ERROR_LOG, maxBytes=2 * 1024 * 1024,
+                                      backupCount=3, encoding="utf-8")
+        handler.setLevel(logging.WARNING)
+        log_context.install(handler)
+        logging.getLogger().addHandler(handler)
+        # kept open for the life of the process: faulthandler writes to it on a crash
+        faulthandler.enable(file=open(root / CRASH_LOG, "a", buffering=1, encoding="utf-8"),
+                            all_threads=True)
+    except OSError as exc:      # a read-only install folder must not stop STORM
+        log.warning("can't write the log files in %s: %s", root, exc)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -143,6 +163,7 @@ def main(argv=None) -> int:
     debug = apply_cli_flags(args)
     level = logging.DEBUG if debug else getattr(logging, args.log_level, logging.INFO)
     logging.basicConfig(level=level, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    start_file_logs()
     start_perf_log(args.perf_log, root=ROOT, argv=argv if argv is not None else sys.argv)
 
     folder = data_dir()

@@ -9,9 +9,6 @@ team.
     Sounding     the lidar truck's radiosondes
     Retrievals   CLAMPS TROPoe
 
-PERiLS CopterSonde ascents are withheld until NSSL's archive of them is
-more complete (the reader, coptersonde_archive_fetcher.py, is kept).
-
 With the NSSL profile ([providers.nssl] team = true) NSSL is the setup's own
 team: its traffic comes through [archive] history as usual and Vehicles
 starts on. For everyone else Vehicles starts off, and turning it on loads
@@ -35,8 +32,8 @@ HISTORY_PREFIX = "storm"
 
 
 class NsslArchiveDrawer:
-    """What STORM's provider-drawer mixin (ui/app/main_window_provider_drawers.py)
-    builds NSSL's button and drawer from."""
+    """What STORM's provider drawers (session/provider_drawer.py) build
+    NSSL's button and drawer from."""
 
     # availability_ready({item: True / False / None (unknown)}), from check_availability()
     EVENTS = ("availability_ready",)

@@ -1,7 +1,6 @@
 """Polls Unidata's THREDDS server for one site's NEXRAD Level 3 scans.
 
-Plain Python: the desktop uses it through data/fetchers/radar_fetcher.py, the
-web server directly (web/radar.py).
+Plain Python: session/radar.py drives it for the app and web/radar.py.
 """
 import logging
 import re
@@ -307,6 +306,23 @@ def thredds_site_token(site: str) -> str:
     if site.startswith("K") and len(site) == 4:
         return site[1:]
     return site
+
+
+def site_has_product(site: str, product: str, timeout: float = 6) -> bool:
+    """True if the site's THREDDS catalog lists any data for the product (some
+    sites have no N0C or N0K). A failed read counts as none."""
+    url = f"{THREDDS_CATALOG_ROOT}/{product}/{thredds_site_token(site)}/catalog.xml"
+    try:
+        with urlopen(url, timeout=timeout) as resp:
+            root = ET.fromstring(resp.read().decode("utf-8", errors="replace"))
+    except Exception as exc:
+        log.debug("availability probe failed (%s): %s", url, exc)
+        return False
+    ns = {"cat": paths.THREDDS_NS}
+    # site catalogs usually hold day subcatalog refs, not datasets
+    return (any(ds.attrib.get("urlPath") for ds in root.findall(".//cat:dataset", ns))
+            or any(ref.attrib.get("{http://www.w3.org/1999/xlink}href")
+                   for ref in root.findall(".//cat:catalogRef", ns)))
 
 
 def _extract_day_catalog_urls(root: ET.Element, base_url: str) -> list[str]:

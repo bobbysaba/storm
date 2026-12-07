@@ -1,5 +1,5 @@
 """Fixed-point (vertical) stares from the lidar truck's and the CLAMPS
-trailers' Doppler lidars, for the stares window (ui/dialogs/lidar_stare_dialog.py):
+trailers' Doppler lidars, for the stares window (session/lidar.py):
 each lidar's "fp" files for the session, read as time x height.
 
 The files (FRDD/CLAMPS/<platform>/ingested/<prefix>dlfp<unit>.b1, one per

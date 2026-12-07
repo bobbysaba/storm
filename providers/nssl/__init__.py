@@ -16,7 +16,7 @@ deployment locations ([map] deployment_locations, from locs/); the
 regional mesonets and SFCOA are [[sources]] there.
 
 live/      live-mode fetchers (CLAMPS soundings)
-archive/   archive-mode fetchers (FOFS vehicle obs, CLAMPS, lidar, CopterSonde)
+archive/   archive-mode fetchers (FOFS vehicle obs, CLAMPS, lidar)
 certs/     the broker CA, the read-only viewer login, and team/ for the team
            certificates the STORM team hands out (not in the repo)
 locs/      NSSL's past deployment locations
@@ -84,8 +84,8 @@ def live_sounding_fetcher(options):
 
 
 def archive_drawer(options, archive_time=None):
-    """ARCHIVE's NSSL button and drawer: NSSL's vehicles, lidar, radiosondes,
-    CopterSondes and TROPoe, all from THREDDS, for every team."""
+    """ARCHIVE's NSSL button and drawer: NSSL's vehicles, lidar, radiosondes
+    and TROPoe, all from THREDDS, for every team."""
     from providers.nssl.archive.drawer import NsslArchiveDrawer
     return NsslArchiveDrawer(options, archive_time)
 

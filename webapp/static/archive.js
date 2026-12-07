@@ -376,7 +376,7 @@
     acts.forEach(function (a) { ui.loading.appendChild(el("div", "st-muted", "… " + a.text)); });
   }
 
-  // --- RADAR drawer (matches ui/controls/radar_controls.py) -------------------------------------
+  // --- RADAR drawer -------------------------------------
   Shell.drawers.register("radar", {
     build: function (panel) {
       var r1 = el("div", "st-row");

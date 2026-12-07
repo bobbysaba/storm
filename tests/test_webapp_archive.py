@@ -19,7 +19,6 @@ from session.availability import (
     AvailabilityFeed,
     dates_by_site,
     finder_schema,
-    match_dates,
     snapshot_payload,
 )
 from web.hub import Hub
@@ -165,8 +164,6 @@ def test_availability_and_date_finder_filtering_and_snapshot():
         dates=frozenset({date(2024, 5, 21), date(2025, 5, 20)}),
     )
     by_site = dates_by_site(snap, sites)
-    assert match_dates(by_site, chosen=["probe1", "CLAMPS1"], require_all=True) == frozenset({date(2025, 5, 20)})
-    assert match_dates(by_site, chosen=["probe1", "CLAMPS1"], require_all=False, years=(2024, 2024)) == frozenset({date(2024, 5, 21)})
     assert finder_schema((p1, p2))["firstYear"] == 1999
 
     feed = AvailabilityFeed(index=SimpleNamespace(platforms=(p1, p2), scan=lambda _c: iter([snap]), clear=lambda: None))

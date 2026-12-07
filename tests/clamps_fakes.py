@@ -1,4 +1,4 @@
-"""Synthetic FRDD/CLAMPS THREDDS for the CLAMPS / CopterSonde tests: folder
+"""Synthetic FRDD/CLAMPS THREDDS for the CLAMPS tests: folder
 listings and files served from a dict instead of the network."""
 from urllib.error import HTTPError, URLError
 
@@ -131,23 +131,6 @@ def surface_file(tmp_path, base_time, time_offset, sfc_temp, sfc_rh, sfc_pres, s
     else:
         xr.Dataset(v).to_netcdf(path, engine="h5netcdf")
     return path.read_bytes()
-
-
-def coptersonde_file(tmp_path, base_time, time_offset, tdry_k, td_c, pres_pa, wspd, wdir, alt_m,
-                     lat, lon, name="copter.cdf") -> bytes:
-    v = {
-        "base_time": ((), np.int64(base_time)),
-        "time_offset": ("time", np.array(time_offset, dtype="float64")),
-        "tdry": ("time", np.array(tdry_k, dtype="float64")),
-        "Td": ("time", np.array(td_c, dtype="float64")),
-        "pres": ("time", np.array(pres_pa, dtype="float64")),
-        "wspd": ("time", np.array(wspd, dtype="float64")),
-        "dir": ("time", np.array(wdir, dtype="float64")),
-        "alt": ("time", np.array(alt_m, dtype="float64")),
-        "lat": ("time", np.array(lat, dtype="float64")),
-        "lon": ("time", np.array(lon, dtype="float64")),
-    }
-    return netcdf_bytes(tmp_path, v, name)
 
 
 SKEWT = """%TITLE%

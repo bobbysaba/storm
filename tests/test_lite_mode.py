@@ -21,10 +21,9 @@ def test_thin_stations_keeps_one_per_cell_deterministically():
 def test_apply_lite_mode_caps_radar_grid(monkeypatch):
     from ui.map import radar_overlay as ro
 
-    for name in ("RENDER_GRID_SIZE", "MAX_RENDER_GRID_SIZE", "ADAPTIVE_GRID_STEPS"):
+    for name in ("RENDER_GRID_SIZE", "MAX_RENDER_GRID_SIZE"):
         monkeypatch.setattr(ro, name, getattr(ro, name))
     ro.apply_lite_mode()
     assert ro.RENDER_GRID_SIZE == rf.LITE_RENDER_GRID_START
-    assert max(ro.ADAPTIVE_GRID_STEPS) == rf.LITE_RENDER_GRID_MAX
     ro.set_render_grid_size(1536)
     assert ro.RENDER_GRID_SIZE == rf.LITE_RENDER_GRID_MAX

@@ -44,7 +44,7 @@ from headless.storm_headless.obs_columns import UNITS, ObsColumnsError, convert,
 
 KINDS = ("station_obs", "overlay", "sounding", "contours")
 SHAPES = ("rows", "keyed", "columns")
-# toolbar icons a source can use with where = "toolbar" (ui/launch/icons.py)
+# toolbar icons a source can use with where = "toolbar" (ui/toolbar_icons.py)
 ICONS = ("surface", "radar", "satellite", "hazards", "contours", "sounding", "lidar",
          "track", "vehicles", "prev_locs", "annotate", "map")
 # ids STORM uses itself

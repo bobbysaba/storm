@@ -694,7 +694,7 @@
   // --- satellite: CONUS tiles from nowCOAST, MESO images from the server ------
   var SECTORS = [["conus", "CONUS"], ["meso1", "MESO-1"], ["meso2", "MESO-2"]];
   // how far behind the loop time a frame may be (session/loop.py), and how
-  // faint the last one goes when there is none (ui/app/main_window_loop.py)
+  // faint the last one goes when there is none (session/loop.py)
   var TOLERANCE_S = { conus: 600, meso1: 180, meso2: 180 };
   var NO_FRAME_DIM = 0.3;
   var TILE_WAIT_MS = 1500;
@@ -905,7 +905,7 @@
     return drawer;
   }
 
-  // --- time bar, bottom centre, as the desktop's (ui/widgets/loop_timeline.py) -
+  // --- time bar, bottom centre, as the desktop's (webapp/static/shell.js) -
   // ms a frame, as the desktop's radar and satellite controls
   var SPEEDS = [["0.5\u00d7", { radar: 1000, satellite: 1200 }], ["1\u00d7", { radar: 500, satellite: 600 }],
                 ["2\u00d7", { radar: 250, satellite: 300 }], ["3\u00d7", { radar: 167, satellite: 200 }]];
@@ -1345,7 +1345,7 @@
     pill.style.bottom = (window.innerHeight - top + 4) + "px";
   }
 
-  // --- keys, as the desktop's ui/shortcuts.py, for what is here ----------------
+  // --- keys, as the app's core/shortcut_table.py, for what is here----------------
   // a test keeps these in step with the desktop's table
   var KEYS = [
     ["Layers", "radar", "R", "Radar"],

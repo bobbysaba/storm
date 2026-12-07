@@ -43,10 +43,6 @@ class Item:
     args: tuple = ()
     children: tuple["Item", ...] = ()
 
-    @property
-    def is_separator(self) -> bool:
-        return not self.label
-
 
 SEPARATOR = Item()
 
@@ -55,7 +51,7 @@ SEPARATOR = Item()
 class MenuContext:
     lat: float
     lon: float
-    mode: str = VEHICLE                   # ui.session_state mode key
+    mode: str = VEHICLE                   # a core.modes key
     feature: dict | None = None
     hrrr: bool = False                    # a point model sounding can be fetched
     raob: dict | None = None              # nearest radiosonde (sounding_utils.nearest_obs_station)

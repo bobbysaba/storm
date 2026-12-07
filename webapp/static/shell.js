@@ -136,6 +136,8 @@
   // --- drawers: one at a time, except pinned ones (ui/app/drawer_manager.py) ----------
   var pins = new Set(cfg.pins), entries = {}, openOrder = [];
   function savePins() { command("pins_set", { keys: Array.from(pins) }).catch(function () {}); }
+  // the open drawers are kept with the last session (reopened at the next launch)
+  function saveOpenDrawers() { command("drawers_open", { keys: openOrder.slice() }).catch(function () {}); }
 
   function setOpen(key, open) {
     var e = entries[key];
@@ -155,6 +157,7 @@
       if (c && c.close) c.close();
     }
     fire("drawer", [key, open]);
+    saveOpenDrawers();
     fitDrawers();
   }
   function fitDrawers() {
@@ -774,7 +777,7 @@
     });
   }
 
-  // --- loop timeline, bottom centre (ui/widgets/loop_timeline.py) ------------------
+  // --- loop timeline, bottom centre ------------------
   // shows what set() gives it and says what was asked: on("play"|"step"|"scrub"|"live"|"speed", fn)
   var tl = { state: null, listeners: {} };
   Shell.timeline.on = function (name, fn) { (tl.listeners[name] = tl.listeners[name] || []).push(fn); };
@@ -885,7 +888,7 @@
     if (s.now != null) { g.fillStyle = css.getPropertyValue("--mode") || cfg.accent; g.fillRect(Math.round(x(s.now)) - 1, h - 3, 3, 3); }
   }
 
-  // --- the nav pill (ui/widgets/nav_pill.py) -------------------------------------------
+  // --- the nav pill -------------------------------------------
   var nav = { listeners: {} };
   Shell.nav.on = function (name, fn) { nav.listeners[name] = fn; };
   Shell.nav.update = function (step, summary) {
@@ -1369,7 +1372,7 @@
     };
   }
 
-  // --- layer order pill (bottom-left, above the status pill, as ui/widgets/layer_order_pill.py) --
+  // --- layer order pill (bottom-left, above the status pill) --
   Shell.layerOrder = (function () {
     var groups = {}, defaults = [], onTop = [], order = [], applied = [], reorder = false;
     var active = {}, expanded = false, shown = "", queued = false;
@@ -1584,6 +1587,8 @@
     if (window._stormMap) window._stormMap.on("styledata", Shell.layerOrder.changed);
     Shell.layerOrder.changed();
     fire("ready", []);
+    // after the modes' ready handlers, which say which drawers are available
+    setTimeout(function () { (cfg.openDrawers || []).forEach(Shell.drawers.open); }, 0);
   }
   Shell.on("start", onMapReady);
 

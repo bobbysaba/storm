@@ -3,8 +3,8 @@
 The hash lets someone reopening a case tell whether the upstream file has
 since changed: THREDDS collections are reorganized and reprocessed often.
 
-Fetchers record through core/package_sources.py. MainWindow resets the
-record when a window opens, and only an archive window turns it on, so live
+Fetchers record through core/package_sources.py. The app resets the
+record at each launch, and only ARCHIVE turns it on, so live
 modes (which share some fetchers) keep nothing. Thread-safe: fetchers run on
 worker threads.
 """

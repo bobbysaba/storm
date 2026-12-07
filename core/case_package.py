@@ -186,7 +186,7 @@ def _member_name(entry: dict, digest: str) -> str:
 def build(path: Path, *, case: dict, tracks: list[Path], sources: list[dict], note: str = "",
           include_kinds: set[str] = frozenset(), time_frame: tuple[datetime, datetime] | None = None,
           fetch=None, progress=None, cancel=None) -> Path:
-    """Write a package. `case` holds JSON-ready case settings (see MainWindow).
+    """Write a package. `case` holds JSON-ready case settings (see session/case.py).
     Files of the kinds in `include_kinds` are packed: `fetch(url)` returns
     their bytes (the session's kept copy or a fresh download); a download
     whose hash differs from what was viewed is packed but marked as changed.

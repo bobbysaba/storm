@@ -1,4 +1,4 @@
-"""Video Studio: keyframed movies of an archive case (ui/studio/).
+"""Video Studio: keyframed movies of an archive case (webapp/studio.py).
 
 A movie is laid out in movie time (seconds of video), like an editor's
 timeline. Each keyframe sits at a point of the movie (`at`) and fixes two
@@ -23,6 +23,8 @@ import math
 from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+
+from core.workspace import atomic_write_text
 
 EASINGS = ("smooth", "linear", "ease-in", "ease-out")
 RESOLUTIONS = {                  # label -> (width, height); None = the map's size on screen
@@ -325,8 +327,7 @@ class Project:
 
     def save(self, path: Path) -> Path:
         path = Path(path)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(self.to_json(), indent=2) + "\n")
+        atomic_write_text(path, json.dumps(self.to_json(), indent=2) + "\n")
         return path
 
     @classmethod

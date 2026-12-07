@@ -14,7 +14,7 @@ options dict (the table's other keys):
 the instrument hooks (soundings, wind profiles, surface playback,
 lidar), which first_hook() asks the providers for in turn, and
 archive_drawer(), a provider's own ARCHIVE button and drawer
-(ui/app/main_window_provider_drawers.py), asked of every provider.
+(session/provider_drawer.py), asked of every provider.
 Keys, CAs, shared items, deployment locations and contour layers are
 settings ([[auth]], [mqtt] shared_items_url, [map] deployment_locations,
 kind = "contours" [[sources]]), not hooks.

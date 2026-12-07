@@ -3,8 +3,7 @@ Level 2 radar, GOES satellite, SPC/NWS hazards, damage paths, ASOS replay,
 soundings, Doppler lidar (scans & stares), VAD wind profiles, provider drawers,
 vehicle playback + observation trails, storm track editing, and case packages.
 
-Pure Python (no PyQt6 / qt_compat): mirrors ``ui/app/main_window_archive.py``
-and sibling mixins directly onto ``session/`` and ``archive/`` over ``Hub``.
+Built on ``session/`` and ``archive/``; the page hears from it over ``Hub``.
 """
 from __future__ import annotations
 
@@ -47,10 +46,10 @@ from core.level2_radar_scan import L2_PRODUCTS
 from core.live_vehicles import LiveVehicles
 from core.observation import Observation
 from core.scan_sector import feature_collection as scan_sector_feature_collection
-from core.storm_track import parse_track_csv, rows_to_points, track_csv_text
 from core.timers import RepeatingTimer, call_later
 from core.vad import calculate_vad_parameters, time_height_grid
 from core.vehicle_history import VehicleHistoryStore
+from data.fetchers.overlay_fetcher import publish_overlays
 from data.radar.feed import normalize_site
 from data.radar.stations import NEXRAD_SITES, NOT_NEAREST_SITES
 from data.stations.sounding_stations import STATIONS as RAOB_STATIONS, build_stations_geojson
@@ -82,6 +81,7 @@ from web.plots import RenderedPlots, drop_vehicle_plot, publish_vehicle_plot
 from webapp import files as file_browser
 from webapp.commands import CommandError
 from webapp.studio import StudioController
+from webapp.track_commands import TrackCommands
 
 log = logging.getLogger(__name__)
 
@@ -170,7 +170,7 @@ class ArchiveMenuInputs:
         return bool(self._rt.get_vehicle_history(vid))
 
 
-class ArchiveRuntime:
+class ArchiveRuntime(TrackCommands):
     """Runs one ARCHIVE session inside the browser app server."""
 
     def __init__(self, hub: Hub | SessionPublisher, store, settings, tiles,
@@ -789,17 +789,10 @@ class ArchiveRuntime:
 
     def _push_overlay_sources(self) -> None:
         overlays = self.settings.sources_of("overlay") if hasattr(self.settings, "sources_of") else ()
-        for src in overlays:
-            path = Path(src.url).expanduser() if src.url else None
-            if path and path.is_file():
-                try:
-                    geojson = path.read_text(encoding="utf-8")
-                    style = json.dumps({"color": src.color or "#9B8FFF"})
-                    self.hub.publish("stormSetSourceOverlay", [src.id, geojson, style], key=f"overlay:{src.id}")
-                    self.hub.status("source_toggle", {"id": src.id, "enabled": True},
-                                    key=f"source_toggle:{src.id}")
-                except OSError:
-                    pass
+        # archive = true marks the fixed layers (target areas, boundaries) a replay shows too
+        overlays = [s for s in overlays if s.archive]
+        if overlays:
+            threading.Thread(target=publish_overlays, args=(self.hub, overlays), daemon=True).start()
 
     # -- clock & timeline -----------------------------------------------------
 
@@ -1899,12 +1892,6 @@ class ArchiveRuntime:
         self.hub.publish("stormSetTrackMarker", [json.dumps(marker) if marker else None], key="track:marker")
         self._push_track_state()
 
-    def _apply_track_visibility(self) -> None:
-        shown = self._track_keep or self.track.editing
-        line = shown and self._track_line
-        pts = shown and (self._track_points or self.track.editing)
-        self.hub.publish("stormSetTrackLayersVisible", [bool(line), bool(pts)], key="track:vis")
-
     def _track_state_payload(self) -> dict:
         pts = list(self.track.points)
         rows = [
@@ -2149,6 +2136,35 @@ class ArchiveRuntime:
         if not mode:
             self._notice("")
 
+    def session_state(self) -> dict:
+        """The view to bring back at the next ARCHIVE launch (session/state.py).
+        Radar follows the case, so only satellite and hazards are kept."""
+        return {
+            "satellite": {"mode": self._sat_mode, "band": self._sat_band,
+                          "opacity": round(self._sat_opacity * 100)},
+            "hazards": {"day": self._hazard_spc_day, "spc_mode": self._hazard_spc_mode,
+                        "watches": self._hazard_watches, "mds": self._hazard_mds,
+                        "nws_warnings": self._hazard_nws, "cwa": self._hazard_cwa},
+        }
+
+    def restore_session(self, state: dict) -> None:
+        """Bring back the last ARCHIVE session's satellite and hazard layers."""
+        sat = state.get("satellite") or {}
+        if isinstance(sat.get("opacity"), (int, float)):
+            self.cmd_satellite("opacity", sat["opacity"] / 100)
+        if sat.get("band") in ("vis", "ir") and sat["band"] != self._sat_band:
+            self.cmd_satellite("band", sat["band"])
+        if sat.get("mode") in ("conus", "meso1", "meso2") and not self._sat_unavailable:
+            self.cmd_satellite("mode", sat["mode"])
+        haz = state.get("hazards") or {}
+        if haz.get("day") in SPC_DAY_PRODUCTS and haz["day"] != self._hazard_spc_day:
+            self.cmd_hazards("spc_day", haz["day"])
+        if haz.get("spc_mode"):
+            self.cmd_hazards("spc_mode", haz["spc_mode"])
+        for key, action in (("watches", "watches"), ("mds", "mds"), ("nws_warnings", "nws"), ("cwa", "cwa")):
+            if haz.get(key):
+                self.cmd_hazards(action, True)
+
     def attach_slots(self, app) -> None:
         app.on_slot("on_map_click", self._on_map_click)
         app.on_slot("on_radar_station_click", self._on_radar_station_clicked)
@@ -2164,6 +2180,12 @@ class ArchiveRuntime:
             pid, float(lat), float(lon), bool(keep)))
         app.on_slot("on_radar_gl_failed", self._on_radar_gl_failed)
         app.on_slot("on_map_loaded", self._on_map_loaded)
+        app.on_slot("on_user_drag", self._on_user_drag)
+
+    def _on_user_drag(self) -> None:
+        """The map was dragged by hand while following: stop following."""
+        self.vehicles.user_dragged()
+        self._push_vehicle_list()
 
     def _on_map_click(self, lat: float, lon: float) -> None:
         if self._click_mode == "measure" or self.map_tools.mode_name == "measure":
@@ -2442,7 +2464,7 @@ class ArchiveRuntime:
             "providers": [self._provider_drawer_payload(e) for e in self.provider_drawers],
             "trailGroups": trail_groups,
             "trailWindows": [5, 10, 15, 30, 60],
-            "overlays": [{"id": s.id, "label": s.short or s.name} for s in overlays if s.where != "toolbar" or not s.archive],
+            "overlays": [{"id": s.id, "label": s.short or s.name} for s in overlays if s.archive and s.where != "toolbar"],
             "nlcd": (self.tiles.dir / "storm_nlcd.mbtiles").is_file() if hasattr(self.tiles, "dir") else False,
             "satBasemap": (self.tiles.dir / "satellite.mbtiles").is_file() if hasattr(self.tiles, "dir") else False,
             "units": {"temp": temp_unit, "distance": dist_unit},
@@ -2745,96 +2767,6 @@ class ArchiveRuntime:
         self.trails.request()
         self._push_trails_state()
         return True
-
-    def cmd_track(self, action: str, **kw):
-        if action == "state":
-            return self._track_state_payload()
-        if action == "editing":
-            on = bool(kw.get("value"))
-            if on:
-                self._enter_click_mode("track")
-                self.track.editing = True
-                self.hub.publish("stormSetTrackEditMode", [True])
-                self._notice(
-                    "storm track — click: point at this frame · drag: move (Alt keeps time) · "
-                    "right-click: marker · P: point at marker · Delete: remove selected"
-                )
-            else:
-                self.track.editing = False
-                if self._click_mode == "track":
-                    self._click_mode = ""
-                self.hub.publish("stormSetTrackEditMode", [False])
-                self._notice("")
-            self._on_track_changed()
-            return True
-        if action == "layers":
-            if "line" in kw:
-                self._track_line = bool(kw["line"])
-            if "points" in kw:
-                self._track_points = bool(kw["points"])
-            if "keep" in kw:
-                self._track_keep = bool(kw["keep"])
-                self.hub.publish("stormSetTrackGeoJSON", [json.dumps(self.track.geojson())],
-                                 key="track:geojson")
-            self._apply_track_visibility()
-            self._push_track_state()
-            return True
-        if action == "undo":
-            self.track.undo()
-            return True
-        if action == "redo":
-            self.track.redo()
-            return True
-        if action == "clear":
-            self.track.clear()
-            return True
-        if action == "select":
-            self.track.select(kw.get("point_id"))
-            return True
-        if action == "delete":
-            if kw.get("point_id") is not None:
-                self.track.delete_point(int(kw["point_id"]))
-            else:
-                self.track.delete_selected()
-            return True
-        if action == "add_at_marker":
-            self.track.add_point_at_marker()
-            return True
-        if action == "marker_add":
-            self.track.add_marker(float(kw["lat"]), float(kw["lon"]))
-            self._push_track_state()
-            return True
-        if action == "marker_rename":
-            self.track.rename_marker(str(kw.get("label") or ""))
-            self._push_track_state()
-            return True
-        if action == "marker_remove":
-            self.track.remove_marker()
-            self._push_track_state()
-            return True
-        if action == "apply_rows":
-            rows = [(r.get("point_id"), str(r.get("time") or ""), str(r.get("lat") or ""), str(r.get("lon") or ""))
-                    for r in (kw.get("rows") or [])]
-            originals = {p.point_id: p for p in self.track.points}
-            pts, errors = rows_to_points(rows, originals, self.track._day())
-            if errors:
-                return {"ok": False, "errors": [[r, c, msg] for (r, c), msg in errors.items()]}
-            self.track.apply_points(pts)
-            return {"ok": True}
-        if action == "import_csv":
-            csv_text = str(kw.get("csv_text") or "")
-            name = str(kw.get("name") or "track.csv")
-            try:
-                pts = parse_track_csv(csv_text.encode("utf-8"), name)
-            except ValueError as exc:
-                return {"ok": False, "error": str(exc)}
-            if not pts:
-                return {"ok": False, "error": f"{name} has no usable points"}
-            self.track.apply_points(pts)
-            return {"ok": True, "count": len(pts)}
-        if action == "export_csv":
-            return {"csv": track_csv_text(self.track.points), "filename": self.track.file().name}
-        return False
 
     def cmd_map(self, action: str, value=None, id: str = "") -> bool:
         if action == "measure":

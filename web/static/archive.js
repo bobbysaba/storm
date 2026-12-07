@@ -1,5 +1,5 @@
-// ARCHIVE: the day on this visitor's own clock, with the desktop's playback bar
-// (ui/controls/archive_controls.py). The server has the day cut into pieces of a
+// ARCHIVE: the day on this visitor's own clock, with the app's playback bar
+// (webapp/static/archive.js). The server has the day cut into pieces of a
 // few minutes, each the picture at its start and the changes after it
 // (web/replay/archive.py); this fetches the pieces around the clock and hands
 // the viewer what changed.

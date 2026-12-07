@@ -551,6 +551,24 @@ def test_changing_archive_day_drops_retained_and_late_map_events(running, monkey
     assert calls == [{"fn": "stormAddVehicle", "args": ["new-truck"]}]
 
 
+def test_a_mode_brings_back_its_last_view(running):
+    app, port = running()
+    store = app.store
+    cmd(port, "launch_start", {"request": {"mode": "viewer"}})
+    assert cmd(port, "drawers_open", {"keys": ["radar", "sounding", "hazards"]})[1]["ok"]
+    assert cmd(port, "drawers_open", {"keys": "radar"})[0] == 400
+    cmd(port, "satellite", {"action": "opacity", "value": 0.4})
+    cmd(port, "launch_reset")
+    saved = json.loads(store.get("session/viewer"))
+    assert saved["drawers"] == ["radar", "hazards"]             # SOUNDING would start a click mode
+    assert saved["satellite"]["opacity"] == 40 and "radar_site" in saved
+    assert store.get("session/monitor") is None                 # each mode keeps its own
+
+    cmd(port, "launch_start", {"request": {"mode": "viewer"}})
+    assert app.shell.config()["openDrawers"] == ["radar", "hazards"]
+    assert app.runtime.session_state()["satellite"]["opacity"] == 40
+
+
 def test_the_shells_commands_wait_for_a_launch(running):
     app, port = running()
     for name, args in (("palette_search", {}), ("text_scale_set", {"percent": 115}), ("pins_set", {"keys": []}),

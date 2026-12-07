@@ -116,12 +116,6 @@ def color_stops(quantity_key: str, vmin: float, vmax: float) -> list:
     return stops
 
 
-def band_edges(stops: list) -> list[float]:
-    """The band edges a color_stops list was made from."""
-    values = stops[0::2]
-    return [values[0]] + [values[i] for i in range(1, len(values), 2)]
-
-
 def value_range(quantity_key: str, values: np.ndarray) -> tuple[float, float]:
     """2nd-98th percentile of what's on screen; symmetric about 0 for signed winds."""
     finite = values[np.isfinite(values)]

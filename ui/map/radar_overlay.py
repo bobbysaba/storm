@@ -16,15 +16,9 @@ log = logging.getLogger(__name__)
 # output grid resolution for polar→Cartesian reprojection.
 RENDER_GRID_SIZE = 768
 MAX_RENDER_GRID_SIZE = 1536
-ADAPTIVE_RENDER_GRID = True
-ADAPTIVE_GRID_STEPS = (128, 192, 256, 320, 384, 512, 640, 768, 1024, 1280, 1536)
-ADAPTIVE_DOWN_MS = 280.0
-ADAPTIVE_UP_MS = 130.0
-ADAPTIVE_DOWN_SCANS = 2
-ADAPTIVE_UP_SCANS = 4
 
-# Archive mode's sharp render of a paused frame (main_window_archive.py).
-# Kept apart from the sizes above, which live mode's adaptive grid owns.
+# Archive mode's sharp render of a paused frame (webapp/archive.py), kept
+# apart from the live grid size above.
 # Measured on an M2 (KTLX 2013-05-31 23:23, 0.5 deg): 4096 px 1.8 s, 3072 px
 # 1.0 s, 2048 px 0.48 s. A slower computer steps down a size when one render
 # takes more than ARCHIVE_SUPERRES_SLOW_S of CPU.
@@ -72,23 +66,14 @@ def set_render_grid_size(n: int) -> None:
 
 
 def apply_lite_mode() -> None:
-    """Cap the render grid for weak hardware. Call before MainWindow is created."""
+    """Cap the render grid for weak hardware. Call before the app launches."""
     # pylint: disable=global-statement
-    global RENDER_GRID_SIZE, MAX_RENDER_GRID_SIZE, ADAPTIVE_GRID_STEPS
+    global RENDER_GRID_SIZE, MAX_RENDER_GRID_SIZE
     import runtime_flags  # noqa: PLC0415
 
     MAX_RENDER_GRID_SIZE = runtime_flags.LITE_RENDER_GRID_MAX
-    ADAPTIVE_GRID_STEPS = tuple(s for s in ADAPTIVE_GRID_STEPS if s <= MAX_RENDER_GRID_SIZE)
     RENDER_GRID_SIZE = min(RENDER_GRID_SIZE, runtime_flags.LITE_RENDER_GRID_START)
     log.info("lite mode: radar grid starts at %d, max %d", RENDER_GRID_SIZE, MAX_RENDER_GRID_SIZE)
-
-
-def set_adaptive_render_grid(enabled: bool) -> None:
-    """Enable or disable adaptive resolution scaling. Call before MainWindow is created."""
-    # pylint: disable=global-statement
-    global ADAPTIVE_RENDER_GRID
-    ADAPTIVE_RENDER_GRID = enabled
-    log.info("ADAPTIVE_RENDER_GRID set to %s", enabled)
 
 
 _MERC_R = 6378137.0

@@ -1,5 +1,5 @@
-"""The keyboard shortcut table, apart from Qt: ``ui/shortcuts.py`` binds it for
-the desktop window and the browser shell (webapp/) binds the same rows.
+"""The keyboard shortcut table: the browser shell (webapp/) binds these rows,
+and the hosted viewer (web/static/viewer.js) a subset of them.
 
 ``SHORTCUTS`` is the only place keys are assigned. Each entry names the modes it
 applies to (``live`` or ``archive``), so Space and ``[`` / ``]`` mean radar loop

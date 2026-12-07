@@ -91,9 +91,6 @@ def test_age_tiers_labels_and_sort_key():
     assert session.age_tier(obs(minutes_ago=30)) == 3
     assert session.age_label(obs(minutes_ago=0.2)) == "<1m"
     assert session.age_label(obs(minutes_ago=12)) == "12m"
-    session.update(obs("a", minutes_ago=2))
-    assert session.status_key(session.vehicles["a"]) == 1
-    assert session.status_key(type("V", (), {"latest_obs": None})()) == 4
 
 
 def test_the_own_vehicle_echoing_back_is_ignored_unless_monitoring():

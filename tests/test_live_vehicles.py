@@ -1,9 +1,6 @@
 """Vehicle state, the broker client and the syncs run without Qt; through
 MQTTClient, what they receive still arrives on the window's thread."""
-import subprocess
-import sys
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
 
 import pytest
 
@@ -11,7 +8,6 @@ from core import live_vehicles as lv
 from core.observation import Observation
 from core.vehicle_history import VehicleHistoryStore
 
-ROOT = Path(__file__).resolve().parents[1]
 NOW = datetime(2026, 5, 6, 18, tzinfo=timezone.utc)
 
 
@@ -56,11 +52,3 @@ def test_no_history_without_met_data_or_for_the_own_vehicle():
     assert live.update(_obs(temperature_c=0.0))[1] is not None
 
 
-def test_broker_and_vehicles_import_without_qt():
-    code = ("import sys; sys.modules['PyQt6'] = None\n"
-            "from network.broker import BrokerClient\n"
-            "from network.vehicle_sync import VehicleSync\n"
-            "from network.scan_sector_sync import ScanSectorSync\n"
-            "from core.live_vehicles import LiveVehicles\n"
-            "client = BrokerClient(); VehicleSync(client); ScanSectorSync(client)")
-    subprocess.run([sys.executable, "-c", code], cwd=ROOT, check=True)

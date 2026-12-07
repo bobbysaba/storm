@@ -103,3 +103,10 @@ def isolated_clamps_listings():
     clamps_common.clear_listings()
     yield
     clamps_common.clear_listings()
+
+
+@pytest.fixture(autouse=True)
+def no_radar_product_probe(monkeypatch):
+    """A live launch asks THREDDS which products its radar site has; tests
+    say every site has all of them."""
+    monkeypatch.setattr("webapp.live.site_has_product", lambda site, product, timeout=6: True)

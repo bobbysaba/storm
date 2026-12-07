@@ -13,6 +13,7 @@ from core.radar_scan import RadarScan
 from session.radar import RadarBoard, RadarSession
 from web.hub import Hub
 from webapp.app import App
+from webapp.live import _load_deploy_locs_geojson
 from webapp.store import SettingsStore
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -286,7 +287,9 @@ def test_monitor_track_routing_recording_and_admin_actions(tmp_path, monkeypatch
 
     # Storm track: editing, points, marker, table validation & commit, CSV export/import
     rt.track._save_path = tmp_path / "track.csv"
+    app.commands.run("track", {"action": "layers", "points": False})
     assert app.commands.run("track", {"action": "editing", "value": True}) is True
+    assert json.loads(hub._state["track:vis"])["args"] == [True, True]   # points show while editing
     app.commands.run("track", {"action": "marker_add", "lat": 35.1, "lon": -97.2})
     tmenu = app.commands.run("context_menu", {"lat": 35.1, "lon": -97.2})
     assert any(it.get("action") == "track_marker_rename" for it in tmenu)
@@ -531,3 +534,13 @@ def test_local_meso_uses_aws_for_the_selected_sector_and_band(tmp_path, monkeypa
         assert len(requested) == 3
     finally:
         app.stop()
+
+
+def test_prev_locs_read_the_csv_and_skip_an_unreadable_one(tmp_path):
+    csv = tmp_path / "locs.csv"
+    csv.write_text("lat,lon,rank_abi,rank_aoi,rqi\n35.2,-97.4,2,,0.5\nbad,row,,,\n")
+    [feature] = json.loads(_load_deploy_locs_geojson(str(csv)))["features"]
+    assert feature["geometry"]["coordinates"] == [-97.4, 35.2]
+    assert feature["properties"] == {"rank_abi": 2, "rank_aoi": None, "rqi": 0.5}
+    assert _load_deploy_locs_geojson(str(tmp_path / "missing.csv")) is None
+    assert _load_deploy_locs_geojson("") is None

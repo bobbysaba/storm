@@ -149,8 +149,6 @@ def summarize(records: list[dict]) -> str:
                 deepest = during[-1]
                 out.append(f"    main thread after {deepest['frozen_s']} s: "
                            + " ← ".join(reversed([line for line in deepest['stack'] if '/' in line or '.py' in line][-6:])))
-    else:
-        out.append("- No window freezes of 0.3 s or more.")
     frames = by_kind.get("map.frames", [])
     if frames:
         fps = [f["frames"] / 5.0 for f in frames if f.get("frames") is not None]

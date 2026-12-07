@@ -137,7 +137,7 @@ class GPSFeed:
     Usage:
         reader = GPSFeed(vehicle_id="WX1",
                            port="/dev/tty.usbserial-0001", baud=4800)
-        reader.obs_ready.connect(main_window.update_vehicle_obs)
+        reader.obs_ready.connect(on_obs)
         reader.start()
     """
 

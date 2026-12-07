@@ -85,27 +85,10 @@ class SoundingSet:
     label:        str = ""
 
     @property
-    def is_observed(self) -> bool:
-        """True when this set came from a radiosonde station (not HRRR)."""
-        return self.source == "obs"
-
-    @property
     def is_provider(self) -> bool:
         """True when this set came from a provider's soundings (NSSL: the
         lidar truck's sondes)."""
         return self.source == "provider"
-
-    @property
-    def is_retrieval(self) -> bool:
-        """True for a remote-sensing retrieval (NSSL: CLAMPS TROPoe): not an
-        in-situ launch, so kept apart from a provider's sondes (a different
-        comparison key, and the difference stays visible). No wind."""
-        return self.source == "retrieval"
-
-    @property
-    def is_uas(self) -> bool:
-        """True for an uncrewed-aircraft ascent (NSSL: CopterSonde)."""
-        return self.source == "uas"
 
     @property
     def is_time_series(self) -> bool:

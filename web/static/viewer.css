@@ -1,5 +1,5 @@
-/* The desktop's chrome in the browser. Values follow ui/theme.py and the
-   widgets it styles; color names are ui/palette.py tokens, filled in by web/server.py. */
+/* The app's chrome for the hosted viewer. Values follow webapp/static/shell.css;
+   color names are ui/palette.py tokens, filled in by web/server.py. */
 #sv-top, #sv-status, #sv-timeline, #sv-gear, #sv-settings, #sv-layers, #sv-keys {
   font-family: "Segoe UI", "Helvetica Neue", sans-serif;
   color: $text;
@@ -267,7 +267,7 @@ body.sv-boxing .maplibregl-canvas-container { touch-action: none; }
 #sv-status .off { color: $text_disabled; }
 #sv-status .mode_viewer { color: $mode_viewer; }
 
-/* time bar, bottom centre (ui/theme.py #loopTimeline) */
+/* time bar, bottom centre */
 #sv-timeline {
   position: absolute;
   left: 50%;
@@ -683,7 +683,7 @@ body.sv-stack #sv-top { top: 48px; }
   body:has(#sv-modes) #sv-top { top: 86px; }
 }
 
-/* ARCHIVE: the coordinates chip and its popover (ui/widgets/archive_status.py) */
+/* ARCHIVE: the coordinates chip and its popover */
 #sv-status.chip {
   flex-direction: row;
   align-items: center;
@@ -717,7 +717,7 @@ body.sv-stack #sv-top { top: 48px; }
 .sv-head-title { font-weight: 700; letter-spacing: 0.8px; color: $text_muted; }
 .sv-version { margin-top: 4px; }
 
-/* ARCHIVE: the playback bar (ui/theme.py #archiveControls) */
+/* ARCHIVE: the playback bar */
 body .maplibregl-ctrl-bottom-right { bottom: calc(10px + var(--sv-lift, 0px)) !important; }
 body .maplibregl-ctrl-bottom-left { bottom: calc(10px + var(--sv-lift-scale, 0px)) !important; }
 body #storm-legend { bottom: calc(10px + var(--sv-lift, 0px)); }

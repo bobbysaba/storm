@@ -3,7 +3,6 @@ over the ``Hub``, answers browser commands, and serves dynamic radar/satellite/
 plot/hazard assets."""
 from __future__ import annotations
 
-import csv
 import json
 import logging
 import threading
@@ -21,16 +20,13 @@ from core.geo import haversine_km
 from core.live_vehicles import LiveVehicles
 from core.scan_sector import ScanSector, feature_collection as scan_sector_feature_collection
 from core.storm_cone import StormCone
-from core.storm_track import (
-    TABLE_TIME_FORMAT,
-    parse_track_csv,
-    rows_to_points,
-    track_csv_text,
-)
+from core.storm_track import TABLE_TIME_FORMAT
 from core.vehicle_history import VehicleHistoryStore
 from core.timers import RepeatingTimer
+from data import deployment_locations
 from data.fetchers.contour_fetcher import ContourFeed
 from data.fetchers.obs_sounding_fetcher import ObsSoundingFeed
+from data.fetchers.overlay_fetcher import publish_overlays
 from data.fetchers.routing_fetcher import RoutingFeed, fmt_distance, fmt_duration
 from data.fetchers.satellite_fetcher import SatelliteFeed
 from data.satellite.frames import MESO_RADAR_TOLERANCE_S
@@ -40,7 +36,7 @@ from data.fetchers.surface_fetcher import SurfaceFeed
 from data.hazards.feed import HazardFeed
 from data.ingest.gps_reader import GPSFeed
 from data.ingest.obs_file_watcher import ObsFileFeed
-from data.radar.feed import RadarFeed, normalize_site
+from data.radar.feed import RadarFeed, normalize_site, site_has_product
 from data.radar.stations import NEXRAD_SITES, NOT_NEAREST_SITES
 from data.stations.sounding_stations import STATIONS as RAOB_STATIONS, build_stations_geojson
 from network import shared_items as net_shared_items
@@ -71,7 +67,7 @@ from session.track import TrackSession
 from session.trails import TrailSession
 from session.vehicles import VehicleSession
 from settings import code_providers
-from ui.layers.surface_plot_layer import _surface_obs_fingerprint
+from ui.layers.surface_plot_layer import _surface_obs_fingerprint, set_fresh_minutes, thin_stations
 from web.hazard_text import HazardText
 from web.hub import Hub, SessionPublisher
 from web.plots import RenderedPlots, drop_vehicle_plot, publish_vehicle_plot
@@ -80,6 +76,7 @@ from webapp.soundings import SoundingPlots
 from webapp.store import SettingsStore
 from webapp.vehicle_history import series_payload
 from webapp.tiles import Tiles
+from webapp.track_commands import TrackCommands
 
 log = logging.getLogger(__name__)
 
@@ -156,6 +153,13 @@ class _LoopInputs:
                 if vid not in self._rt.hidden_vehicles]
 
 
+def _lite_thin(items: list) -> list:
+    """Lite mode keeps one surface station per grid cell."""
+    if runtime_flags.FLAGS.lite_mode:
+        return thin_stations(items, runtime_flags.LITE_STATION_CELL_DEG)
+    return items
+
+
 def _num(value):
     """A JSON-safe float: None for missing or NaN (the history store keeps NaN)."""
     if value is None:
@@ -169,36 +173,23 @@ def _nearest_site(lat: float, lon: float) -> str:
     return min(candidates, key=lambda s: haversine_km(lat, lon, s[2], s[3]))[0]
 
 
-def _load_deploy_locs_geojson(path_str: str) -> str | None:
-    if not path_str:
+def _load_deploy_locs_geojson(where: str) -> str | None:
+    """PREV LOCS' points as GeoJSON, from ``[map] deployment_locations`` (a
+    CSV file or URL); None when unset or unreadable."""
+    if not where:
         return None
-    path = Path(path_str).expanduser()
-    if not path.is_file():
+    try:
+        points = deployment_locations.read(where)
+    except (OSError, ValueError) as exc:     # URLError is an OSError
+        log.warning("PREV LOCS: can't read %s: %s", where, exc)
         return None
-    if path.suffix.lower() in (".json", ".geojson"):
-        return path.read_text(encoding="utf-8")
-    features = []
-    with path.open(encoding="utf-8", newline="") as f:
-        for row in csv.DictReader(f):
-            try:
-                lat = float(row.get("lat") or row.get("latitude") or "")
-                lon = float(row.get("lon") or row.get("longitude") or "")
-            except ValueError:
-                continue
-            props = {k: v for k, v in row.items() if k not in ("lat", "lon", "latitude", "longitude")}
-            for num_k in ("rank_abi", "rank_aoi", "rqi"):
-                if num_k in props:
-                    try:
-                        props[num_k] = float(props[num_k])
-                    except (TypeError, ValueError):
-                        props[num_k] = None
-            features.append({"type": "Feature",
-                             "geometry": {"type": "Point", "coordinates": [lon, lat]},
-                             "properties": props})
-    return json.dumps({"type": "FeatureCollection", "features": features})
+    return json.dumps({"type": "FeatureCollection", "features": [
+        {"type": "Feature", "geometry": {"type": "Point", "coordinates": [p["lon"], p["lat"]]},
+         "properties": {k: v for k, v in p.items() if k not in ("lat", "lon")}}
+        for p in points]})
 
 
-class LiveRuntime:
+class LiveRuntime(TrackCommands):
     """Owns all live feeds and sessions for a launched browser session."""
 
     _SCAN_KEY_PREFIX = "scan_sector"
@@ -252,6 +243,7 @@ class LiveRuntime:
         self._radar_timer = RepeatingTimer(self._advance_radar, self._radar_speed_ms)
         default_site = _nearest_site(config.HOME_LAT, config.HOME_LON)
         self.radar.configure(default_site, RADAR_PRODUCTS[0])
+        self._radar_product_probe: dict[tuple[str, str], bool] = {}
 
         # Satellite
         self._sat_speed_ms = 500
@@ -272,7 +264,9 @@ class LiveRuntime:
         self.surface_plots = RenderedPlots()
         self._surface_drawn: dict[str, tuple] = {}
         self.surface_feed = SurfaceFeed(settings.sources_of("station_obs"))
-        self.surface = SurfaceSession(feed=self.surface_feed)
+        for source in self.surface_feed.sources.values():
+            set_fresh_minutes(source.id, source.fresh_min)
+        self.surface = SurfaceSession(feed=self.surface_feed, thin=_lite_thin)
 
         # Contours
         contour_sources = settings.sources_of("contours") if hasattr(settings, "sources_of") else ()
@@ -416,6 +410,7 @@ class LiveRuntime:
         if self._radar_resolution > 0:
             from ui.map.radar_overlay import set_render_grid_size  # noqa: PLC0415
             set_render_grid_size(self._radar_resolution)
+        self._start_radar_probe()
         saved_filter = self.hazards.saved_filter()
         if saved_filter:
             self.hazards.feed.set_nws_filter(saved_filter)
@@ -504,18 +499,8 @@ class LiveRuntime:
 
     def _push_overlay_sources(self) -> None:
         overlays = self.settings.sources_of("overlay") if hasattr(self.settings, "sources_of") else ()
-        for src in overlays:
-            path = Path(src.url).expanduser() if src.url else None
-            if path and path.is_file():
-                try:
-                    geojson = path.read_text(encoding="utf-8")
-                    style = json.dumps({"color": src.color or "#9B8FFF"})
-                    self.hub.publish("stormSetSourceOverlay", [src.id, geojson, style],
-                                     key=f"overlay:{src.id}")
-                    self.hub.status("source_toggle", {"id": src.id, "enabled": True},
-                                    key=f"source_toggle:{src.id}")
-                except OSError:
-                    pass
+        if overlays:
+            threading.Thread(target=publish_overlays, args=(self.hub, overlays), daemon=True).start()
 
     # -- wiring sessions to Hub -----------------------------------------------
 
@@ -540,7 +525,7 @@ class LiveRuntime:
         r.layer_success.connect(lambda dt: self._layer_status("radar", "ok", dt.strftime("%H:%MZ")))
         r.layer_error.connect(lambda msg: self._layer_status("radar", "error", msg))
         r.status.connect(lambda text: self.hub.status("radar_status", text))
-        r.reset.connect(lambda _site_changed: self._push_radar_state())
+        r.reset.connect(self._on_radar_reset)
         r.disabled.connect(self._on_radar_disabled)
         r.loop.connect(self._on_radar_loop)
         r.cache_size.connect(lambda n: self._push_radar_frames())
@@ -548,6 +533,29 @@ class LiveRuntime:
         r.hide_scan.connect(self._on_radar_hide_scan)
         r.render.connect(self._show_radar_scan)
         r.show_scan.connect(self._show_radar_scan)
+
+    def _on_radar_reset(self, site_changed: bool) -> None:
+        self._push_radar_state()
+        if site_changed:
+            self._start_radar_probe()
+
+    def _start_radar_probe(self) -> None:
+        threading.Thread(target=self._probe_radar_products, args=(self.radar.site,),
+                         name="radar-products", daemon=True).start()
+
+    def _probe_radar_products(self, site: str) -> None:
+        """Grey out the optional products (CC, KDP) the site's catalog lacks;
+        reflectivity and velocity are always offered."""
+        found = {}
+        for product in RADAR_PRODUCTS:
+            if product not in ("N0B", "N0U"):
+                key = (site, product)
+                if key not in self._radar_product_probe:
+                    self._radar_product_probe[key] = site_has_product(site, product)
+                found[product] = self._radar_product_probe[key]
+        if site == self.radar.site:          # unless the site changed meanwhile
+            self.radar.set_availability(found)
+            self._push_radar_state()
 
     def _on_radar_hide_scan(self) -> None:
         self.hub.publish("stormHideRadarGL", [], key="radar:frame")
@@ -855,11 +863,26 @@ class LiveRuntime:
         c.overlay.connect(self._on_contour_overlay)
         c.cleared.connect(lambda pid: self.hub.publish("stormClearContourOverlay", [pid]))
         c.visible.connect(lambda on: self.hub.publish("stormSetContourVisible", [on], key="contour:vis"))
-        c.times.connect(lambda runs: self.hub.status("contour_state", {
-            "times": list(runs), "label": self.contour_source.short,
-        }))
-        c.products.connect(lambda products: self.hub.status("contour_products", list(products)))
+        c.times.connect(self._on_contour_times)
+        c.products.connect(lambda products: self.hub.status("contour_products", [
+            {"id": v.variable_id, "label": v.label, "long_name": v.long_name,
+             "units": v.units, "group": v.group} for v in products]))
         c.status.connect(lambda text: self.hub.status("contour_status", text))
+        c.layer_active.connect(lambda _on: self._push_contour_active())
+
+    def _on_contour_times(self, runs) -> None:
+        """The source's runs; the drawer starts on the latest."""
+        ids = [run.time_id for run in runs]
+        if self._contour_time not in ids:
+            self._contour_time = ids[-1] if ids else ""
+        self.hub.status("contour_state", {
+            "times": [{"id": run.time_id, "label": run.label} for run in runs],
+            "current": self._contour_time, "label": self.contour_source.short,
+        })
+
+    def _push_contour_active(self) -> None:
+        if self.contour is not None:
+            self.hub.status("contour_active", sorted(self.contour.active))
 
     def _on_contour_overlay(self, spec: dict) -> None:
         url = spec["tile_url"]
@@ -1115,10 +1138,8 @@ class LiveRuntime:
         self._apply_track_visibility()
         self._push_track_state()
 
-    def _apply_track_visibility(self) -> None:
-        shown = self.track.editing or self._track_keep
-        self.hub.publish("stormSetTrackLayersVisible", [self._track_line and shown, self._track_points and shown],
-                         key="track:vis")
+    def _notice(self, text: str) -> None:
+        self.hub.status("status_message", text)
 
     def _track_state_payload(self) -> dict:
         mean = self.track.mean_motion()
@@ -1449,6 +1470,76 @@ class LiveRuntime:
             return 200, body, "application/json", "no-store"
         return None
 
+    # -- last session (session/state.py) -------------------------------------
+
+    def session_state(self) -> dict:
+        """This launch's view, to bring back at the next one in the same mode.
+        The keys are the ones the Qt desktop saved, so its saved views still load."""
+        feed = self.hazards.feed
+        state = {
+            "radar": {"data": self.radar.enabled, "product": self.radar.product,
+                      "opacity": round(self._radar_opacity * 100)},
+            "radar_site": self.radar.site,
+            "satellite": {"mode": self.satellite.mode, "band": self.satellite.feed.band,
+                          "opacity": round(self._sat_opacity * 100)},
+            "hazards": {"day": self.hazards.spc_day, "spc_mode": self.hazards.spc_mode,
+                        "watches": bool(getattr(feed, "_spc_watches_enabled", False)),
+                        "mds": bool(getattr(feed, "_spc_mds_enabled", False)),
+                        "nws_warnings": bool(getattr(feed, "_nws_enabled", False)),
+                        "cwa": self._cwa_visible},
+            "surface": {"sources": [sid for sid in self.surface_feed.sources
+                                    if self.surface.source_enabled(sid)],
+                        "plots": self._station_plots_visible},
+        }
+        if self.contour is not None:
+            state["contours"] = {"products": sorted(self.contour.active)}
+        return state
+
+    def restore_session(self, state: dict) -> None:
+        """Bring back the last session's view. Layers only turn on, so what the
+        launch form turned on stays on, and its satellite sector and SPC
+        product win over the saved ones."""
+        radar = state.get("radar") or {}
+        site = normalize_site(str(state.get("radar_site") or ""))
+        # the other live modes start on the site nearest home
+        if self.mode == "monitor" and site and site != self.radar.site:
+            self.cmd_radar("site", site)
+        if isinstance(radar.get("opacity"), (int, float)):
+            self.cmd_radar("opacity", radar["opacity"] / 100)
+        if radar.get("product") in RADAR_PRODUCTS and radar["product"] != self.radar.product:
+            self.cmd_radar("product", radar["product"])
+        if radar.get("data") and not self.radar.enabled and not runtime_flags.FLAGS.disable_radar:
+            self.cmd_radar("toggle", True)
+
+        sat = state.get("satellite") or {}
+        if isinstance(sat.get("opacity"), (int, float)):
+            self.cmd_satellite("opacity", sat["opacity"] / 100)
+        if sat.get("band") in ("vis", "ir"):
+            self.cmd_satellite("band", sat["band"])
+        if not self._launch_satellite and sat.get("mode") in ("conus", "meso1", "meso2"):
+            self.cmd_satellite("mode", sat["mode"])
+
+        haz = state.get("hazards") or {}
+        if haz.get("day") in SPC_DAY_PRODUCTS and haz["day"] != self.hazards.spc_day:
+            self.cmd_hazards("spc_day", haz["day"])
+        if "spc" not in self._launch_layers and haz.get("spc_mode"):
+            self.cmd_hazards("spc_mode", haz["spc_mode"])
+        for key, action in (("watches", "watches"), ("mds", "mds"), ("nws_warnings", "nws"), ("cwa", "cwa")):
+            if haz.get(key):
+                self.cmd_hazards(action, True)
+
+        surface = state.get("surface") or {}
+        for sid in surface.get("sources") or ():
+            if sid in self.surface_feed.sources and not self.surface.source_enabled(sid):
+                self.cmd_surface("source", True, sid)
+        if "plots" in surface:
+            self.cmd_surface("plots", bool(surface["plots"]))
+
+        # turned on now; fetched once the source lists the current run's fields
+        for product in (state.get("contours") or {}).get("products") or ():
+            if isinstance(product, str):
+                self.cmd_contour("product", True, product)
+
     # -- map-bridge slots -----------------------------------------------------
 
     def attach_slots(self, app) -> None:
@@ -1476,6 +1567,13 @@ class LiveRuntime:
         app.on_slot("on_asos_box_cancelled", self.surface.box_cancelled)
         app.on_slot("on_radar_gl_failed", self._on_radar_gl_failed)
         app.on_slot("on_map_loaded", lambda: self._on_map_loaded())
+        app.on_slot("on_user_drag", self._on_user_drag)
+
+    def _on_user_drag(self) -> None:
+        """The map was dragged by hand while following: the page stopped, so
+        the server stops too."""
+        self.vehicles.user_dragged()
+        self._push_vehicle_list()
 
     def _on_map_click(self, lat: float, lon: float) -> None:
         if self._click_mode == "measure" or self.map_tools.mode_name == "measure":
@@ -1932,6 +2030,7 @@ class LiveRuntime:
             self.contour.frame_requested()
         elif action == "refresh":
             self.contour.refresh_requested()
+        self._push_contour_active()
         return True
 
     def cmd_sounding(self, action: str, value=None) -> bool:
@@ -2274,13 +2373,7 @@ class LiveRuntime:
             lat = kw.get("lat")
             lon = kw.get("lon")
             if lat is None or lon is None:
-                v = self.vehicles.vehicles.get(vid)
-                if active and active.active:
-                    lat, lon, fallback = active.lat, active.lon, False
-                elif v is not None:
-                    lat, lon, fallback = v.lat, v.lon, False
-                else:
-                    lat, lon, fallback = config.HOME_LAT, config.HOME_LON, True
+                lat, lon, fallback = self.vehicles.scan_origin(vid)
             else:
                 lat, lon, fallback = float(lat), float(lon), False
             return {
@@ -2466,95 +2559,6 @@ class LiveRuntime:
             self._push_routing_state()
             return True
 
-        return False
-
-    def cmd_track(self, action: str, **kw):
-        if action == "state":
-            return self._track_state_payload()
-        if action == "editing":
-            on = bool(kw.get("value"))
-            if on:
-                self._enter_click_mode("track")
-                self.track.editing = True
-                self.hub.publish("stormSetTrackEditMode", [True])
-                self.hub.status(
-                    "status_message",
-                    "storm track — click: point at this frame · drag: move (Alt keeps time) · "
-                    "right-click: marker · P: point at marker · Delete: remove selected",
-                )
-            else:
-                self.track.editing = False
-                if self._click_mode == "track":
-                    self._click_mode = ""
-                self.hub.publish("stormSetTrackEditMode", [False])
-                self.hub.status("status_message", "")
-            self._on_track_changed()
-            return True
-        if action == "layers":
-            if "line" in kw:
-                self._track_line = bool(kw["line"])
-            if "points" in kw:
-                self._track_points = bool(kw["points"])
-            if "keep" in kw:
-                self._track_keep = bool(kw["keep"])
-            self._apply_track_visibility()
-            self._push_track_state()
-            return True
-        if action == "undo":
-            self.track.undo()
-            return True
-        if action == "redo":
-            self.track.redo()
-            return True
-        if action == "clear":
-            self.track.clear()
-            return True
-        if action == "select":
-            self.track.select(kw.get("point_id"))
-            return True
-        if action == "delete":
-            if kw.get("point_id") is not None:
-                self.track.delete_point(int(kw["point_id"]))
-            else:
-                self.track.delete_selected()
-            return True
-        if action == "add_at_marker":
-            self.track.add_point_at_marker()
-            return True
-        if action == "marker_add":
-            self.track.add_marker(float(kw["lat"]), float(kw["lon"]))
-            self._push_track_state()
-            return True
-        if action == "marker_rename":
-            self.track.rename_marker(str(kw.get("label") or ""))
-            self._push_track_state()
-            return True
-        if action == "marker_remove":
-            self.track.remove_marker()
-            self._push_track_state()
-            return True
-        if action == "apply_rows":
-            rows = [(r.get("point_id"), str(r.get("time") or ""), str(r.get("lat") or ""), str(r.get("lon") or ""))
-                    for r in (kw.get("rows") or [])]
-            originals = {p.point_id: p for p in self.track.points}
-            pts, errors = rows_to_points(rows, originals, self.track._day())
-            if errors:
-                return {"ok": False, "errors": [[r, c, msg] for (r, c), msg in errors.items()]}
-            self.track.apply_points(pts)
-            return {"ok": True}
-        if action == "import_csv":
-            csv_text = str(kw.get("csv_text") or "")
-            name = str(kw.get("name") or "track.csv")
-            try:
-                pts = parse_track_csv(csv_text.encode("utf-8"), name)
-            except ValueError as exc:
-                return {"ok": False, "error": str(exc)}
-            if not pts:
-                return {"ok": False, "error": f"{name} has no usable points"}
-            self.track.apply_points(pts)
-            return {"ok": True, "count": len(pts)}
-        if action == "export_csv":
-            return {"csv": track_csv_text(self.track.points), "filename": self.track.file().name}
         return False
 
     def cmd_recording(self, on=None) -> dict:

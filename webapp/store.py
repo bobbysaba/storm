@@ -1,7 +1,7 @@
 """The server's settings store: one JSON file in the settings folder,
 owned by the server.
 
-Keys are the ones the desktop keeps in ``QSettings`` ("session/monitor",
+Keys are the ones the Qt desktop kept in ``QSettings`` ("session/monitor",
 "layers/order", ...), so the first run can copy them over. Values are anything
 JSON holds. ``storm.toml`` stays the hand-edited config and is not in here.
 """
@@ -91,16 +91,12 @@ class SettingsStore:
 
     def copy_once(self, source) -> int:
         """Copy the desktop's saved settings in, once (``source()`` returns a
-        dict, or raises ImportError where Qt isn't installed). Keys already
-        here win, so nothing the web app saved is replaced."""
+        dict). Keys already here win, so nothing the web app saved is replaced."""
         with self._lock:
             if self._values.get(_LEGACY_DONE):
                 return 0
         try:
             found = source()
-        except ImportError:
-            log.info("no desktop settings to copy (Qt isn't installed)")
-            return 0
         except Exception:
             log.exception("copying the desktop's settings failed")
             return 0

@@ -128,7 +128,7 @@
     Shell.layerOrder.changed();
   }
 
-  // --- RADAR drawer (matches ui/controls/radar_controls.py) -------------------------------------
+  // --- RADAR drawer -------------------------------------
   Shell.drawers.register("radar", {
     build: function (panel) {
       var row = el("div", "st-row");
@@ -199,7 +199,7 @@
     }
   }
 
-  // --- SATELLITE drawer (matches ui/controls/satellite_controls.py) ------------------------------
+  // --- SATELLITE drawer ------------------------------
   Shell.drawers.register("satellite", {
     build: function (panel) {
       var row = el("div", "st-row");
@@ -274,7 +274,7 @@
     }
   }
 
-  // --- HAZARDS drawer & inline legend (matches ui/controls/hazard_controls.py) -------------------
+  // --- HAZARDS drawer & inline legend -------------------
   var DAY_PRODUCTS = Shell.config.spcDayProducts;
   var SPC_BUTTONS = [["outlook", "OUTLOOK"], ["tor", "TOR"], ["wind", "WIND"], ["hail", "HAIL"], ["prob", "PROB"]];
 
@@ -421,7 +421,7 @@
     syncActiveLayers();
   }
 
-  // --- SURFACE drawer (matches ui/controls/surface_controls.py) ----------------------------------
+  // --- SURFACE drawer ----------------------------------
   Shell.drawers.register("surface", {
     build: function (panel) {
       var row = el("div", "st-row");
@@ -464,18 +464,79 @@
   });
 
   // --- CONTOURS drawer ---------------------------------------------------------------------------
+  // runs, and the source's fields in columns by group, in the order its
+  // metadata lists them; groups beyond the known ones share a last column
+  var CONTOUR_COLUMNS = [["thermo"], ["parcel"], ["lapse", "composite"], ["helicity", "shear"], ["upper", "kinematic"]];
+  var CONTOUR_GROUP_LABELS = { thermo: "SURFACE", parcel: "PARCEL", lapse: "LAPSE RATES", shear: "SHEAR",
+    helicity: "SRH", composite: "COMPOSITE", upper: "UPPER AIR", kinematic: "WINDS" };
+  var contour = { times: [], current: "", products: [], active: [], status: "" };
+
+  function contourStep(to) {
+    var n = contour.times.length;
+    if (!n) return;
+    var i = contour.times.findIndex(function (t) { return t.id === contour.current; });
+    var next = Math.max(0, Math.min(n - 1, to(i < 0 ? n - 1 : i, n)));
+    if (contour.times[next].id === contour.current) return;
+    contour.current = contour.times[next].id;
+    renderContourRuns();
+    cmd("contour", { action: "frame", value: contour.current });
+  }
+  function renderContourRuns() {
+    var u = ui.contours;
+    if (!u) return;
+    var n = contour.times.length;
+    var i = contour.times.findIndex(function (t) { return t.id === contour.current; });
+    u.first.disabled = u.back.disabled = !n || i <= 0;
+    u.fwd.disabled = u.last.disabled = !n || i >= n - 1;
+    var run = i >= 0 ? contour.times[i].label : "";
+    u.status.textContent = contour.status || run;
+    u.status.title = run ? run + (contour.status ? " · " + contour.status : "") : contour.status;
+  }
+  function renderContourProducts() {
+    var u = ui.contours;
+    if (!u) return;
+    u.grid.textContent = "";
+    var byGroup = {};
+    contour.products.forEach(function (p) { (byGroup[p.group] = byGroup[p.group] || []).push(p); });
+    var known = {};
+    CONTOUR_COLUMNS.forEach(function (c) { c.forEach(function (g) { known[g] = true; }); });
+    var extra = Object.keys(byGroup).filter(function (g) { return !known[g]; });
+    CONTOUR_COLUMNS.concat(extra.length ? [extra] : []).forEach(function (groups) {
+      var col = el("div", "st-contour-col");
+      groups.forEach(function (g) {
+        if (!byGroup[g]) return;
+        col.appendChild(el("div", "st-contour-group", CONTOUR_GROUP_LABELS[g] || g.toUpperCase()));
+        byGroup[g].forEach(function (p) {
+          var on = contour.active.indexOf(p.id) >= 0;
+          var b = btn(p.label, "st-toggle" + (on ? " active" : ""), function () {
+            cmd("contour", { action: "product", product: p.id, value: !b.classList.contains("active") });
+          });
+          b.title = (p.long_name || p.label) + (p.units ? " (" + p.units + ")" : "");
+          col.appendChild(b);
+        });
+      });
+      if (col.childNodes.length) u.grid.appendChild(col);
+    });
+  }
+
   if (live.contours) {
     Shell.drawers.register("contours", {
       build: function (panel) {
         var row = el("div", "st-row");
-        var visBtn = btn("VISIBLE", "st-toggle", function () {
-          var next = !visBtn.classList.contains("active");
-          visBtn.classList.toggle("active", next);
-          cmd("contour", { action: "visible", value: next });
-        });
         var refBtn = btn("REFRESH", "", function () { cmd("contour", { action: "refresh" }); });
-        row.append(visBtn, refBtn);
-        panel.appendChild(row);
+        var first = btn("\u23EE", "", function () { contourStep(function () { return 0; }); });
+        var back = btn("\u23EA", "", function () { contourStep(function (i) { return i - 1; }); });
+        var fwd = btn("\u23E9", "", function () { contourStep(function (i) { return i + 1; }); });
+        var last = btn("\u23ED", "", function () { contourStep(function (i, n) { return n - 1; }); });
+        first.title = "First valid time"; back.title = "Previous valid time";
+        fwd.title = "Next valid time"; last.title = "Latest valid time";
+        var status = el("span", "st-contour-status");
+        row.append(refBtn, vdiv(), first, back, fwd, last, status);
+        var grid = el("div", "st-contour-grid");
+        panel.append(row, grid);
+        ui.contours = { first: first, back: back, fwd: fwd, last: last, status: status, grid: grid };
+        renderContourRuns();
+        renderContourProducts();
       }
     });
   }
@@ -1412,6 +1473,14 @@
       syncActiveLayers();
     }
     if (msg.surface_status && ui.surface) ui.surface.statusLbl.textContent = msg.surface_status;
+    if (msg.contour_state) {
+      contour.times = msg.contour_state.times || [];
+      contour.current = msg.contour_state.current || "";
+      renderContourRuns();
+    }
+    if ("contour_status" in msg) { contour.status = msg.contour_status || ""; renderContourRuns(); }
+    if (msg.contour_products) { contour.products = msg.contour_products; renderContourProducts(); }
+    if (msg.contour_active) { contour.active = msg.contour_active; renderContourProducts(); }
     if (msg.sounding_error) Shell.soundingError(msg.sounding_error);
     if (msg.sounding_data) Shell.showSounding(msg.sounding_data);
     if (msg.vehicles_list) { state.vehicles = msg.vehicles_list; renderVehicles(); }

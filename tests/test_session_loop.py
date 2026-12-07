@@ -134,13 +134,6 @@ def test_satellite_does_not_publish_while_radar_drives(loop, inputs):
     assert loop.loop_time is None
 
 
-def test_return_to_live_goes_to_the_source(loop, inputs):
-    _pause_radar(inputs, loop, 1)
-    loop.return_to_live()
-    assert loop.spy.last("go_live") == (RADAR,)
-
-
-# ── satellite follows ───────────────────────────────────────────────
 
 def test_satellite_is_synced_while_radar_drives(loop, inputs):
     inputs.radar_on = False

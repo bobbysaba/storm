@@ -2,7 +2,7 @@
 one per frame, as in MESO-VIEW's inline track editor.
 
 ``StormTrack`` holds the points with undo / redo and knows nothing about Qt or
-the map; ``ui/app/main_window_track.py`` drives it from map clicks and drags.
+the map; ``session/track.py`` drives it from map clicks and drags.
 Every edit replaces the whole list, so one undo step is one user action.
 
 Tracks are CSV files in MESO-VIEW's layout (point_id, time, lat, lon first),

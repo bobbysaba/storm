@@ -46,6 +46,17 @@ def test_probe_network_states():
 
     assert probe_network(refuse) == "none"
 
+    # a network that blocks outside DNS but not HTTPS is still online
+    tried = []
+
+    def only_dns_blocked(address, **k):
+        tried.append(address)
+        if address[1] == 53:
+            raise OSError
+        return Sock()
+
+    assert probe_network(only_dns_blocked) == "ok" and tried[0][1] == 443
+
 
 def test_net_check_reports_on_its_own_thread():
     done = threading.Event()

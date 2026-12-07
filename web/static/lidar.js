@@ -1,6 +1,6 @@
 // ARCHIVE's lidar scans, as the desktop's: places a lidar scanned from are
 // marked while LIDAR is open, and picking one moves the clock to its first
-// sweep and opens its scan window (ui/dialogs/lidar_scan_dialog.py). "draw on
+// sweep and opens its scan window (webapp/static/archive.js). "draw on
 // map" puts the sweep on the map as ui/map/lidar_overlay.py draws it. The
 // build wrote each sweep's gates (web/replay/lidar.py); the drawing is here.
 (function () {

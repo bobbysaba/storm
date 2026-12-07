@@ -13,7 +13,6 @@ from data import endpoints
 DEFAULT_LAT  = settings.SETTINGS.map.home_lat
 DEFAULT_LON  = settings.SETTINGS.map.home_lon
 DEFAULT_ZOOM = settings.SETTINGS.map.zoom
-_STORM_BASE  = "storm://app"   # base for all asset/tile URLs
 
 TILES_PATH = os.path.abspath(
     os.path.join(os.path.dirname(__file__), "..", "..", "tiles", "storm.mbtiles")
@@ -61,16 +60,12 @@ def basemap_source(path: str | Path | None = None) -> str:
     return "online"
 
 
-# default script head when called without explicit server tags
-QT_HEAD = ""
-
-
-def build_map_html(base: str = _STORM_BASE, head: str = QT_HEAD,
+def build_map_html(base: str, head: str,
                    online_basemap: bool = False, tiles_dir: Path | None = None, *,
                    basemap_notice: bool = True) -> str:
     """Build the full HTML page for the MapLibre map.
 
-    Another host (``webapp/`` or ``web/``) gives the URL its assets are served
+    The host (``webapp/`` or ``web/``) gives the URL its assets are served
     from as ``base``, the script tags that connect the page to it as ``head``,
     and ``online_basemap`` to take the base map from OpenFreeMap whatever
     ``tiles/`` holds. Hosts serving local tiles pass their tile directory.

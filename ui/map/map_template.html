@@ -3364,7 +3364,7 @@
       return null;
     }
 
-    // a right-click outside any tool asks Python for the map menu (ui/widgets/map_context_menu.py)
+    // a right-click outside any tool asks Python for the map menu (session/context_menu.py)
     window._stormRequestContextMenu = function(lat, lon, feature) {
       _hidePrivatePinMenu();
       if (bridge && bridge.on_context_menu) {

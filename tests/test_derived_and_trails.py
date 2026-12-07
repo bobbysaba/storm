@@ -140,7 +140,7 @@ def test_trail_colors_are_readable_on_the_map_and_outlined():
 
 
 def test_bands_have_round_edges_and_a_zero_band_for_signed_winds():
-    from core.trails import band_edges, bin_edges, color_stops
+    from core.trails import bin_edges, color_stops
     edges = bin_edges(331.3, 349.6)
     assert edges[0] <= 331.3 and edges[-1] >= 349.6 and 6 <= len(edges) - 1 <= 14
     assert all(abs(e * 2 - round(e * 2)) < 1e-9 for e in edges)          # round numbers
@@ -148,7 +148,7 @@ def test_bands_have_round_edges_and_a_zero_band_for_signed_winds():
     assert signed == [-x for x in reversed(signed)]                      # symmetric
     assert any(a < 0 < b for a, b in zip(signed, signed[1:]))            # a band straddles zero
     stops = color_stops("theta_e", 331.3, 349.6)
-    assert band_edges(stops) == edges
     values = stops[0::2]
+    assert [values[0]] + values[1::2] == edges                           # the bands' edges
     assert all(b > a for a, b in zip(values, values[1:]))                # strictly increasing for MapLibre
     assert stops[1] == stops[3] and stops[3] != stops[5]                 # hard steps between bands

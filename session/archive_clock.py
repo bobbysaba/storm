@@ -78,11 +78,6 @@ class ArchiveClockSession:
         self._clock.pause()
         self._clock.set_seconds_since_start(seconds_since_start)
 
-    def time_at(self, seconds_since_start: int) -> datetime:
-        """The time a slider position stands for (while it's being dragged)."""
-        start, _ = self._clock.window
-        return start + timedelta(seconds=seconds_since_start)
-
     def jump_to(self, when: datetime) -> None:
         self._clock.set_time(when)
 

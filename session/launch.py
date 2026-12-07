@@ -3,11 +3,10 @@
 publish with, a wrong admin passphrase, a vehicle with no ID) and what it
 remembers.
 
-``ui/launch/dialog.py`` draws the form with Qt and the browser's launch page
-(webapp/static/launch.js) draws it in HTML; both ask this for the rest. The
-store is anything with ``get(key, default)`` and ``set(key, value)``: the
-server's ``SettingsStore`` or the desktop's ``QSettings``. Keys are the ones
-the desktop has always saved, so a copy of its settings carries over.
+The browser's launch page (webapp/static/launch.js) draws the form and asks
+this for the rest. The store is anything with ``get(key, default)`` and
+``set(key, value)``, such as the server's ``SettingsStore``. Keys are the ones
+the Qt desktop saved, so a copy of its settings carries over.
 """
 from __future__ import annotations
 

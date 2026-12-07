@@ -87,13 +87,12 @@ class TestSoundingSet:
         )
         assert sset.get(5) is None
 
-    def test_is_observed(self):
+    def test_is_provider_only_for_provider_soundings(self):
         sset = SoundingSet(
             lat=0, lon=0, elevation=0,
             fetch_time=datetime.now(timezone.utc),
             soundings=[], source="obs",
         )
-        assert sset.is_observed is True
         assert sset.is_provider is False
 
     def test_is_provider(self):
@@ -103,7 +102,6 @@ class TestSoundingSet:
             soundings=[], source="provider",
         )
         assert sset.is_provider is True
-        assert sset.is_observed is False
 
     def test_default_source_is_hrrr(self):
         sset = SoundingSet(
@@ -112,5 +110,4 @@ class TestSoundingSet:
             soundings=[],
         )
         assert sset.source == "hrrr"
-        assert sset.is_observed is False
         assert sset.is_provider is False

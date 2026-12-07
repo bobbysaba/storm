@@ -1,4 +1,4 @@
-/* The launch page: ui/launch/styles.py's dialog, in the browser. Color names are
+/* The launch page. Color names are
    ui/palette.py tokens, filled in by webapp/page.py. */
 html, body { margin: 0; min-height: 100%; background: $bg_base; color: $text;
   font-family: "Segoe UI", "Helvetica Neue", sans-serif; }

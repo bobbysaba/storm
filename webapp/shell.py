@@ -21,6 +21,7 @@ import runtime_flags
 from core import perf_log, shortcut_table
 from core.goes_ir import IR_MAX_K, IR_MIN_K, IR_STOPS
 from core.modes import ARCHIVE, MODES, MONITOR, VIEWER
+from session import state as session_state
 from session.context_menu import ContextMenuSession, Item
 from session.launch import Launch
 from ui import palette as P
@@ -39,6 +40,10 @@ ORDER_KEY = "layers/order"
 RECENT_KEY = "ui/palette_recent"
 LOOP_VEHICLES_KEY = "ui/loop_vehicles"
 NO_WEBGL_KEY = "map/no_webgl"
+
+# drawers a launch doesn't reopen: SOUNDING and TRACK start a map-click mode,
+# LIDAR waits for the day's lidar files
+SESSION_SKIP_DRAWERS = ("sounding", "track", "lidar")
 
 LOG_LINES = 500
 ERROR_LOG = "storm_errors.log"
@@ -202,6 +207,9 @@ class Shell:
         self.log = LogRing()
         self.log.setLevel(logging.INFO)
         self.menu = ContextMenuSession(MenuInputs(self.mode))
+        saved = session_state.load(self.mode, store).get("drawers")
+        self.open_drawers = [k for k in saved if isinstance(k, str) and k not in SESSION_SKIP_DRAWERS] \
+            if isinstance(saved, list) else []
 
     # -- what is in the chrome -------------------------------------------------
 
@@ -232,6 +240,7 @@ class Shell:
             "textScales": list(TEXT_SCALES),
             "textScale": self.text_scale(),
             "pins": self.pins(),
+            "openDrawers": list(self.open_drawers),
             "layers": layer_groups(contour[0].short if contour and self.mode != ARCHIVE else ""),
             "layerOrder": self.layer_order(),
             "accent": P.ACCENT,
@@ -266,6 +275,12 @@ class Shell:
     def pins(self) -> list[str]:
         saved = self.store.get(PINS_KEY, [])
         return sorted(k for k in saved if isinstance(k, str) and not k.startswith("source:")) if isinstance(saved, list) else []
+
+    def set_open_drawers(self, keys) -> None:
+        """The page's open drawers, kept with the last session."""
+        if not isinstance(keys, list) or not all(isinstance(k, str) and 0 < len(k) <= 40 for k in keys):
+            raise ValueError("open drawers are a list of drawer names")
+        self.open_drawers = [k for k in keys if k not in SESSION_SKIP_DRAWERS]
 
     def set_pins(self, keys) -> list[str]:
         if not isinstance(keys, list) or not all(isinstance(k, str) and 0 < len(k) <= 40 for k in keys):

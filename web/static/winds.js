@@ -1,5 +1,5 @@
 // ARCHIVE's lidar wind profiles, as the desktop's VAD window
-// (ui/dialogs/vad_dialog.py): a hodograph of one profile or every profile as
+// (webapp/static/vad.js): a hodograph of one profile or every profile as
 // time-height, with the minimum intensity slider and the parameters. The
 // build worked the parameters out with core/vad.py for each slider position
 // (web/replay/profiles.py); this filters levels and draws.

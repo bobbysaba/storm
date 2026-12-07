@@ -142,21 +142,6 @@ def test_an_unreadable_file_is_kept_and_edits_save_beside_it(tracks):
     assert session.file().name == "storm_20240427_track_2.csv"
 
 
-def test_import_replaces_the_track_as_one_undoable_edit(tracks, tmp_path):
-    session, got, _ = make()
-    session.add_point(35.0, -97.0)
-    other = tmp_path / "mesoview.csv"
-    other.write_text("point_id,time,lat,lon,case_id\n1,2024-04-27 20:30:00,36,-96,T1\n"
-                     "2,2024-04-27 20:40:00,36.1,-95.9,T1\n")
-    session.import_path(other)
-    assert [p.lat for p in session.points] == [36.0, 36.1]
-    session.undo()
-    assert [p.lat for p in session.points] == [35.0]
-    got.clear()
-    session.import_path(tmp_path / "missing.csv")
-    assert "import failed" in text(got)[0] and len(session) == 1
-
-
 def test_export_writes_a_copy_and_reports_a_failure(tracks, tmp_path):
     session, got, _ = make()
     session.add_point(35.0, -97.0)
