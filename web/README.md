@@ -1,7 +1,7 @@
-# STORM in a browser
+# Host a read-only STORM viewer
 
-A server that runs STORM's core without Qt and shows what it learns on the same
-map page the app uses (`ui/map/map_template.html`). Read-only for public
+The hosted viewer runs separately from the local STORM app (`python main.py`).
+It serves the same map page (`ui/map/map_template.html`). Read-only for public
 visitors: one radar's reflectivity, velocity, correlation coefficient and specific
 differential phase with their loops, GOES satellite, the SPC outlooks, watches,
 MDs and NWS warnings, the team's vehicles with their station plots and
@@ -12,8 +12,8 @@ shortcuts. A replay also has surface (ASOS) station plots.
 Clicking an outlook, MD, watch or warning opens its text.
 The reusable server modules (`hub.py`, `server.py`, `plots.py`, `radar.py`,
 `satellite.py`, `hazard_text.py`, JS panels) are shared directly with `webapp/`.
-The full app also supports `python -m webapp --hosted`, which turns off
-editing, file browsing, and publishing.
+The local app also supports `python -m webapp --hosted` to turn off editing,
+file browsing, and publishing. Its server still listens only on loopback.
 
 ```bash
 conda activate storm
@@ -36,7 +36,7 @@ Every visitor sees the same radar, KTLX unless you pass `--radar-site` (`""`
 for none). The time bar plays the last scans (up to six, within 35 minutes);
 a browser downloads the older ones when its visitor first plays or steps, and
 only for the product it is showing. Velocity is the 0.5° super-resolution
-product (N0G); the desktop's live VELOCITY falls back to the 1.8° one (NBU).
+product (N0G); the local app's live VELOCITY falls back to the 1.8° one (NBU).
 Space plays or pauses, `[` and `]` step. With radar off the same bar loops
 satellite. With VEH on (under the gear, off by default) vehicles are drawn where
 they were at the loop time.
@@ -57,7 +57,7 @@ with that path or without it.
 - `radar.py` follows one site (`data/radar/feed.py`) and turns each scan
   into the textures the map page's WebGL layer draws (`ui/map/radar_gl.py`),
   once for all visitors. Velocity, CC and KDP are shown only where
-  reflectivity is, as on the desktop; the server blanks the other gates.
+  reflectivity is, as on the local app; the server blanks the other gates.
   Browsers are told each loop scan's time and token, and
   fetch `/radar/gl/*.png?t=TOKEN`. A browser without WebGL says it couldn't
   draw the radar.
@@ -75,13 +75,12 @@ is fetched once for all visitors and kept for 2 minutes.
 
 ## Observations
 
-Station plots are the desktop's own images (`ui/layers/station_plot_layer.py`),
+Station plots are the local app's own images (`ui/layers/station_plot_layer.py`),
 named by what they show (`web/plots.py`): a live server renders one when first
 asked, and a replay's are all rendered by the build. With VEH on, a loop frame
-shows the plot each vehicle had at that time (the desktop hides them). TIMESERIES in a vehicle's
-details asks `/vehicle/history?id=ID&since=EPOCH`, which only looks up a vehicle
-on the map; `static/timeseries.js` draws it as the desktop's window does, except
-that a zoom is kept when new data arrives.
+shows the plot each vehicle had at that time. TIMESERIES in a vehicle's
+details loads observations with `/vehicle/history?id=ID&since=EPOCH`.
+The chart keeps its zoom when new data arrives.
 
 SURFACE is in a replay only. The server has the day's ASOS reports for a fixed
 area and sends every station (`web/surface.py`); the box a visitor draws picks
@@ -100,11 +99,11 @@ Satellite follows the
 radar loop; with radar off the time bar loops satellite itself. The
 desktop's live MESO still comes from IEM. `--no-satellite` turns it all off.
 
-## Looking like the desktop
+## Looking like the local app
 
-The viewer should look as close to the desktop window as it can. `viewer.css`
+The viewer shares colors and icons with the local app. `viewer.css`
 names colors by their `ui/palette.py` tokens, and the toolbar icon and hazard
-legend come from the files the desktop reads (`ui/toolbar_icons.py`,
+legend come from the files the local app reads (`ui/toolbar_icons.py`,
 `ui/hazard_legend.py`). Sizes follow `ui/theme.py` by hand, so compare the two
 side by side after changing either. The toolbar shows only what works here.
 
@@ -129,10 +128,10 @@ page says "Loading map" until the map is built.
 ## ARCHIVE
 
 A replay also serves ARCHIVE (`?mode=archive`, or the switch at the top left):
-the same day on each visitor's own clock, with the desktop's playback bar and
+the same day on each visitor's own clock, with the local app's playback bar and
 keys, and vehicle trails at the bottom of the vehicle panel. There is no loop;
 radar and satellite follow the clock. It plays at 1× to 300×, starting at 1×
-when there are one-second vehicle observations (the desktop then offers 1× only).
+when there are one-second vehicle observations (the local app then offers 1× only).
 
 At startup `web/replay/archive.py` plays the whole day through the same boards
 as the mock-live replay, without its delays, and keeps what a browser would
@@ -143,7 +142,7 @@ them. Trail values are worked out once per quantity; `static/trails.js` draws
 them as `core/trails.py` does. Hazard text and the timeseries stop at the
 visitor's clock.
 
-ARCHIVE's radar is Level 2, as the desktop's: its products, every elevation,
+ARCHIVE's radar is Level 2, as the local app's: its products, every elevation,
 and DEALIAS for velocity. The build (`--only level2`) draws the sweeps the
 desktop's decoder would show with `web/replay/level2.py`, and
 `static/level2.js` picks the volume at the visitor's clock. For KUEX from 21:30
@@ -159,13 +158,13 @@ Observed soundings and lidar wind profiles are in ARCHIVE too, built offscreen w
 the radiosonde sites on the map; a click shows the launches up to the visitor's
 clock, each rendered ahead via `FigureCanvasAgg` and Pillow (for 17 May, 182
 soundings from 71 stations, ~36 MB). VAD in the radar drawer shows the lidars'
-wind profiles as the desktop's window does. `static/winds.js` draws them and the
+wind profiles as the local app's window does. `static/winds.js` draws them and the
 build works out the parameters with `core/vad.py` at each position of the
 minimum intensity slider. A provider's own soundings (NSSL: truck sondes,
 TROPoe) and comparisons between sources are left out; the day has none.
 
 Lidar scans are ARCHIVE's too, built by `web/replay/lidar.py` (`--only lidar`)
-with the desktop's own reading, truck placement and sweep finding (for 17 May,
+with the shared lidar reader, truck placement and sweep finding (for 17 May,
 13 PPI sweeps from two deployments of the lidar truck, 5 MB; the CLAMPS1 trailer ran
 none). LIDAR marks those places on the map; picking one moves the clock to its
 first sweep and opens the scan window. `static/lidar.js` draws both the window
@@ -174,12 +173,12 @@ here.
 
 ## Map controls
 
-The layers pill and the keys are the desktop's (`ui/layer_order.py`,
+The layers pill and the keys are the local app's (`ui/layer_order.py`,
 `core/shortcut_table.py`); the keys listed are the ones for what the viewer has. Layer
 order and text size are each visitor's, kept in their browser. APPLY ORDER only ever
 moves a layer up (past roads if it has to), and the place names stay on top;
 the browser's radar layer (`radar-gl`) is part of Radar. There is no route
-(the desktop's viewer has none) and no LANDCOVER or SAT base map, which need
+(the local app's viewer has none) and no LANDCOVER or SAT base map, which need
 tile files the server doesn't have.
 
 ## Deploying the replay

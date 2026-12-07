@@ -628,19 +628,22 @@ def test_palette_place_search_is_explicit_and_works_only_online(running, monkeyp
 
 
 def test_the_archive_palette_respects_radar_and_satellite_availability(running, monkeypatch):
-    from webapp.archive import ARCHIVE_UNAVAILABLE_STATIONS
-
     app, port = running()
-    cmd(port, "launch_start", {"request": {"mode": "archive", "archive_time": "2025-05-20T20:00"}})
+    status, _ = cmd(port, "launch_start", {"request": {"mode": "archive", "archive_time": "2025-05-20T20:00"}})
+    assert status == 200
     rt = app.runtime
-    site = next(row["site_id"] for row in rt.radar_sites if row["site_id"] in ARCHIVE_UNAVAILABLE_STATIONS)
+    monkeypatch.setattr(rt, "radar_sites", [
+        {"site_id": "KOUN", "name": "Norman, OK", "lat": 35.236, "lon": -97.463},
+        {"site_id": "KTLX", "name": "Oklahoma City, OK", "lat": 35.333, "lon": -97.278},
+    ])
     monkeypatch.setattr(rt, "_radar_products_list", [{"code": "velocity", "label": "Velocity"}])
     monkeypatch.setattr(rt, "_sat_unavailable", "No imagery for this date")
 
     def find(query):
         return {row["id"] for row in cmd(port, "palette_search", {"query": query, "opened": True})[1]["result"]}
 
-    assert f"site:{site}" not in find(site)
+    assert "site:KOUN" not in find("KOUN")
+    assert "site:KTLX" in find("KTLX")
     assert "product:velocity" in find("velocity")
     assert "satellite:conus" not in find("conus")
     assert "spc_day:8" in find("day 8")
