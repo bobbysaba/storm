@@ -1509,6 +1509,10 @@
       place();
       if (window.ResizeObserver && els.statusPill) new ResizeObserver(place).observe(els.statusPill);
       window.addEventListener("resize", place);
+      // a drawer opening takes the screen: fold the order list back to its pill
+      Shell.on("drawer", function (key, open) {
+        if (open && expanded) { expanded = false; shown = ""; render(); }
+      });
     }
     return {
       build: build,
@@ -1540,7 +1544,7 @@
     var left = status.right + 8;
     var right = width - 8;
     var top = status.top;
-    document.querySelectorAll("#legend-toggle, .maplibregl-ctrl-scale, .maplibregl-ctrl-bottom-right .maplibregl-ctrl")
+    document.querySelectorAll("#storm-legend, .maplibregl-ctrl-scale, .maplibregl-ctrl-bottom-right .maplibregl-ctrl")
       .forEach(function (control) {
         var rect = control.getBoundingClientRect();
         if (!rect.width || !rect.height) return;

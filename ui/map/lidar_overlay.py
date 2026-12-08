@@ -9,6 +9,13 @@ from PIL import Image, ImageDraw
 from pyproj import Geod, Transformer
 
 
+def field_colormap(field):
+    """The colormap a lidar field is drawn with: NWS velocity, else viridis."""
+    from matplotlib import colormaps
+    from ui.map.radar_colormaps import radar_colormaps
+    return radar_colormaps()['nws_vel'] if 'vel' in field.lower() else colormaps['viridis']
+
+
 def render_lidar_to_png(rays, when, field='velocity', grid_size=768, *, ray_indices=None,
                         min_intensity=None):
     """(PNG, [west, south, east, north], metadata) for the rays of one scan
@@ -96,17 +103,15 @@ def render_lidar_to_png(rays, when, field='velocity', grid_size=768, *, ray_indi
         intensity = np.asarray(rays.fields['intensity']['data'][idx], dtype=np.float32)
         with np.errstate(invalid='ignore'):
             data = np.ma.masked_where(~(intensity >= min_intensity), data)   # NaN intensity hidden too
-    from matplotlib import colormaps
     from matplotlib.colors import Normalize
-    from ui.map.radar_colormaps import radar_colormaps
+    cmap = field_colormap(field)
     if 'vel' in field.lower():
-        lo, hi, cmap = -30.0, 30.0, radar_colormaps()['nws_vel']
+        lo, hi = -30.0, 30.0
     else:
         finite = data.compressed()
         lo, hi = np.percentile(finite, [2, 98]) if len(finite) else (0, 1)
         if hi <= lo:
             hi = lo + 1
-        cmap = colormaps['viridis']
     colors = cmap(Normalize(lo, hi)(data), bytes=True)
     image = Image.new('RGBA', (grid_size, grid_size))
     draw = ImageDraw.Draw(image)

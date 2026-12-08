@@ -14,8 +14,8 @@ authors:
 repository-code: "https://github.com/bobbysaba/storm"
 url: "https://github.com/bobbysaba/storm"
 license: GPL-3.0-or-later
-version: "4.0.1"
-date-released: "2026-12-07"
+version: "4.1.0"
+date-released: "2026-12-08"
 keywords:
   - storm chasing
   - situational awareness

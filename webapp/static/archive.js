@@ -634,7 +634,9 @@
     }));
 
     var wrap = el("div", "st-canvas-wrap"), cv = el("canvas");
-    cv.width = 760; cv.height = 480;
+    // logical size W×H; the backing store is scaled for sharp lines on HiDPI screens
+    var W = 760, H = 480, dpr = window.devicePixelRatio || 1;
+    cv.width = W * dpr; cv.height = H * dpr;
     cv.setAttribute("aria-label", "Lidar sweep");
     var selection = el("div", "st-stare-selection");
     selection.hidden = true;
@@ -672,9 +674,9 @@
     var index = -1, requestId = 0, intensityTimer;
     var field = info.field || "velocity", sweep, limits, drag, paintFrame;
     var plotTop = 36;
-    var plotCenter = { x: cv.width / 2, y: (cv.height + plotTop) / 2 };
+    var plotCenter = { x: W / 2, y: (H + plotTop) / 2 };
     var cx = plotCenter.x, cy = plotCenter.y, pixels;
-    function homeScale() { return (cv.height - plotTop - 36) / (2 * sweep.radius); }
+    function homeScale() { return (H - plotTop - 36) / (2 * sweep.radius); }
     function queuePaint() {
       if (paintFrame) return;
       paintFrame = requestAnimationFrame(function () {
@@ -743,31 +745,61 @@
           if (Number.isFinite(distance)) radius = Math.max(radius, distance);
         }
       }
-      return { payload: payload, ranges: ranges, az: az, el: el,
+      var unwrapped = Array.from(az), edges = new Float64Array(payload.nRays + 1);
+      for (var u = 1; u < unwrapped.length; u++) {
+        unwrapped[u] = unwrapped[u - 1] + ((unwrapped[u] - unwrapped[u - 1] + 540) % 360 - 180);
+      }
+      var first = unwrapped.length > 1 ? unwrapped[1] - unwrapped[0] : 1;
+      var last = unwrapped.length > 1 ? unwrapped[unwrapped.length - 1] - unwrapped[unwrapped.length - 2] : 1;
+      edges[0] = unwrapped[0] - first / 2;
+      for (var e = 1; e < payload.nRays; e++) edges[e] = (unwrapped[e - 1] + unwrapped[e]) / 2;
+      edges[payload.nRays] = unwrapped[payload.nRays - 1] + last / 2;
+      return { payload: payload, ranges: ranges, az: az, el: el, edges: edges, dx: dx, dy: dy,
         lat: decodeF32(payload.latB64), lon: decodeF32(payload.lonB64),
         intensity: decodeF32(payload.intensityB64), values: values, x: x, y: y, radius: radius };
     }
     function paint() {
-      var ctx = cv.getContext("2d"), width = cv.width, height = cv.height;
+      var ctx = cv.getContext("2d"), width = W, height = H;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.fillStyle = "#0f0f1a";
       ctx.fillRect(0, 0, width, height);
       if (!sweep) return;
       var payload = sweep.payload;
       var colors = limits || [payload.vmin, payload.vmax], span = colors[1] - colors[0] || 1;
       low.value = colors[0]; high.value = colors[1];
-      var palette = Array.from({ length: 256 }, function (_, i) {
-        return "rgb(" + colorRamp(i / 255, field.toLowerCase().includes("vel")).join(",") + ")";
-      });
-      var spacing = payload.nGates > 1 ? (sweep.ranges[1] - sweep.ranges[0]) / 1000 : 0;
-      var size = Math.max(2, spacing * pixels * 1.4), half = size / 2;
-      for (var i = 0; i < sweep.values.length; i++) {
-        if (!Number.isFinite(sweep.values[i])) continue;
-        var x = cx + sweep.x[i] * pixels, y = cy - sweep.y[i] * pixels;
-        if (x < -half || y < -half || x > width + half || y > height + half) continue;
-        var fraction = (sweep.values[i] - colors[0]) / span;
-        ctx.fillStyle = palette[Math.round(255 * Math.max(0, Math.min(1, fraction)))];
-        ctx.fillRect(x - half, y - half, size, size);
+      var palette = payload.colors;
+      // each gate a wedge as wide as the azimuth step and as deep as the gate, batched by color
+      var paths = palette.map(function () { return new Path2D(); });
+      var gates = payload.nGates, edge = new Float64Array(gates + 1);
+      for (var ray = 0; ray < payload.nRays; ray++) {
+        var r = payload.rangePerRay ? sweep.ranges.subarray(ray * gates, (ray + 1) * gates) : sweep.ranges;
+        var step = gates > 1 ? r[1] - r[0] : 30;
+        edge[0] = Math.max(0, r[0] - step / 2);
+        for (var g = 1; g < gates; g++) edge[g] = (r[g - 1] + r[g]) / 2;
+        edge[gates] = r[gates - 1] + (gates > 1 ? r[gates - 1] - r[gates - 2] : step) / 2;
+        var a0 = sweep.edges[ray] * Math.PI / 180, a1 = sweep.edges[ray + 1] * Math.PI / 180;
+        var flat = Math.cos(sweep.el[ray] * Math.PI / 180) * pixels / 1000;
+        var s0 = Math.sin(a0) * flat, c0 = Math.cos(a0) * flat, s1 = Math.sin(a1) * flat, c1 = Math.cos(a1) * flat;
+        var ox = cx + sweep.dx[ray] * pixels, oy = cy - sweep.dy[ray] * pixels;
+        for (var gate = 0; gate < gates; gate++) {
+          var value = sweep.values[ray * gates + gate];
+          if (!Number.isFinite(value)) continue;
+          var near = edge[gate], far = edge[gate + 1];
+          var path = paths[Math.round(255 * Math.max(0, Math.min(1, (value - colors[0]) / span)))];
+          path.moveTo(ox + s0 * near, oy - c0 * near);
+          path.lineTo(ox + s0 * far, oy - c0 * far);
+          path.lineTo(ox + s1 * far, oy - c1 * far);
+          path.lineTo(ox + s1 * near, oy - c1 * near);
+          path.closePath();
+        }
       }
+      ctx.lineWidth = 0.6;  // closes the anti-aliasing seams between neighbouring wedges
+      paths.forEach(function (path, i) {
+        ctx.fillStyle = ctx.strokeStyle = palette[i];
+        ctx.fill(path);
+        ctx.stroke(path);
+      });
+      ctx.lineWidth = 1;
       ctx.strokeStyle = "#9898b2";
       ctx.fillStyle = "#bdbdd2";
       ctx.font = "10px monospace";
@@ -781,7 +813,7 @@
       ctx.fillText(payload.describe + " · " + field + (payload.units ? " (" + payload.units + ")" : ""),
         10, 21, width - 174);
       var gradient = ctx.createLinearGradient(width - 150, 0, width - 12, 0);
-      [0, 0.5, 1].forEach(function (part) { gradient.addColorStop(part, palette[Math.round(part * 255)]); });
+      for (var stop = 0; stop <= 8; stop++) gradient.addColorStop(stop / 8, palette[Math.round(stop * 255 / 8)]);
       ctx.fillStyle = gradient; ctx.fillRect(width - 150, 9, 138, 6);
       ctx.fillStyle = "#e8eaf0";
       ctx.fillText(Number(colors[0].toPrecision(4)), width - 150, 29);
@@ -791,8 +823,8 @@
     }
     function cursor(event) {
       var bounds = cv.getBoundingClientRect();
-      return { x: (event.clientX - bounds.left) * cv.width / bounds.width,
-        y: (event.clientY - bounds.top) * cv.height / bounds.height };
+      return { x: (event.clientX - bounds.left) * W / bounds.width,
+        y: (event.clientY - bounds.top) * H / bounds.height };
     }
     function showGate(point) {
       var x = (point.x - cx) / pixels, y = (cy - point.y) / pixels;
@@ -848,7 +880,7 @@
       });
     });
     function inPlot(point) {
-      return point.x >= 0 && point.x <= cv.width && point.y >= plotTop && point.y <= cv.height;
+      return point.x >= 0 && point.x <= W && point.y >= plotTop && point.y <= H;
     }
     function zoomFrom(from, to, factor) {
       var home = homeScale();
@@ -858,8 +890,8 @@
       pixels = next;
     }
     function dragBox(point) {
-      var x = Math.max(0, Math.min(cv.width, point.x));
-      var y = Math.max(plotTop, Math.min(cv.height, point.y));
+      var x = Math.max(0, Math.min(W, point.x));
+      var y = Math.max(plotTop, Math.min(H, point.y));
       return { x: Math.min(drag.point.x, x), y: Math.min(drag.point.y, y),
         width: Math.abs(drag.point.x - x), height: Math.abs(drag.point.y - y) };
     }
@@ -869,7 +901,7 @@
       if (drag || !inPlot(at) || !event.deltaY) return;
       event.preventDefault();
       var previous = readView();
-      var delta = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? cv.height : 1);
+      var delta = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? H : 1);
       zoomFrom(at, at, Math.exp(-Math.max(-100, Math.min(100, delta)) * Math.log(1.25) / 100));
       tools.remember(previous, true);
       queuePaint();
@@ -889,10 +921,10 @@
       if (drag && cv.hasPointerCapture(event.pointerId)) {
         if (drag.box) {
           var box = dragBox(at);
-          selection.style.left = 100 * box.x / cv.width + "%";
-          selection.style.top = 100 * box.y / cv.height + "%";
-          selection.style.width = 100 * box.width / cv.width + "%";
-          selection.style.height = 100 * box.height / cv.height + "%";
+          selection.style.left = 100 * box.x / W + "%";
+          selection.style.top = 100 * box.y / H + "%";
+          selection.style.width = 100 * box.width / W + "%";
+          selection.style.height = 100 * box.height / H + "%";
           selection.hidden = false;
         } else {
           cx = drag.view[0] + at.x - drag.point.x;
@@ -909,9 +941,9 @@
       var at = cursor(event);
       if (drag.box && sweep) {
         var box = dragBox(at), bounds = cv.getBoundingClientRect();
-        if (box.width * bounds.width / cv.width >= 5 && box.height * bounds.height / cv.height >= 5) {
+        if (box.width * bounds.width / W >= 5 && box.height * bounds.height / H >= 5) {
           zoomFrom({ x: box.x + box.width / 2, y: box.y + box.height / 2 }, plotCenter,
-            Math.min(cv.width / box.width, (cv.height - plotTop) / box.height));
+            Math.min(W / box.width, (H - plotTop) / box.height));
           queuePaint();
         }
       }
@@ -979,7 +1011,8 @@
     if (info.lidars.some(function (lidar) { return lidar.id === info.picked; })) instSel.value = info.picked;
     var fldSel = el("select", "st-select");
     fldSel.setAttribute("aria-label", "Stare field");
-    var intensity = el("label", "st-slider-wrap", "Min intensity");
+    fldSel.hidden = true;   // the fields come with the first data
+    var intensity = el("label", "st-ppi-field", "Min intensity");
     var intSl = el("input", "st-slider");
     intSl.type = "range";
     intSl.min = 0;
@@ -987,20 +1020,20 @@
     intSl.value = 10;
     var intLbl = el("span", "st-muted", "1.010");
     intensity.append(intSl, intLbl);
-    var pan = btn("PAN", "", function () {
+    var pan = btn("Pan", "", function () {
       panning = !panning;
       pan.setAttribute("aria-pressed", String(panning));
       cv.style.cursor = panning ? "grab" : "crosshair";
     });
     pan.setAttribute("aria-pressed", "false");
-    var resetView = btn("RESET VIEW", "", function () {
+    var resetView = btn("Reset view", "", function () {
       changeView(null, null);
     });
     bar.append(instSel, fldSel, intensity, pan, resetView);
 
     var colors = el("div", "st-row");
     function colorInput(label) {
-      var wrapper = el("label", "st-row", label), input = el("input", "st-input");
+      var wrapper = el("label", "st-ppi-field", label), input = el("input", "st-input");
       input.type = "number";
       input.step = "any";
       wrapper.appendChild(input);
@@ -1008,7 +1041,7 @@
       return input;
     }
     var minColor = colorInput("Color min"), maxColor = colorInput("Color max");
-    var resetColors = btn("AUTO COLORS", "", function () {
+    var resetColors = btn("Auto colors", "", function () {
       colorRange = null;
       draw();
     });
@@ -1016,6 +1049,7 @@
     colors.append(resetColors, legend);
 
     var wrap = el("div", "st-canvas-wrap");
+    wrap.hidden = true;   // no empty plot while loading or when there are no rays
     var cv = el("canvas");
     cv.width = 760;
     cv.height = 380;
@@ -1132,6 +1166,7 @@
           fldSel.appendChild(option);
         });
         fldSel.value = data.field;
+        fldSel.hidden = wrap.hidden = false;
         status.textContent = "";
         draw();
       } catch (error) {
@@ -1248,6 +1283,7 @@
     ui.drawStare = drawMarker;
     instSel.addEventListener("change", function () {
       data = colorRange = heightView = null;
+      fldSel.hidden = wrap.hidden = true;
       tools.clear();
       cv.getContext("2d").clearRect(0, 0, cv.width, cv.height);
       drawMarker();

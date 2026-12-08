@@ -266,7 +266,8 @@ class ArchiveLidarStareFeed:
                     problems.append(f"{asset.filename}: {reason}")
             stare = merge_stares(parts)
             if stare is None:
-                self.failed.emit(instrument, "; ".join(problems) or "no vertical rays this session")
+                self.failed.emit(instrument, "; ".join(problems)
+                                 or f"No vertical stares from {self.name(instrument)} during this session")
                 return
             stare.warnings[:0] = problems
             self._loaded[instrument] = stare

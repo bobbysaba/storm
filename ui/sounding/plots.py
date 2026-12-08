@@ -237,7 +237,7 @@ class SoundingPlotsMixin:
         h.add_grid(increment=20, color=self._plot_border, alpha=0.7, linewidth=0.6)
 
         for spd in (20, 40, 60):
-            ax.text(spd * -0.72, spd * -0.72, f"{spd}", fontsize=5,
+            ax.text(spd * -0.72, spd * -0.72, f"{spd}", fontsize=6,
                     color=self._plot_label, ha="center", va="center", alpha=0.7)
 
         # use only levels that have actual wind observations — skipping T/Td-only
@@ -293,7 +293,7 @@ class SoundingPlotsMixin:
             i = int(np.argmin(np.abs(hgt_agl_km - km)))
             if i < len(u_kt):
                 ax.annotate(f"{km}", xy=(u_kt[i], v_kt[i]),
-                            fontsize=5, color=_TEXT, alpha=0.85,
+                            fontsize=6, color=_TEXT, alpha=0.85,
                             xytext=(3, 3), textcoords="offset points")
 
         # bunkers storm motion — colored dot markers + corner text
@@ -332,10 +332,10 @@ class SoundingPlotsMixin:
             # dir/spd text in top-left corner of hodograph
             ax.text(0.03, 0.97, f"RM  {rm_dir:.0f}°/{rm_spd:.0f}kt",
                     transform=ax.transAxes, color=_RM_CLR,
-                    fontsize=5.5, fontweight="bold", va="top", ha="left", zorder=8)
+                    fontsize=6.5, fontweight="bold", va="top", ha="left", zorder=8)
             ax.text(0.03, 0.90, f"LM  {lm_dir:.0f}°/{lm_spd:.0f}kt",
                     transform=ax.transAxes, color=_LM_CLR,
-                    fontsize=5.5, fontweight="bold", va="top", ha="left", zorder=8)
+                    fontsize=6.5, fontweight="bold", va="top", ha="left", zorder=8)
         except Exception as e:
             log.debug("Bunkers storm motion failed: %s", e)
 
@@ -348,7 +348,7 @@ class SoundingPlotsMixin:
                     markeredgecolor=self._figure_background, markeredgewidth=0.8, zorder=7)
             ax.text(0.03, 0.83, f"OBS {obs_dir:.0f}°/{np.hypot(obs_u_kt, obs_v_kt):.0f}kt",
                     transform=ax.transAxes, color=_OBS_MOTION_CLR,
-                    fontsize=5.5, fontweight="bold", va="top", ha="left", zorder=8)
+                    fontsize=6.5, fontweight="bold", va="top", ha="left", zorder=8)
 
         # secondary source hodograph overlays — same height colormap, different linestyle
         if secondary_snds:

@@ -4185,7 +4185,8 @@
     window.stormSetTrails = function(geojsonStr, stops, units, label) {
       window._trailUnits = units || '';
       window._trailLabel = label || '';
-      try { window._trailData = JSON.parse(geojsonStr); }
+      // "" clears them
+      try { window._trailData = geojsonStr ? JSON.parse(geojsonStr) : {type: 'FeatureCollection', features: []}; }
       catch(e) { console.warn('stormSetTrails:', e); return; }
       if (stops && stops.length >= 4)
         window._trailColor = ['interpolate', ['linear'], ['get', 'v']].concat(stops);

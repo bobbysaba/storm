@@ -1513,7 +1513,7 @@ class ArchiveRuntime(TrackCommands):
         ])
 
     def _push_sounding(self, sset, compare: bool, available=None) -> None:
-        payload = self.sounding_plots.add(sset, compare=compare)
+        payload = self.sounding_plots.add(sset, compare=compare, motion=self.track.mean_motion())
         self.hub.status("sounding_data", payload)
 
     # -- Doppler lidar (scans & stares) --------------------------------------
@@ -1699,6 +1699,8 @@ class ArchiveRuntime(TrackCommands):
         def encoded(values):
             return base64.b64encode(np.asarray(values, dtype="<f4").tobytes()).decode("ascii")
 
+        from matplotlib.colors import to_hex
+        from ui.map.lidar_overlay import field_colormap
         return {
             "index": idx,
             "describe": scan.describe(),
@@ -1719,6 +1721,8 @@ class ArchiveRuntime(TrackCommands):
             "dyB64": encoded(dy_km),
             "valB64": encoded(np.where(np.isfinite(data), data, np.nan)),
             "intensityB64": encoded(intensity) if intensity is not None else "",
+            # the map overlay's colormap, so the window and the map agree
+            "colors": [to_hex(c) for c in field_colormap(use_field)(np.linspace(0, 1, 256))],
         }
 
     def _on_stare_ready(self, instrument: str, stare) -> None:

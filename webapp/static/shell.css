@@ -4,13 +4,16 @@
    webapp/page.py. Font sizes scale with --text-scale (the settings pill). */
 :root { --mode: $accent; }
 #st-top, #st-status, #st-gear, #st-settings, #st-timeline, #st-debug, #st-errors, #st-nav, #st-keys,
-#st-palette, #st-menu, #st-busy, #st-layers-pill {
+#st-palette, #st-menu, #st-busy, #st-layers-pill, #ar-controls, #ar-loading {
   font-family: "Segoe UI", "Helvetica Neue", sans-serif;
   color: $text;
   z-index: 5;
 }
+/* the map page's legend (z-index 100) under the sounding and lidar windows (7);
+   body: the template's own rule comes after this sheet */
+body #storm-legend { z-index: 6; }
 #st-top button, #st-settings button, #st-status button, #st-timeline button, #st-debug button, #st-errors button,
-#st-nav button, #st-menu button, #st-layers-pill button, dialog.st-dialog button { font-family: inherit; cursor: pointer; white-space: nowrap; }
+#st-nav button, #st-menu button, #st-layers-pill button, #ar-controls button, dialog.st-dialog button { font-family: inherit; cursor: pointer; white-space: nowrap; }
 .st-pill { pointer-events: auto; box-sizing: border-box; max-width: 100%; background: $bg_panel@0.95;
   border: 1px solid $border_soft@0.55; border-radius: 12px; }
 :focus-visible { outline: 2px solid $accent; outline-offset: 1px; }
@@ -411,15 +414,19 @@ dialog.st-dialog.st-vad.st-vad-time-height { width: min(810px, calc(100% - 24px)
 .st-sounding-plot { display: block; width: auto; height: auto; max-width: 100%;
   max-height: clamp(260px, 62dvh, 620px); margin: 0 auto; }
 .st-sounding-frame { position: relative; width: fit-content; max-width: 100%; margin: auto; }
-.st-sounding-frame img { cursor: crosshair; }
+.st-sounding-frame img { cursor: crosshair; transition: opacity 0.15s; }
+.st-sounding-frame.st-loading img { opacity: 0.55; }
 .st-sounding-frame img[hidden] { display: none; }
 .st-pressure-line { position: absolute; border-top: 1px solid $accent; pointer-events: none; }
 dialog.st-sounding .st-sounding-readout { min-height: 1.5em; margin: 3px 0 5px; font-family: monospace; }
 dialog.st-sounding .st-sounding-meta { margin: 0; }
 .st-sounding-slots:empty { display: none; }
 .st-sounding-slots input { width: 100%; margin: 8px 0 0; }
-.st-sounding-ticks { display: flex; justify-content: space-between; gap: 6px; font-size: 10px; color: $text_muted; }
-.st-sounding-ticks b { color: $text_bright; text-align: center; }
+.st-sounding-ticks { position: relative; height: 1.6em; font-size: 10px; color: $text_muted; }
+.st-sounding-ticks span { position: absolute; top: 2px; white-space: nowrap; }
+.st-sounding-ticks span.on { color: $accent; font-weight: 700; }
+.st-sounding-compare:empty { display: none; }
+dialog.st-sounding .st-sounding-compare p { margin: 0 0 2px; font-size: 10px; white-space: normal; }
 .st-sounding-primary { display: inline-flex; align-items: center; height: 24px; padding: 3px 8px;
   border: 1px solid $accent; border-radius: 6px; color: $accent; font-size: 11px; font-weight: 600; }
 .st-sounding-params { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 8px 12px;
@@ -430,8 +437,9 @@ dialog.st-sounding .st-sounding-meta { margin: 0; }
 .st-sounding-params th, .st-sounding-params td { padding: 5px 3px; border-bottom: 1px solid $border_subtle; }
 .st-sounding-params tbody th { text-align: left; white-space: nowrap; }
 .st-sounding-params td { color: $text_bright; font-weight: 600; }
-.st-sounding-composites { grid-column: 1 / -1; display: flex; gap: 10px; justify-content: center;
-  border-top: 1px solid $border_soft; padding-top: 4px; }
+.st-sounding-composites { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 4px 14px; justify-content: center;
+  border-top: 1px solid $border_soft; padding-top: 6px; font-size: 11px; }
+.st-sounding-composites > span { display: inline-flex; gap: 5px; align-items: baseline; }
 @media (max-width: 560px) { .st-sounding-params { grid-template-columns: 1fr; } }
 .st-sounding .st-actions a { display: inline-flex; align-items: center; text-decoration: none; color: inherit; }
 @media (max-width: 560px) {

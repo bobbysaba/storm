@@ -10,7 +10,8 @@ from io import BytesIO
 from uuid import uuid4
 
 from ui import palette as P
-from ui.sounding.params import _key_params
+from ui.sounding.params import _SCALAR_PARAMS, _THRESHOLDS, _key_params
+from ui.sounding.theme import _threshold_color
 
 log = logging.getLogger(__name__)
 _render_lock = threading.Lock()
@@ -30,20 +31,21 @@ def _plot(primary, comparisons):
     renderer._plot_border = P.BORDER_SOFT
     renderer._plot_label = P.TEXT_SECONDARY
     renderer._figure_background = P.BG_PANEL
-    renderer._fig = Figure(figsize=(10, 6), dpi=150, facecolor=P.BG_PANEL)
-    renderer._eil_base_p = renderer._eil_top_p = renderer._observed_motion = None
+    renderer._fig = Figure(figsize=(7.5, 4.5), dpi=200, facecolor=P.BG_PANEL)
+    renderer._eil_base_p = renderer._eil_top_p = None
+    renderer._observed_motion = primary.motion and (primary.motion.u_ms, primary.motion.v_ms)
     renderer._draw_skewt(primary.sounding, [(slot.sounding, slot.source) for slot in comparisons],
-                         rect=(0.07, 0.10, 0.53, 0.80), barb_x=1.10,
+                         rect=(0.085, 0.11, 0.515, 0.79), barb_x=1.10,
                          hodograph_rect=(0.68, 0.37, 0.30, 0.50))
     fig = renderer._fig
-    fig.text(0.07, 0.94, "Skew-T / log-p", color=P.TEXT_BRIGHT, fontsize=10, weight="bold")
-    fig.text(0.52, 0.94, "Temperature", color=_TEMP_CLR, fontsize=8, ha="right")
+    fig.text(0.085, 0.94, "Skew-T / log-p", color=P.TEXT_BRIGHT, fontsize=10, weight="bold")
+    fig.text(0.50, 0.94, "Temperature", color=_TEMP_CLR, fontsize=8, ha="right")
     fig.text(0.60, 0.94, "Dewpoint", color=_DEWP_CLR, fontsize=8, ha="right")
     fig.text(0.68, 0.94, "Hodograph", color=P.TEXT_BRIGHT, fontsize=10, weight="bold")
     fig.text(0.98, 0.94, "kt", color=P.TEXT_SECONDARY, fontsize=8, ha="right")
     for i, (label, (color, _, _)) in enumerate(zip(("0–3", "3–6", "6–9", "9+"), _HODO_LAYERS)):
-        fig.text(0.68 + 0.08 * i, 0.31, label, color=color, fontsize=8)
-    fig.text(0.68, 0.27, "Height above ground (km)", color=P.TEXT_SECONDARY, fontsize=8)
+        fig.text(0.68 + 0.08 * i, 0.32, label, color=color, fontsize=8)
+    fig.text(0.68, 0.28, "Height above ground (km)", color=P.TEXT_SECONDARY, fontsize=8)
     image = BytesIO()
     FigureCanvasAgg(renderer._fig).print_png(image)
     bbox = renderer._skewt_ax.get_position()
@@ -54,9 +56,10 @@ def _plot(primary, comparisons):
 
 
 class _Slot:
-    def __init__(self, sounding, source):
+    def __init__(self, sounding, source, motion=None):
         self.sounding = sounding
         self.source = source
+        self.motion = motion    # the archive storm track's StormMotion, or None
 
 
 class SoundingPlots:
@@ -64,8 +67,10 @@ class SoundingPlots:
         self._sets = OrderedDict()
         self._lock = threading.Lock()
 
-    def add(self, sset, *, compare=False, available=None, primary=None):
-        items = tuple(_Slot(snd, sset.source) for snd in sset.soundings)
+    def add(self, sset, *, compare=False, available=None, primary=None, motion=None):
+        """*motion*: the observed storm motion, drawn on the hodograph and
+        used for the SRH obs column; it is the one when the window opened."""
+        items = tuple(_Slot(snd, sset.source, motion) for snd in sset.soundings)
         token = uuid4().hex
         with self._lock:
             self._sets[token] = items
@@ -75,19 +80,28 @@ class SoundingPlots:
             "id": token, "compare": compare, "primary": primary,
             "title": sset.label or sset.station_name or sset.station_id or sset.source.upper(),
             "source": sset.source, "available": available or {},
-            "initialSlot": max(0, len(items) - 1) if sset.is_time_series else 0,
-            "soundings": [self._describe(item.sounding) for item in items],
+            # observed sets open on the latest, HRRR on the analysis (F0)
+            "initialSlot": max(0, len(items) - 1) if sset.is_time_series else next(
+                (i for i, item in enumerate(items) if item.sounding.slot_offset == 0), 0),
+            "scalars": [[key, label, unit] for key, label, unit, _ in _SCALAR_PARAMS],
+            "soundings": [self._describe(item.sounding, motion) for item in items],
         }
 
     @staticmethod
-    def _describe(snd):
+    def _describe(snd, motion=None):
         try:
             params = {key: float(value) if value is not None and math.isfinite(value) else None
-                      for key, value in _key_params(snd).items()}
+                      for key, value in _key_params(snd, motion).items()}
         except Exception:
             params = {}
+        # the Qt window's colors: the threshold reached, else the row's own color
+        defaults = {key: color for key, _, _, color in _SCALAR_PARAMS}
+        colors = {key: _threshold_color(_THRESHOLDS, key, value) or defaults.get(key)
+                  for key, value in params.items() if value is not None}
         return {
-            "label": snd.label, "time": snd.valid_time.isoformat() if snd.valid_time else "",
+            "label": snd.label, "offset": snd.slot_offset,
+            "colors": {key: color for key, color in colors.items() if color},
+            "time": snd.valid_time.isoformat() if snd.valid_time else "",
             "lat": snd.lat if snd.lat is not None and math.isfinite(snd.lat) else None,
             "lon": snd.lon if snd.lon is not None and math.isfinite(snd.lon) else None,
             "params": params,

@@ -7,6 +7,23 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [4.1.0] - 2026-12-08
+
+### Fixed
+- Clearing observation trails clears them from the map. Before, the map page couldn't read the empty message and kept the old trails.
+- The sounding window keeps its size when you change the time or a comparison: the old plot stays up, dimmed, until the new one has loaded.
+- The map legend no longer covers the sounding, lidar scan and stare windows.
+- Lidar PPI sweeps are drawn as gates as wide as the azimuth step, as the desktop drew them, instead of squares that overlapped near the lidar and left gaps far from it. They use the map overlay's colors (NWS velocity, viridis) and are sharp on HiDPI screens.
+- The sounding plot's text is about a third larger, so hodograph rings and height labels are readable, and the hodograph's height legend sits right under it.
+- The ARCHIVE playback bar and BACKGROUND TASK box use the app's font instead of a serif.
+- The STARES window says plainly when a lidar has no vertical stares this session, and shows no empty plot or blank field list while it loads. Its buttons and labels match the SCANS window.
+- The ARCHIVE launch page no longer shows an empty case box when no case package is open.
+- Opening a drawer folds the LAYER ORDER list back to its pill, and the playback bar keeps clear of the open legend.
+
+### Added
+- The sounding window has the desktop's readouts again: values colored by threshold, the LR 700–500, LR 0–3 km, SFC θe, PW, convective temperature, STP, SCP, EHI and 0–3 km CAPE row, an SRH obs column in ARCHIVE when there is a storm track, a line of values for each comparison, and the distance on the OBS button.
+- The sounding time slider labels up to eight times (HRRR as F0, T−1h, F+1h) and highlights the one shown. HRRR soundings open on the analysis and show their init and valid times.
+
 ## [4.0.1] - 2026-12-07
 
 ### Fixed

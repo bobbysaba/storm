@@ -50,6 +50,25 @@ def _finite_float(value) -> float | None:
     return out if np.isfinite(out) else None
 
 
+def _convective_temperature_c(pres, temp, dewp, hgt=None) -> float | None:
+    """Convective temperature in °C for MetPy API variants."""
+    try:
+        if hasattr(mpcalc, "ccl"):
+            if hgt is None:
+                _, _, conv_t = mpcalc.ccl(pres, temp, dewp)
+            else:
+                _, _, conv_t = mpcalc.ccl(pres, temp, dewp, height=hgt)
+            return _finite_float(conv_t.to("degC").m)
+
+        ccl_p, ccl_t = mpcalc.convective_condensation_level(pres, temp, dewp)
+        conv_t_k = float(ccl_t.to("K").m) * (
+            float(pres[0].to("hPa").m) / float(ccl_p.to("hPa").m)
+        ) ** 0.2854
+        return _finite_float(conv_t_k - 273.15)
+    except Exception:
+        return None
+
+
 _SCALAR_PARAMS = [
     ("lr75",    "LR 700-500", "°C/km", _MUTED),
     ("lr03",    "LR 0-3 km",  "°C/km", _MUTED),
@@ -135,8 +154,10 @@ def _vt_cape_cin(pres, temp, dewp, parcel_profile, init_pres, init_temp, init_de
         return float(cape.to("J/kg").m), float(cin.to("J/kg").m)
 
 
-def _key_params(snd: Sounding) -> dict:
-    """Calculate a compact set of params for comparison strip display."""
+def _key_params(snd: Sounding, observed=None) -> dict:
+    """The sounding window's parameters: parcels, kinematics, the
+    _SCALAR_PARAMS row and, with the *observed* storm motion
+    (core.storm_motion.StormMotion), SRH relative to it ("srh01_obs", ...)."""
     out: dict = {}
     try:
         pres = snd.pressure    * units.hPa
@@ -247,6 +268,48 @@ def _key_params(snd: Sounding) -> dict:
                     out["srh" + suffix] = float(srh.to("m**2/s**2").m)
                 except (ValueError, IndexError):
                     pass
+
+        if observed is not None and wind_valid.sum() >= 4:
+            for suffix, depth_m in (("_500", 500), ("01", 1000), ("03", 3000)):
+                try:
+                    srh, _, _ = mpcalc.storm_relative_helicity(
+                        wind_hgt_agl, wind_u_ms, wind_v_ms, depth=depth_m * units.m,
+                        storm_u=observed.u_ms * units("m/s"), storm_v=observed.v_ms * units("m/s"))
+                    out["srh" + suffix + "_obs"] = float(srh.to("m**2/s**2").m)
+                except (ValueError, IndexError):
+                    pass
+
+        try:
+            t700, t500 = np.interp([700, 500], snd.pressure[::-1], snd.temperature[::-1])
+            z700, z500 = np.interp([700, 500], snd.pressure[::-1], snd.height[::-1])
+            if z500 != z700:
+                out["lr75"] = float((t700 - t500) / ((z500 - z700) / 1000.0))
+        except Exception:
+            pass
+        try:
+            t_3km = float(np.interp(snd.height[0] + 3000.0, snd.height, snd.temperature))
+            out["lr03"] = float((snd.temperature[0] - t_3km) / 3.0)
+        except Exception:
+            pass
+        try:
+            out["sfc_the"] = float(mpcalc.equivalent_potential_temperature(
+                pres[0], temp[0], dewp[0]).to("K").m)
+        except Exception:
+            pass
+        try:
+            out["pw"] = float(mpcalc.precipitable_water(pres, dewp).to("mm").m)
+        except Exception:
+            pass
+        out["conv_t"] = display_units.temp(_convective_temperature_c(pres, temp, dewp, snd.height * units.m))
+        if out.get("sbcape") is not None and out.get("srh01") is not None:
+            out["ehi"] = out["sbcape"] * out["srh01"] / 160000.0
+        try:
+            low = snd.height <= snd.height[0] + 3000.0
+            if low.sum() >= 2:
+                cape3, _ = mpcalc.cape_cin(pres[low], temp[low], dewp[low], sb_p[low])
+                out["cape3km"] = float(cape3.to("J/kg").m)
+        except Exception:
+            pass
 
         # STP
         try:
